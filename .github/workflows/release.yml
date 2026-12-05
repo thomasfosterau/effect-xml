@@ -1,6 +1,6 @@
 name: Release
 
-# Changesets, split so only `publish` holds `id-token: write` and waits for the
+# Changesets, split so only `publish` holds `id-token: write` and runs in the
 # protected `release` environment. See docs/PUBLISHING.md.
 
 on:
