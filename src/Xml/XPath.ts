@@ -735,14 +735,14 @@ const clarkKey = (name: string): string => (name.startsWith("{") ? name : `{}${n
 
 /** The dynamic context of one evaluation; the current dateTime is read only if the expression asks for it. */
 class XPathDynamic implements Dynamic {
-  readonly globals: Array<Sequence | undefined> = [];
+  readonly globals: Dynamic["globals"] = [];
   readonly resources = new Resources(false);
   readonly implicitTimezone = 0;
   readonly defaultLanguage = "en";
   readonly environment: Readonly<Record<string, string>> = {};
   readonly initialContext: Item;
   readonly externals: HashMap.HashMap<string, Sequence>;
-  private now: string | undefined;
+  private now = Option.none<string>();
 
   constructor(initialContext: Item, externals: HashMap.HashMap<string, Sequence>) {
     this.initialContext = initialContext;
@@ -750,11 +750,17 @@ class XPathDynamic implements Dynamic {
   }
 
   get currentDateTime(): string {
-    this.now ??= formatParts(
-      AtomicTypes.dateTimeStamp,
-      partsAt(BigDecimal.make(BigInt(Clock.Clock.defaultValue().currentTimeMillisUnsafe()), 3), 0),
+    const now = Option.getOrElse(this.now, () =>
+      formatParts(
+        AtomicTypes.dateTimeStamp,
+        partsAt(
+          BigDecimal.make(BigInt(Clock.Clock.defaultValue().currentTimeMillisUnsafe()), 3),
+          0,
+        ),
+      ),
     );
-    return this.now;
+    this.now = Option.some(now);
+    return now;
   }
 }
 

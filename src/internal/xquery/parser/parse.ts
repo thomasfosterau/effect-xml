@@ -2,6 +2,7 @@
  * Parsing a query into its AST: the grammar compiled once per language,
  * and syntax failures turned into {@link StaticError}s.
  */
+import { lazy } from "../../optional.ts";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 import { Compiler, Parser, ParseError } from "@thomasfosterau/effect-parse";
@@ -16,15 +17,10 @@ interface Compiled {
   readonly xpath: Parser.Parser<Expr, Issue>;
 }
 
-let compiled: Compiled | undefined;
-
-const entries = (): Compiled => {
-  compiled ??= {
-    xquery: Compiler.jit(grammar(true).module),
-    xpath: Compiler.jit(grammar(false).xpath),
-  };
-  return compiled;
-};
+const entries: () => Compiled = lazy(() => ({
+  xquery: Compiler.jit(grammar(true).module),
+  xpath: Compiler.jit(grammar(false).xpath),
+}));
 
 /** The expectations of whitespace and comments, as effect-parse renders them. */
 const skippable: ReadonlyArray<string> = ['one of " \\t\\r\\n"', '"(:"', "whitespace"];

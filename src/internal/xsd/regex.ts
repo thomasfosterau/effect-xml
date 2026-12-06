@@ -10,6 +10,7 @@
  * directly; every literal character is written as a `\u{…}` escape so no
  * character can be read as syntax.
  */
+import { lazy } from "../optional.ts";
 import { Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
@@ -495,19 +496,16 @@ interface CaseVariants {
   readonly of: Readonly<Record<string, ReadonlyArray<number>>>;
 }
 
-let caseVariants: CaseVariants | undefined;
-
 interface Cased {
   readonly cp: number;
   readonly lower: string;
   readonly upper: string;
 }
 
-const codePoints = (group: ReadonlyArray<Cased> | undefined): ReadonlyArray<number> =>
-  Arr.map(group ?? [], (f) => f.cp);
+const codePoints = (group: ReadonlyArray<Cased> = []): ReadonlyArray<number> =>
+  Arr.map(group, (f) => f.cp);
 
-const variantsTable = (): CaseVariants => {
-  if (caseVariants !== undefined) return caseVariants;
+const variantsTable: () => CaseVariants = lazy((): CaseVariants => {
   // Every cased character is below U+1F000; the surrogates stand for nothing.
   const forms = Arr.filterMap(Arr.range(0, 0x1efff), (cp): Result.Result<Cased, void> => {
     if (cp >= 0xd800 && cp <= 0xdfff) return Result.failVoid;
@@ -518,7 +516,7 @@ const variantsTable = (): CaseVariants => {
   });
   const byLower = Arr.groupBy(forms, (f) => f.lower);
   const byUpper = Arr.groupBy(forms, (f) => f.upper);
-  caseVariants = {
+  return {
     cased: Arr.map(forms, (f) => f.cp),
     of: R.fromEntries(
       Arr.map(forms, (f) => [
@@ -527,8 +525,7 @@ const variantsTable = (): CaseVariants => {
       ]),
     ),
   };
-  return caseVariants;
-};
+});
 
 /** A code point and its case variants, as the escapes of a class's body. */
 const variantEscapes = (cp: number): string => {

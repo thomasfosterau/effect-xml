@@ -156,7 +156,7 @@ export interface EvaluateOptions {
 const isDocument = /*#__PURE__*/ Schema.is(XmlDocumentSchema);
 const isElement = /*#__PURE__*/ Schema.is(XmlElementSchema);
 
-const contextOf = (c: EvaluateOptions["context"]): Item | undefined => {
+const contextOf = (c: EvaluateOptions["context"]): Dynamic["initialContext"] => {
   if (c === undefined) return undefined;
   if (isDocument(c)) return XdmNode.fromDocument(c);
   if (isElement(c)) return XdmNode.fromElement(c);

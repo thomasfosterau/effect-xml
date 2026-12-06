@@ -8,6 +8,7 @@ import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { XQuery } from "../src/index.ts";
 import { some } from "./support/narrow.ts";
@@ -36,16 +37,16 @@ const contextLibrary = (declaration: string): XQuery.CompileOptions["modules"] =
   "urn:ctx": [{ text: `module namespace c = "urn:ctx"; ${declaration}` }],
 });
 
-const contextCode = (declaration: string): string | undefined =>
+const contextCode = (declaration: string): Option.Option<string> =>
   compileCode(`import module namespace c = "urn:ctx"; 1`, contextLibrary(declaration));
 
 const compileCode = (
   query: string,
   given: XQuery.CompileOptions["modules"] = modules,
-): string | undefined =>
+): Option.Option<string> =>
   Result.match(XQuery.compile(query, { modules: given }), {
-    onFailure: (e) => e.code.local,
-    onSuccess: () => undefined,
+    onFailure: (e) => Option.some(e.code.local),
+    onSuccess: () => Option.none(),
   });
 
 const evaluate = (query: string, resolver?: XQuery.ResourceResolver) =>
@@ -99,8 +100,10 @@ describe("import module", () => {
 
   it.effect("%private functions are not visible outside their module", () =>
     Effect.gen(function* () {
-      expect(compileCode(`import module namespace a = "${a}"; a:secret()`)).toBe("XPST0017");
-      expect(compileCode(`import module namespace a = "${a}"; a:reveal()`)).toBeUndefined();
+      expect(compileCode(`import module namespace a = "${a}"; a:secret()`)).toEqual(
+        Option.some("XPST0017"),
+      );
+      expect(compileCode(`import module namespace a = "${a}"; a:reveal()`)).toEqual(Option.none());
       expect(
         strings(yield* evaluate(`import module namespace a = "${a}"; a:reveal()`, fetching)),
       ).toEqual(["secret"]);
@@ -108,30 +111,34 @@ describe("import module", () => {
   );
 
   it("a library module can't give the context item a value", () => {
-    expect(contextCode("declare context item as xs:integer := 17;")).toBe("XQST0113");
-    expect(contextCode("declare context item external := 17;")).toBe("XQST0113");
-    expect(contextCode("declare context item as xs:integer external;")).toBeUndefined();
+    expect(contextCode("declare context item as xs:integer := 17;")).toEqual(
+      Option.some("XQST0113"),
+    );
+    expect(contextCode("declare context item external := 17;")).toEqual(Option.some("XQST0113"));
+    expect(contextCode("declare context item as xs:integer external;")).toEqual(Option.none());
   });
 
   it("whitespace in a namespace URI literal is normalized", () => {
     const lib = `module namespace t = "  urn:a  b "; declare function t:ok() { "ok" };`;
     const given = { "urn:a b": [{ text: lib }] };
-    expect(compileCode(`import module namespace t = "urn:a   b"; t:ok()`, given)).toBeUndefined();
+    expect(compileCode(`import module namespace t = "urn:a   b"; t:ok()`, given)).toEqual(
+      Option.none(),
+    );
   });
 
   it("the static errors of imports", () => {
-    expect(compileCode(`import module namespace c = "urn:c"; 1`)).toBe("XQST0059");
+    expect(compileCode(`import module namespace c = "urn:c"; 1`)).toEqual(Option.some("XQST0059"));
     expect(
       compileCode(`import module namespace a = "${a}"; declare function a:greet($x) { 1 }; 1`),
-    ).toBe("XQST0034");
+    ).toEqual(Option.some("XQST0034"));
     expect(
       compileCode(`import module namespace a = "${a}"; declare variable $a:greeting := 1; 1`),
-    ).toBe("XQST0049");
+    ).toEqual(Option.some("XQST0049"));
     expect(
       compileCode(`import module namespace c = "urn:c"; 1`, {
         "urn:c": [{ text: `module namespace c = "urn:c"; declare function a:f() { 1 };` }],
       }),
-    ).toBe("XPST0081");
+    ).toEqual(Option.some("XPST0081"));
     expect(
       compileCode(`import module namespace c = "urn:c"; 1`, {
         "urn:c": [
@@ -140,12 +147,12 @@ describe("import module", () => {
           },
         ],
       }),
-    ).toBe("XQST0048");
+    ).toEqual(Option.some("XQST0048"));
     expect(
       compileCode(`import module namespace c = "urn:c"; 1`, {
         "urn:c": [{ text: `module namespace c = "";` }],
       }),
-    ).toBe("XQST0088");
+    ).toEqual(Option.some("XQST0088"));
     // Without module sources, an imported namespace is not checked until evaluation.
     expect(Result.isSuccess(XQuery.compile(`import module namespace c = "urn:c"; c:f()`))).toBe(
       true,

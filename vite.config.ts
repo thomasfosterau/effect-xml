@@ -93,14 +93,9 @@ export default defineConfig({
       ],
 
       // ---- Effect preset: rules this library's public surface cuts across --
-      // `prefer-option-over-null`: the public API spells absence as `Option`
-      // (docs/CONTRIBUTING.md), but `src/internal/**` still returns and
-      // stores `null` / `undefined` on its per-token paths, where an
-      // `Option` per token measurably costs throughput, and the hand-written
-      // `*Encoded` wire shapes of the DOM keep `T | null` (their encoded
-      // JSON). It stays a warning so those sites stay visible; a new one in
-      // a public module is still a finding to read.
-      "effect/prefer-option-over-null": "warn",
+      // Absence is `Option` (docs/CONTRIBUTING.md); the per-token and
+      // per-node modules are the scoped exception below.
+      "effect/prefer-option-over-null": "error",
       // Every `as` is a claim nothing checks; `as const` is exempt.
       "effect/casting-awareness": "error",
       "typescript/no-unsafe-type-assertion": "error",
@@ -146,6 +141,34 @@ export default defineConfig({
       "effecttsgo/unstable-api-usage": "off",
     },
     overrides: [
+      // The per-token, per-event and per-node paths keep `T | null` /
+      // `T | undefined`: the lexer, scanner, guard and converter, the
+      // tokenizer and entity expansion, the DOM, HTML and streaming builders
+      // and selectors, the XML Schema validator and its datatypes, and the
+      // XQuery evaluator. A result found on most calls would be an
+      // `Option.some` per token or item: returning `Option` from `convert`
+      // alone (one per token) made `Sax.tokenizeString` and `Xml.parse` about
+      // 3% slower (50.0 against 51.8 MB/s, and 32.6 against 33.5 MB/s, on a
+      // 9 MB worksheet, best of seven, three interleaved runs).
+      {
+        files: [
+          "src/internal/{lexer,scan,guard,convert,tokenizer,tokens,lenient,direct,expansion,declarations,dtd}.ts",
+          "src/internal/{xmlBuilder,nodes,qnames,foreign,tree,drive,position,tagSet,lookup}.ts",
+          "src/internal/{selector,streamPath}.ts",
+          "src/internal/xsd/{validator,content,datatypes}.ts",
+          "src/internal/xquery/{node,atomic}.ts",
+          "src/internal/xquery/eval/**/*.ts",
+          "src/Html/{TreeConstruction,TreeBuilder}.ts",
+          "src/Xml/Plain.ts",
+        ],
+        rules: { "effect/prefer-option-over-null": "off" },
+      },
+      // `XsdRecord` is a documented wire shape: a property may hold
+      // `undefined`, which its `Schema.Undefined` member encodes.
+      {
+        files: ["src/Xsd/Value.ts"],
+        rules: { "effect/prefer-option-over-null": "off" },
+      },
       // Build/test configs are evaluated by Vite and Vitest in bare Node,
       // before any Effect runtime exists: nothing here runs inside one, so
       // the one value read from the environment (the worker count) is read

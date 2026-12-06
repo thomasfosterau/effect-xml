@@ -50,8 +50,8 @@ interface Check {
 /** A string as a JSON literal, for failure reports. */
 const quote = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
-const check = (count: Count | null, passed: boolean, failure: string): Check => ({
-  count: Option.fromNullishOr(count),
+const check = (count: Option.Option<Count>, passed: boolean, failure: string): Check => ({
+  count,
   passed,
   failure,
 });
@@ -64,20 +64,34 @@ const run = Effect.fnUntraced(function* (t: XmlconfTest) {
   );
   // A defect (thrown, not a typed failure) never counts as a pass.
   if (Exit.isFailure(exit) && !Cause.hasFails(exit.cause))
-    return [check(null, false, `${t.id} (${t.type}): threw ${String(Cause.squash(exit.cause))}`)];
+    return [
+      check(Option.none(), false, `${t.id} (${t.type}): threw ${String(Cause.squash(exit.cause))}`),
+    ];
   if (t.type === "not-wf")
-    return [check("notWf", Exit.isFailure(exit), `${t.id} (not-wf): parsed — ${t.description}`)];
+    return [
+      check(
+        Option.some("notWf"),
+        Exit.isFailure(exit),
+        `${t.id} (not-wf): parsed — ${t.description}`,
+      ),
+    ];
   const key = t.type === "valid" ? "valid" : "invalid";
   if (Exit.isFailure(exit)) {
     const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-    return [check(key, false, `${t.id} (${t.type}): ${error?.message ?? String(error)}`)];
+    return [
+      check(Option.some(key), false, `${t.id} (${t.type}): ${error?.message ?? String(error)}`),
+    ];
   }
-  if (t.output === undefined) return [check(key, true, "")];
+  if (t.output === undefined) return [check(Option.some(key), true, "")];
   const expected = yield* Fixtures.readText(FIXTURES, t.output);
   const got = canonical(exit.value);
   return [
-    check(key, true, ""),
-    check("output", got === expected, `${t.id} (output): ${quote(got)} ≠ ${quote(expected)}`),
+    check(Option.some(key), true, ""),
+    check(
+      Option.some("output"),
+      got === expected,
+      `${t.id} (output): ${quote(got)} ≠ ${quote(expected)}`,
+    ),
   ];
 });
 

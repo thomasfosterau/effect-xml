@@ -121,10 +121,8 @@ const declarationProblem = (d: DeclT, resolve: Resolve): Option.Option<NotStream
         d.offset,
       ),
     );
-  if (Decl.$is("Function")(d))
-    return Option.flatMap(d.body, (b) => Option.fromUndefinedOr(checkFunctionBody(b, resolve)));
-  if (Decl.$is("Variable")(d))
-    return Option.flatMap(d.value, (v) => Option.fromUndefinedOr(checkInitializer(v, resolve)));
+  if (Decl.$is("Function")(d)) return Option.flatMap(d.body, (b) => checkFunctionBody(b, resolve));
+  if (Decl.$is("Variable")(d)) return Option.flatMap(d.value, (v) => checkInitializer(v, resolve));
   return Option.none();
 };
 
@@ -407,14 +405,16 @@ const over = <E, R>(
       events,
       selector,
       (matches) => evaluateMatches(plan, matches, dyn, resolver),
-      (fold): SaxError | XQueryError | undefined => {
+      (fold): Option.Option<SaxError | XQueryError> => {
         const fed = attempt(fold);
         if (Result.isSuccess(fed)) return fed.success;
-        return fed.failure instanceof Suspend
-          ? notStreamableError(
-              "a selection predicate needed a resource, which can't be fetched while streaming",
-            )
-          : fed.failure;
+        return Option.some(
+          fed.failure instanceof Suspend
+            ? notStreamableError(
+                "a selection predicate needed a resource, which can't be fetched while streaming",
+              )
+            : fed.failure,
+        );
       },
     );
   });

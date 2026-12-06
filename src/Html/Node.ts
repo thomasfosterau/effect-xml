@@ -130,12 +130,7 @@ export class HtmlComment extends Schema.TaggedClass<
 
 // The encoded (plain data) shape of the recursive tree, spelled out for
 // `Schema.suspend` because an instance (with methods) differs from it.
-interface HtmlAttributeEncoded {
-  readonly name: string;
-  readonly value: string;
-  readonly namespace: HtmlAttributeNamespace | null;
-  readonly prefix: string | null;
-}
+type HtmlAttributeEncoded = (typeof HtmlAttribute)["Encoded"];
 interface HtmlTemplateContentEncoded {
   readonly _tag: "HtmlTemplateContent";
   readonly children: ReadonlyArray<HtmlNodeEncoded>;
@@ -146,7 +141,9 @@ interface HtmlElementEncoded {
   readonly name: string;
   readonly attributes: ReadonlyArray<HtmlAttributeEncoded>;
   readonly children: ReadonlyArray<HtmlNodeEncoded>;
-  readonly content: HtmlTemplateContentEncoded | null;
+  readonly content: Schema.OptionFromNullOr<
+    Schema.Codec<HtmlTemplateContent, HtmlTemplateContentEncoded>
+  >["Encoded"];
 }
 type HtmlNodeEncoded =
   | HtmlElementEncoded

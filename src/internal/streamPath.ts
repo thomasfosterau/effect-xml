@@ -78,9 +78,13 @@ export type ExpandedName = Pick<QName, "local" | "namespace">;
 /** Whether `name` passes an element test. */
 const namePasses = (t: ElementTest, name: ExpandedName): boolean =>
   P.isTagged(t, "Name")
-    ? name.local === t.local && Option.getOrNull(name.namespace) === t.namespace
-    : (t.namespace === undefined || Option.getOrNull(name.namespace) === t.namespace) &&
+    ? name.local === t.local && uriOf(name) === t.namespace
+    : (t.namespace === undefined || uriOf(name) === t.namespace) &&
       (t.local === undefined || name.local === t.local);
+
+/** A name's namespace URI, `""` for none: an element test's form. */
+const uriOf = (name: ExpandedName): string =>
+  Option.isSome(name.namespace) ? name.namespace.value : "";
 
 /** `a ∪ b`, both ascending; `a` itself when `b` adds nothing. */
 const union = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): ReadonlyArray<number> => {

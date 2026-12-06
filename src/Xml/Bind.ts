@@ -379,9 +379,9 @@ interface FieldPlan {
 /** A schema node with its encodings and suspensions followed, and the bindings found on the way. */
 interface Resolved {
   readonly ast: SchemaAST.AST;
-  readonly field: FieldBinding | undefined;
-  readonly named: ElementName | undefined;
-  readonly identifier: string | undefined;
+  readonly field: Option.Option<FieldBinding>;
+  readonly named: Option.Option<ElementName>;
+  readonly identifier: Option.Option<string>;
 }
 
 /** Is this annotation value a {@link FieldBinding}? */
@@ -409,35 +409,34 @@ const annotationAt = <A>(
   ast: SchemaAST.AST,
   key: string,
   guard: (u: unknown) => u is A,
-): A | undefined => {
-  const found = ast.context?.annotations?.[key] ?? SchemaAST.resolve(ast)?.[key];
-  return guard(found) ? found : undefined;
+): Option.Option<A> =>
+  Option.liftPredicate(ast.context?.annotations?.[key] ?? SchemaAST.resolve(ast)?.[key], guard);
+
+/**
+ * Merge two field bindings member by member, the outer annotation winning. A
+ * member left out is absent (never `undefined`), so a spread keeps the inner one.
+ */
+const mergeField = (
+  outer: Option.Option<FieldBinding>,
+  inner: Option.Option<FieldBinding>,
+): Option.Option<FieldBinding> =>
+  Option.isSome(outer) && Option.isSome(inner)
+    ? Option.some({ ...inner.value, ...outer.value })
+    : Option.orElse(outer, () => inner);
+
+const unresolved: Omit<Resolved, "ast"> = {
+  field: Option.none(),
+  named: Option.none(),
+  identifier: Option.none(),
 };
 
-/** `outer`'s value unless it was left out. */
-const over = <A>(outer: A | undefined, inner: A | undefined): A | undefined =>
-  outer === undefined ? inner : outer;
-
-/** Merge two field bindings member by member, the outer annotation winning. */
-const mergeField = (
-  outer: FieldBinding | undefined,
-  inner: FieldBinding | undefined,
-): FieldBinding | undefined =>
-  outer === undefined || inner === undefined
-    ? (outer ?? inner)
-    : {
-        node: outer.node,
-        ...maybe("name", over(outer.name, inner.name)),
-        ...maybe("namespace", over(outer.namespace, inner.namespace)),
-        ...maybe("prefix", over(outer.prefix, inner.prefix)),
-        ...maybe("wrapper", over(outer.wrapper, inner.wrapper)),
-      };
-
-const resolve = (ast: SchemaAST.AST, outer?: Omit<Resolved, "ast">): Resolved => {
+const resolve = (ast: SchemaAST.AST, outer: Omit<Resolved, "ast"> = unresolved): Resolved => {
   const here = {
-    field: mergeField(outer?.field, annotationAt(ast, FieldBindingId, isFieldBinding)),
-    named: outer?.named ?? annotationAt(ast, ElementNameId, isElementName),
-    identifier: outer?.identifier ?? SchemaAST.resolveIdentifier(ast),
+    field: mergeField(outer.field, annotationAt(ast, FieldBindingId, isFieldBinding)),
+    named: Option.orElse(outer.named, () => annotationAt(ast, ElementNameId, isElementName)),
+    identifier: Option.orElse(outer.identifier, () =>
+      Option.fromUndefinedOr(SchemaAST.resolveIdentifier(ast)),
+    ),
   };
   if (ast.encoding !== undefined) return resolve(Arr.lastNonEmpty(ast.encoding).to, here);
   if (SchemaAST.isSuspend(ast)) return resolve(ast.thunk(), here);
@@ -447,7 +446,7 @@ const resolve = (ast: SchemaAST.AST, outer?: Omit<Resolved, "ast">): Resolved =>
 /** A compiled schema node: its plan and the field binding found on it. */
 interface Compiled {
   readonly plan: Plan;
-  readonly field: FieldBinding | undefined;
+  readonly field: Option.Option<FieldBinding>;
 }
 
 const isAbsent = (ast: SchemaAST.AST): boolean => {
@@ -487,9 +486,10 @@ const compile = memoize((ast: SchemaAST.AST): Result.Result<Compiled, XmlBindErr
     if (Arr.isReadonlyArrayNonEmpty(node.indexSignatures))
       return failAt([], "records (index signatures) have no XML mapping");
     const struct: StructPlan = {
-      named: Option.fromUndefinedOr(r.named),
-      defaultName: Option.orElse(Option.fromUndefinedOr(r.named?.name ?? r.identifier), () =>
-        tagLiteral(node),
+      named: r.named,
+      defaultName: Option.map(r.named, (n) => n.name).pipe(
+        Option.orElse(() => r.identifier),
+        Option.orElse(() => tagLiteral(node)),
       ),
       fields: () => compileFields(node),
     };
@@ -548,8 +548,7 @@ const compileUnion = (
 /** Split `prefix:local`; the `xml:` prefix brings its namespace. */
 const splitName = (
   raw: string,
-  namespace: Option.Option<string> | undefined,
-  prefix: string | undefined,
+  { namespace, prefix }: Pick<FieldBinding, "namespace" | "prefix">,
 ): Result.Result<
   Omit<FieldPlan, "key" | "node" | "wrapper" | "plan" | "implicit">,
   XmlBindError
@@ -579,19 +578,19 @@ const compileField = (ps: SchemaAST.PropertySignature): Result.Result<FieldPlan,
   if (!P.isString(key)) return failAt([], "symbol keys have no XML mapping");
   return Result.gen(function* () {
     const c = yield* compile(ps.type);
-    const binding = c.field;
-    const node = binding?.node ?? "element";
-    const names = yield* splitName(binding?.name ?? key, binding?.namespace, binding?.prefix);
-    const leaf = Plan.$is("Leaf")(c.plan) ? c.plan : undefined;
+    const binding = Option.getOrElse(c.field, (): FieldBinding => ({ node: "element" }));
+    const { node } = binding;
+    const names = yield* splitName(binding.name ?? key, binding);
+    const leaf = Plan.$is("Leaf")(c.plan) ? Option.some(c.plan) : Option.none();
     const implicit =
-      key === "_tag" && binding === undefined && leaf !== undefined
-        ? leaf.literal
+      key === "_tag" && Option.isNone(c.field)
+        ? Option.flatMap(leaf, (l) => l.literal)
         : Option.none<string>();
-    if (node === "text" && leaf === undefined)
+    if (node === "text" && Option.isNone(leaf))
       return yield* failAt([], "only a leaf (a string, number, …) can be an element's text");
     if (
       node === "attribute" &&
-      leaf === undefined &&
+      Option.isNone(leaf) &&
       !(Plan.$is("List")(c.plan) && isLeaf(c.plan.item))
     )
       return yield* failAt([], "only a leaf or an array of leaves can be an attribute");
@@ -599,7 +598,7 @@ const compileField = (ps: SchemaAST.PropertySignature): Result.Result<FieldPlan,
       key,
       node,
       ...names,
-      wrapper: Option.fromUndefinedOr(binding?.wrapper),
+      wrapper: Option.fromUndefinedOr(binding.wrapper),
       plan: c.plan,
       implicit,
     };
@@ -738,7 +737,7 @@ const asString = (value: Tree, path: Path): Result.Result<string, XmlBindError> 
 const isList = (value: Tree): value is ReadonlyArray<Tree> => Arr.isArray(value);
 
 /** Is this node a record? A non-array object in a string tree is a record of string trees. */
-const isTreeRecord = (value: Tree): value is Schema.TreeRecord<string | undefined> =>
+const isTreeRecord = (value: Tree): value is Exclude<Extract<Tree, object>, ReadonlyArray<Tree>> =>
   P.isObject(value) && !isList(value);
 
 const asList = (value: Tree, path: Path): Result.Result<ReadonlyArray<Tree>, XmlBindError> =>
@@ -788,7 +787,7 @@ const nothing: Content = { attributes: [], children: [] };
 
 const writeField = (
   f: FieldPlan,
-  value: Tree | undefined,
+  value: Tree,
   inherited: Option.Option<string>,
   path: Path,
 ): Result.Result<Content, XmlBindError> => {

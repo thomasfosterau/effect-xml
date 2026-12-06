@@ -165,7 +165,8 @@ export interface Binding {
 
 /** A decimal format: its name (`None` for the default) and its properties by attribute name. */
 export interface DecimalFormat {
-  readonly name: Option.Option<{ readonly namespace: string | null; readonly local: string }>;
+  /** The namespace URI is `""` for none, as in a Clark name. */
+  readonly name: Option.Option<{ readonly namespace: string; readonly local: string }>;
   readonly properties: Readonly<Record<string, string>>;
 }
 
@@ -277,21 +278,19 @@ const readSource = (element: Xml.XmlElement, base: URL): Source => ({
 });
 
 /** The namespace bindings an element declares itself, for QName-valued attributes. */
-const declared = (element: Xml.XmlElement, prefix: string): string | null =>
-  Option.getOrNull(
-    Option.map(
-      Arr.findFirst(element.attributes, (a) =>
-        prefix === "" ? a.name.qualified === "xmlns" : a.name.qualified === `xmlns:${prefix}`,
-      ),
-      (a) => a.value,
+const declared = (element: Xml.XmlElement, prefix: string): string =>
+  Option.match(
+    Arr.findFirst(element.attributes, (a) =>
+      prefix === "" ? a.name.qualified === "xmlns" : a.name.qualified === `xmlns:${prefix}`,
     ),
+    { onNone: () => "", onSome: (a) => a.value },
   );
 
 const readDecimalFormat = (element: Xml.XmlElement): DecimalFormat => ({
   name: Option.map(attribute(element, "name"), (raw) => {
     const colon = raw.indexOf(":");
     return colon < 0
-      ? { namespace: null, local: raw }
+      ? { namespace: "", local: raw }
       : { namespace: declared(element, raw.slice(0, colon)), local: raw.slice(colon + 1) };
   }),
   properties: R.fromEntries(
@@ -868,7 +867,7 @@ export const xqueryEngine: Engine = {
         request.decimalFormats.map((f) => [
           Option.match(f.name, {
             onNone: () => "",
-            onSome: (n) => `{${n.namespace ?? ""}}${n.local}`,
+            onSome: (n) => `{${n.namespace}}${n.local}`,
           }),
           f.properties,
         ]),

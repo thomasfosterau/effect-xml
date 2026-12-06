@@ -8,6 +8,7 @@
  * a function (`XPST0017`) and whether a type name is defined (`XPST0051`).
  * The implementations belong to the evaluator.
  */
+import { lazy } from "../../optional.ts";
 import * as Arr from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
@@ -129,8 +130,6 @@ interface Tables {
   readonly others: HashSet.HashSet<string>;
 }
 
-let tables: Tables | undefined;
-
 const build = (): Tables => {
   const atomic = words(atomicTypes);
   const lists = words(listTypes);
@@ -151,10 +150,7 @@ const build = (): Tables => {
   };
 };
 
-const get = (): Tables => {
-  tables ??= build();
-  return tables;
-};
+const get: () => Tables = lazy(build);
 
 /** The arities of the built-in function `{uri}local`, if there is one. */
 export const builtinArities = (key: string): Option.Option<ReadonlyArray<Arity>> =>

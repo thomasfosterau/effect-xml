@@ -171,16 +171,13 @@ const referenceParser = (): P<string> => {
 };
 
 /** A string literal delimited by `q`; in XQuery, `&` starts a reference. */
-const quotedParser = (q: '"' | "'", ampersand: P<string> | undefined): P<string> => {
+const quotedParser = (q: '"' | "'", ampersand: Option.Option<P<string>>): P<string> => {
   const escape = Parser.as(literal(`${q}${q}`), q);
-  const part =
-    ampersand === undefined
-      ? Parser.alt(Parser.map(Token.takeTill(q, { min: 1 }), normalizeNewlines), escape)
-      : Parser.alt(
-          Parser.map(Token.takeTill(`${q}&`, { min: 1 }), normalizeNewlines),
-          escape,
-          ampersand,
-        );
+  const part = Option.match(ampersand, {
+    onNone: () => Parser.alt(Parser.map(Token.takeTill(q, { min: 1 }), normalizeNewlines), escape),
+    onSome: (amp) =>
+      Parser.alt(Parser.map(Token.takeTill(`${q}&`, { min: 1 }), normalizeNewlines), escape, amp),
+  });
   return Parser.preceded(
     literal(q),
     Parser.cut(
@@ -196,15 +193,16 @@ const quotedParser = (q: '"' | "'", ampersand: P<string> | undefined): P<string>
 const normalizeSpace = (s: string): string => s.replace(/[ \t\r\n]+/g, " ").trim();
 
 /** `BracedURILiteral`, whitespace-normalized; in XQuery, `&` starts a reference. */
-const bracedUriParser = (ampersand: P<string> | undefined): P<string> =>
+const bracedUriParser = (ampersand: Option.Option<P<string>>): P<string> =>
   Parser.delimited(
     literal("Q{"),
-    ampersand === undefined
-      ? Parser.map(Token.takeTill("{}"), normalizeSpace)
-      : Parser.map(
-          Parser.repeat(Parser.alt(Token.takeTill("{}&", { min: 1 }), ampersand)),
-          (parts) => normalizeSpace(join(parts)),
+    Option.match(ampersand, {
+      onNone: () => Parser.map(Token.takeTill("{}"), normalizeSpace),
+      onSome: (amp) =>
+        Parser.map(Parser.repeat(Parser.alt(Token.takeTill("{}&", { min: 1 }), amp)), (parts) =>
+          normalizeSpace(join(parts)),
         ),
+    }),
     Parser.cut(literal("}")),
   );
 
@@ -251,7 +249,9 @@ export const lexical = (xquery: boolean): Lexical => {
 
   const at: P<number> = Parser.location;
   const reference = referenceParser();
-  const ampersand = xquery ? Parser.preceded(literal("&"), reference) : undefined;
+  const ampersand = xquery
+    ? Option.some(Parser.preceded(literal("&"), reference))
+    : Option.none<P<string>>();
   const bracedUri = bracedUriParser(ampersand);
 
   const qname: P<EQName> = Parser.map(

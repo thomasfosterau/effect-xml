@@ -314,27 +314,25 @@ export const selectFrom = <Pr, V, O, F, E, R>(
   events: Stream.Stream<SaxEvent, E, R>,
   selector: Selector<Pr, V>,
   emit: (matches: ReadonlyArray<Match>) => Stream.Stream<O, F>,
-  guard: (fold: () => SaxError | undefined) => SaxError | F | undefined = (fold) => fold(),
+  guard: (fold: () => Option.Option<SaxError>) => Option.Option<SaxError | F> = (fold) => fold(),
 ): Stream.Stream<O, E | F | SaxError, R> => {
   const body = events.pipe(
     Stream.chunks,
     Stream.flatMap((chunk) => {
       const matches: Array<Match> = [];
       const error = guard(() =>
-        Option.getOrUndefined(
-          Arr.findFirst(chunk, (ev) => {
-            const out = selector.accept(ev);
-            if (out === null) return Option.none();
-            if (out instanceof Match) {
-              matches.push(out);
-              return Option.none();
-            }
-            return Option.some(out);
-          }),
-        ),
+        Arr.findFirst(chunk, (ev) => {
+          const out = selector.accept(ev);
+          if (out === null) return Option.none();
+          if (out instanceof Match) {
+            matches.push(out);
+            return Option.none();
+          }
+          return Option.some(out);
+        }),
       );
       const emitted = emit(matches);
-      return error === undefined ? emitted : Stream.concat(emitted, Stream.fail(error));
+      return Option.isNone(error) ? emitted : Stream.concat(emitted, Stream.fail(error.value));
     }),
   );
   const tail = Stream.suspend(() => {

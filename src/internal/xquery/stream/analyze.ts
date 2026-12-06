@@ -52,6 +52,7 @@ import * as R from "effect/Record";
 import type { EQName, Expr as ExprT, ItemType, NodeTest as NodeTestT } from "../parser/ast.ts";
 import { Expr, ItemType as ItemTypes, NodeTest } from "../parser/ast.ts";
 import { isDescendantOrSelfNode } from "../eval/walk.ts";
+import { maybe } from "../../optional.ts";
 
 /** A name resolved against the static context: `uri` is `""` for no namespace. */
 export interface Resolved {
@@ -65,14 +66,13 @@ export type Resolve = (name: EQName, kind: "element" | "attribute" | "function")
 /** The namespace of the built-in functions. */
 const FN = "http://www.w3.org/2005/xpath-functions";
 
-/** An element test, resolved: a name, or a wildcard (`undefined` parts match anything). */
+/**
+ * An element test, resolved: a name, or a wildcard (a part left out matches
+ * anything). A namespace is a URI, `""` for no namespace.
+ */
 export type ElementTest =
-  | { readonly _tag: "Name"; readonly namespace: string | null; readonly local: string }
-  | {
-      readonly _tag: "Any";
-      readonly namespace: string | null | undefined;
-      readonly local: string | undefined;
-    };
+  | { readonly _tag: "Name"; readonly namespace: string; readonly local: string }
+  | { readonly _tag: "Any"; readonly namespace?: string; readonly local?: string };
 
 /** A predicate of a selection step, decided at the element's start tag. */
 export interface StartPredicate {
@@ -263,19 +263,23 @@ interface Rules {
   readonly resources: boolean;
 }
 
-const fnLocal = (rules: Rules, name: EQName): string | undefined => {
+const fnLocal = (rules: Rules, name: EQName): Option.Option<string> => {
   const n = rules.resolve(name, "function");
-  return n.uri === FN ? n.local : undefined;
+  return n.uri === FN ? Option.some(n.local) : Option.none();
 };
 
-/** The first problem `f` finds among `values`. */
-const firstOf = <A>(
-  values: ReadonlyArray<A>,
-  f: (a: A) => NotStreamable | undefined,
-): NotStreamable | undefined => Arr.reduce(values, fine(), (found, v) => found ?? f(v));
+/** Why an expression can't be streamed, if it can't. */
+type Problem = Option.Option<NotStreamable>;
 
 /** No problem (yet). */
-export const fine = (): NotStreamable | undefined => undefined;
+const fine: Problem = Option.none();
+
+const cannot = (reason: string, offset: number): Problem =>
+  Option.some(notStreamable(reason, offset));
+
+/** The first problem `f` finds among `values`. */
+const firstOf = <A>(values: ReadonlyArray<A>, f: (a: A) => Problem): Problem =>
+  Arr.reduce(values, fine, (found, v) => Option.orElse(found, () => f(v)));
 
 /**
  * Walk an expression (or any part of the syntax tree) whose focus is `top`
@@ -285,20 +289,19 @@ export const fine = (): NotStreamable | undefined => undefined;
  * inline functions) and the ones that read it are handled here; every other
  * node is walked generically, field by field, as `eval/walk.ts` does.
  */
-const walk = (
-  value: unknown,
-  top: boolean,
-  uses: Uses,
-  rules: Rules,
-): NotStreamable | undefined => {
+const walk = (value: unknown, top: boolean, uses: Uses, rules: Rules): Problem => {
   if (Arr.isArray(value)) return firstOf(value, (v) => walk(v, top, uses, rules));
-  if (!P.isObject(value)) return undefined;
+  if (!P.isObject(value)) return fine;
   if (Expr.$is("Path")(value)) return walkPath(value, top, uses, rules);
   if (Expr.$is("AxisStep")(value)) return walkStep(value, top, uses, rules);
   if (Expr.$is("Filter")(value))
-    return walk(value.base, top, uses, rules) ?? walk(value.predicate, false, uses, rules);
+    return Option.orElse(walk(value.base, top, uses, rules), () =>
+      walk(value.predicate, false, uses, rules),
+    );
   if (Expr.$is("Binary")(value) && value.op === "!")
-    return walk(value.left, top, uses, rules) ?? walk(value.right, false, uses, rules);
+    return Option.orElse(walk(value.left, top, uses, rules), () =>
+      walk(value.right, false, uses, rules),
+    );
   // An inline function's body has no focus.
   if (Expr.$is("InlineFunction")(value)) return walk(value.body, false, uses, rules);
   if (Expr.$is("FunctionCall")(value)) return walkCall(value, top, uses, rules);
@@ -316,14 +319,14 @@ const walkPath = (
   top: boolean,
   uses: Uses,
   rules: Rules,
-): NotStreamable | undefined => {
+): Problem => {
   if (path.root !== "relative")
-    return notStreamable(
+    return cannot(
       "a path from the root of the document can't be streamed here: it reads the whole document",
       path.offset,
     );
   const [first, ...rest] = path.steps;
-  return walk(first, top, uses, rules) ?? walk(rest, false, uses, rules);
+  return Option.orElse(walk(first, top, uses, rules), () => walk(rest, false, uses, rules));
 };
 
 /** An axis step: only the attribute axis reads no more than the start tag. */
@@ -332,9 +335,9 @@ const walkStep = (
   top: boolean,
   uses: Uses,
   rules: Rules,
-): NotStreamable | undefined => {
+): Problem => {
   if (HashSet.has(outwardAxes, step.axis))
-    return notStreamable(
+    return cannot(
       `the ${step.axis} axis can't be streamed: it reaches outside the matched element`,
       step.offset,
     );
@@ -344,11 +347,9 @@ const walkStep = (
 
 /** Whether a call is a name function of `.`, which reads only the name. */
 const isNameOfFocus = (call: Extract<ExprT, { readonly _tag: "FunctionCall" }>, rules: Rules) => {
-  const local = fnLocal(rules, call.name);
   const [only] = call.args;
   return (
-    local !== undefined &&
-    HashSet.has(nameFunctions, local) &&
+    Option.exists(fnLocal(rules, call.name), (local) => HashSet.has(nameFunctions, local)) &&
     call.args.length === 1 &&
     only !== undefined &&
     Expr.$is("ContextItem")(only)
@@ -360,9 +361,10 @@ const walkCall = (
   top: boolean,
   uses: Uses,
   rules: Rules,
-): NotStreamable | undefined =>
-  callUses(call.name, call.args.length, call.offset, top, uses, rules) ??
-  (isNameOfFocus(call, rules) ? undefined : walk(call.args, top, uses, rules));
+): Problem =>
+  Option.orElse(callUses(call.name, call.args.length, call.offset, top, uses, rules), () =>
+    isNameOfFocus(call, rules) ? fine : walk(call.args, top, uses, rules),
+  );
 
 /** What a call of a built-in function with `arity` arguments means for the focus, or why it can't be streamed. */
 const callUses = (
@@ -372,31 +374,32 @@ const callUses = (
   top: boolean,
   uses: Uses,
   rules: Rules,
-): NotStreamable | undefined => {
-  const local = fnLocal(rules, name);
-  if (local === undefined) return undefined;
+): Problem => {
+  const found = fnLocal(rules, name);
+  if (Option.isNone(found)) return fine;
+  const local = found.value;
   const outward = HashMap.get(outwardFunctions, local);
   if (Option.isSome(outward))
-    return notStreamable(`fn:${local}() can't be streamed: ${outward.value}`, offset);
+    return cannot(`fn:${local}() can't be streamed: ${outward.value}`, offset);
   if (!rules.resources && HashSet.has(resourceFunctions, local))
-    return notStreamable(
+    return cannot(
       `fn:${local}() can't be called in a predicate of a streamed path: it fetches a resource`,
       offset,
     );
-  if (!top) return undefined;
+  if (!top) return fine;
   if (arity === 0) {
     if (local === "position") uses.position = true;
     if (local === "last") uses.last = true;
     if (HashSet.has(focusFunctions, local)) uses.content = true;
   }
   if (arity === 1 && HashSet.has(implicitSecond, local)) uses.content = true;
-  return undefined;
+  return fine;
 };
 
 /** How an expression uses its focus, and why it can't be streamed if it can't. */
 interface Usage {
   readonly uses: Uses;
-  readonly problem: NotStreamable | undefined;
+  readonly problem: Problem;
 }
 
 const usesOf = (e: ExprT, rules: Rules): Usage => {
@@ -410,8 +413,7 @@ const mayBeNumeric = (e: ExprT, rules: Rules): boolean => {
   if (Expr.$is("Binary")(e)) return HashSet.has(numericOperators, e.op);
   if (Expr.$is("Path")(e)) return !e.steps.every((s) => Expr.$is("AxisStep")(s));
   if (Expr.$is("FunctionCall")(e)) {
-    const local = fnLocal(rules, e.name);
-    return local === undefined || !HashSet.has(nonNumeric, local);
+    return !Option.exists(fnLocal(rules, e.name), (local) => HashSet.has(nonNumeric, local));
   }
   return !HashSet.has(nonNumericExprs, e._tag);
 };
@@ -420,18 +422,16 @@ const mayBeNumeric = (e: ExprT, rules: Rules): boolean => {
 // The selection
 // -----------------------------------------------------------------------------
 
-const nsOf = (uri: string): string | null => (uri === "" ? null : uri);
-
 const nameTest = (name: EQName, rules: Rules): ElementTest => {
   const n = rules.resolve(name, "element");
-  return { _tag: "Name", namespace: nsOf(n.uri), local: n.local };
+  return { _tag: "Name", namespace: n.uri, local: n.local };
 };
 
 /** A node test as an element test, if it only matches elements. */
-const elementTest = (test: NodeTestT, rules: Rules): ElementTest | undefined =>
+const elementTest = (test: NodeTestT, rules: Rules): Option.Option<ElementTest> =>
   NodeTest.$match(test, {
-    Name: ({ name }) => nameTest(name, rules),
-    Wildcard: ({ wildcard }): ElementTest => {
+    Name: ({ name }) => Option.some(nameTest(name, rules)),
+    Wildcard: ({ wildcard }): Option.Option<ElementTest> => {
       const uri = Option.match(wildcard.uri, {
         onSome: (u) => Option.some(u),
         onNone: () =>
@@ -444,23 +444,25 @@ const elementTest = (test: NodeTestT, rules: Rules): ElementTest | undefined =>
               ).uri,
           ),
       });
-      return {
+      return Option.some({
         _tag: "Any",
-        namespace: Option.getOrUndefined(Option.map(uri, nsOf)),
-        local: Option.getOrUndefined(wildcard.local),
-      };
+        ...maybe("namespace", Option.getOrUndefined(uri)),
+        ...maybe("local", Option.getOrUndefined(wildcard.local)),
+      });
     },
     Kind: ({ test: t }) => kindTest(t, rules),
   });
 
 /** `element()` and `element(name)`, without a type: the kind tests that match elements by name. */
-const kindTest = (t: ItemType, rules: Rules): ElementTest | undefined =>
+const kindTest = (t: ItemType, rules: Rules): Option.Option<ElementTest> =>
   ItemTypes.$is("Element")(t) && Option.isNone(t.type)
-    ? Option.match(t.name, {
-        onNone: (): ElementTest => ({ _tag: "Any", namespace: undefined, local: undefined }),
-        onSome: (name) => nameTest(name, rules),
-      })
-    : undefined;
+    ? Option.some(
+        Option.match(t.name, {
+          onNone: (): ElementTest => ({ _tag: "Any" }),
+          onSome: (name) => nameTest(name, rules),
+        }),
+      )
+    : Option.none();
 
 /** A selection step's axis after `//` (a `descendant-or-self::node()` step) or not. */
 const foldedAxis = (axis: StepAxis, descendant: boolean): StepAxis =>
@@ -486,7 +488,7 @@ const emptySplit = (): Split | NotStreamable => ({ _tag: "Split", start: [], aft
 const splitOne = (split: Split, p: ExprT, axis: string, rules: Rules): Split | NotStreamable => {
   // Predicates read after the end tag may fetch resources; start-tag ones are checked again below.
   const { uses, problem } = usesOf(p, { ...rules, resources: true });
-  if (problem !== undefined) return problem;
+  if (Option.isSome(problem)) return problem.value;
   if (uses.last)
     return notStreamable(
       "last() can't be streamed in a selection predicate: it needs the siblings still to come",
@@ -505,7 +507,10 @@ const splitOne = (split: Split, p: ExprT, axis: string, rules: Rules): Split | N
       `positions can only be streamed on child steps, not on the ${axis} axis`,
       p.offset,
     );
-  return usesOf(p, rules).problem ?? { ...split, start: [...split.start, { expr: p, positional }] };
+  return Option.getOrElse(usesOf(p, rules).problem, (): Split => ({
+    ...split,
+    start: [...split.start, { expr: p, positional }],
+  }));
 };
 
 const splitPredicates = (
@@ -535,27 +540,33 @@ const noSelection = (offset: number): NotStreamable =>
 const selection = (
   path: ReadonlyArray<ExprT>,
   i: number,
-  pending: ExprT | undefined,
+  pending: Option.Option<ExprT>,
   steps: ReadonlyArray<SelectionStep>,
   rules: Rules,
 ): Plan | NotStreamable => {
   const s = path[i];
   const done = (operations: ReadonlyArray<Operation>, at: number): Plan | NotStreamable =>
     Arr.isReadonlyArrayNonEmpty(steps) ? plan(steps, operations) : noSelection(at);
-  const rest = (from: number) =>
-    stepOperations(pending === undefined ? path.slice(from) : [pending, ...path.slice(from)]);
+  const rest = (from: number) => stepOperations([...Option.toArray(pending), ...path.slice(from)]);
   if (s === undefined) return done(rest(i), path.at(-1)?.offset ?? 0);
-  if (isDescendantOrSelfNode(s)) return selection(path, i + 1, pending ?? s, steps, rules);
-  const test = Expr.$is("AxisStep")(s) ? elementTest(s.test, rules) : undefined;
-  if (!Expr.$is("AxisStep")(s) || !isStepAxis(s.axis) || test === undefined)
+  if (isDescendantOrSelfNode(s))
+    return selection(
+      path,
+      i + 1,
+      Option.orElseSome(pending, () => s),
+      steps,
+      rules,
+    );
+  const test = Expr.$is("AxisStep")(s) ? elementTest(s.test, rules) : Option.none();
+  if (!Expr.$is("AxisStep")(s) || !isStepAxis(s.axis) || Option.isNone(test))
     return done(rest(i), s.offset);
   const split = splitPredicates(s, rules);
   if (failed(split)) return split;
   const next: ReadonlyArray<SelectionStep> = [
     ...steps,
     {
-      axis: foldedAxis(s.axis, pending !== undefined),
-      test,
+      axis: foldedAxis(s.axis, Option.isSome(pending)),
+      test: test.value,
       predicates: split.start,
       positional: split.start.some((p) => p.positional),
       source: s,
@@ -566,19 +577,19 @@ const selection = (
         ...split.after.map((expr): Operation => ({ kind: "filter", expr })),
         ...stepOperations(path.slice(i + 1)),
       ])
-    : selection(path, i + 1, undefined, next, rules);
+    : selection(path, i + 1, Option.none(), next, rules);
 };
 
 /** Check what runs on each match: it must stay within the match, and not read the matches' positions. */
-const checkOperation = (op: Operation, rules: Rules): NotStreamable | undefined => {
-  const { uses, problem } = usesOf(op.expr, { ...rules, resources: true });
-  if (problem !== undefined) return problem;
-  if (op.kind !== "filter" && (uses.position || uses.last))
-    return notStreamable(
+const checkOperation = (op: Operation, rules: Rules): Problem => {
+  const usage = usesOf(op.expr, { ...rules, resources: true });
+  if (Option.isSome(usage.problem)) return usage.problem;
+  if (op.kind !== "filter" && (usage.uses.position || usage.uses.last))
+    return cannot(
       "position() and last() of the sequence of matches can't be streamed",
       op.expr.offset,
     );
-  return undefined;
+  return fine;
 };
 
 /** A query body as a path and the right-hand sides of the `!`s after it. */
@@ -597,14 +608,14 @@ const dosNode = {
 } as const;
 
 /** A path's steps, with `//` at its start as a `descendant-or-self::node()` step. */
-const pathSteps = (base: ExprT): ReadonlyArray<ExprT> | undefined => {
-  if (Expr.$is("AxisStep")(base)) return [base];
-  if (!Expr.$is("Path")(base)) return undefined;
+const pathSteps = (base: ExprT): Option.Option<ReadonlyArray<ExprT>> => {
+  if (Expr.$is("AxisStep")(base)) return Option.some([base]);
+  if (!Expr.$is("Path")(base)) return Option.none();
   if (base.root === "descendants")
-    return [Expr.AxisStep({ ...dosNode, offset: base.offset }), ...base.steps];
+    return Option.some([Expr.AxisStep({ ...dosNode, offset: base.offset }), ...base.steps]);
   // A relative path's leading `.` is the document node, where the path starts anyway.
   const [first, ...rest] = base.steps;
-  return first !== undefined && Expr.$is("ContextItem")(first) ? rest : base.steps;
+  return Option.some(first !== undefined && Expr.$is("ContextItem")(first) ? rest : base.steps);
 };
 
 /**
@@ -616,35 +627,38 @@ export const analyze = (body: ExprT, resolve: Resolve): Plan | NotStreamable => 
   const rules: Rules = { resolve, resources: false };
   const { base, maps } = spineOf(body, []);
   const path = pathSteps(base);
-  if (path === undefined)
+  if (Option.isNone(path))
     return notStreamable(
       "a streamed query must be a path that selects elements, then any `/` steps and `!` expressions on each match",
       base.offset,
     );
-  const selected = selection(path, 0, undefined, [], rules);
+  const selected = selection(path.value, 0, Option.none(), [], rules);
   if (failed(selected)) return selected;
   const operations = [
     ...selected.operations,
     ...maps.map((expr): Operation => ({ kind: "map", expr })),
   ];
-  return firstOf(operations, (op) => checkOperation(op, rules)) ?? plan(selected.steps, operations);
+  return Option.getOrElse(
+    firstOf(operations, (op) => checkOperation(op, rules)),
+    (): Plan | NotStreamable => plan(selected.steps, operations),
+  );
 };
 
 /**
  * Check a prolog function's body: it may be given a match (or nodes in it),
  * so it must stay within it.
  */
-export const checkFunctionBody = (body: ExprT, resolve: Resolve): NotStreamable | undefined =>
+export const checkFunctionBody = (body: ExprT, resolve: Resolve): Problem =>
   walk(body, false, { content: false, position: false, last: false }, { resolve, resources: true });
 
 /** Check a global variable's initializer: it has no context item when streaming. */
-export const checkInitializer = (value: ExprT, resolve: Resolve): NotStreamable | undefined => {
-  const { uses, problem } = usesOf(value, { resolve, resources: true });
-  if (problem !== undefined) return problem;
-  return uses.content || uses.position || uses.last
-    ? notStreamable(
+export const checkInitializer = (value: ExprT, resolve: Resolve): Problem => {
+  const usage = usesOf(value, { resolve, resources: true });
+  if (Option.isSome(usage.problem)) return usage.problem;
+  return usage.uses.content || usage.uses.position || usage.uses.last
+    ? cannot(
         "a global variable's initializer can't read the context item when streaming: there is no document node",
         value.offset,
       )
-    : undefined;
+    : fine;
 };

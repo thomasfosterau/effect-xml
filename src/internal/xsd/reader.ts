@@ -121,8 +121,9 @@ const attr = (node: Node, name: string): Option.Option<string> =>
 const flag = (node: Node, name: string): boolean =>
   Option.match(attr(node, name), { onNone: () => false, onSome: (v) => v === "true" || v === "1" });
 
-const optionalFlag = (node: Node, name: string): boolean | undefined =>
-  flag(node, name) ? true : undefined;
+/** `true` when the flag is set, absent otherwise (the model leaves a `false` out). */
+const optionalFlag = (node: Node, name: string): Option.Option<true> =>
+  flag(node, name) ? Option.some(true) : Option.none();
 
 const derivations = (value: string): ReadonlyArray<Derivation> =>
   value === "#all"
@@ -242,15 +243,16 @@ const unite = (a: NamespaceConstraint, b: NamespaceConstraint): NamespaceConstra
 };
 
 const combineWildcards = (
-  a: Wildcard | undefined,
-  b: Wildcard | undefined,
+  a: Option.Option<Wildcard>,
+  b: Option.Option<Wildcard>,
   op: (x: NamespaceConstraint, y: NamespaceConstraint) => NamespaceConstraint,
-): Wildcard | undefined =>
-  a === undefined
-    ? b
-    : b === undefined
-      ? a
-      : { namespaces: op(a.namespaces, b.namespaces), process: b.process };
+): Option.Option<Wildcard> =>
+  Option.isSome(a) && Option.isSome(b)
+    ? Option.some({
+        namespaces: op(a.value.namespaces, b.value.namespaces),
+        process: b.value.process,
+      })
+    : Option.orElse(a, () => b);
 
 // -----------------------------------------------------------------------------
 // Particles
@@ -301,18 +303,19 @@ interface Index {
   readonly attributeGroups: MutableHashMap.MutableHashMap<string, Node>;
 }
 
-const kindOf = (node: Node): keyof Index | undefined =>
-  isXs(node, "element")
-    ? "elements"
-    : isXs(node, "complexType", "simpleType")
-      ? "types"
-      : isXs(node, "attribute")
-        ? "attributes"
-        : isXs(node, "group")
-          ? "groups"
-          : isXs(node, "attributeGroup")
-            ? "attributeGroups"
-            : undefined;
+const kinds: ReadonlyArray<readonly [ReadonlyArray<string>, keyof Index]> = [
+  [["element"], "elements"],
+  [["complexType", "simpleType"], "types"],
+  [["attribute"], "attributes"],
+  [["group"], "groups"],
+  [["attributeGroup"], "attributeGroups"],
+];
+
+const kindOf = (node: Node): Option.Option<keyof Index> =>
+  Option.map(
+    Arr.findFirst(kinds, ([locals]) => isXs(node, ...locals)),
+    ([, kind]) => kind,
+  );
 
 const contextOf = (doc: SchemaDocument): DocContext => {
   const root: Node = {
@@ -371,11 +374,13 @@ const simpleContentType = (key: string): ComplexType => ({
 });
 
 /** The derivations a type blocks: its own `block`, or its document's `blockDefault`. */
-const block = (node: Node): ReadonlyArray<Derivation> | undefined =>
+const block = (node: Node): Option.Option<ReadonlyArray<Derivation>> =>
   Option.match(attr(node, "block"), {
     onNone: () =>
-      Arr.isReadonlyArrayEmpty(node.doc.blockDefault) ? undefined : node.doc.blockDefault,
-    onSome: (v) => derivations(v),
+      Arr.isReadonlyArrayEmpty(node.doc.blockDefault)
+        ? Option.none()
+        : Option.some(node.doc.blockDefault),
+    onSome: (v) => Option.some(derivations(v)),
   });
 
 /** A complex type's content, from its particle and whether it is mixed. */
@@ -503,8 +508,9 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         Arr.map(kids(root), (node): Res<void> => {
           if (isIn(unsupported, node.el.name.local))
             return fail(context, `xs:${node.el.name.local} is not supported`);
-          const kind = kindOf(node);
-          if (kind === undefined) return Result.void;
+          const found = kindOf(node);
+          if (Option.isNone(found)) return Result.void;
+          const kind = found.value;
           return Option.match(attr(node, "name"), {
             onNone: () => fail(context, `a global xs:${node.el.name.local} has no name`),
             onSome: (local) => {
@@ -759,7 +765,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
   interface Attributes {
     readonly uses: ReadonlyArray<AttributeUse>;
     readonly prohibited: ReadonlyArray<string>;
-    readonly wildcard: Wildcard | undefined;
+    readonly wildcard: Option.Option<Wildcard>;
   }
 
   const readAttributeUse = (node: Node): Res<Option.Option<AttributeUse>> =>
@@ -837,7 +843,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
   const noAttributes: Res<Attributes> = Result.succeed({
     uses: [],
     prohibited: [],
-    wildcard: undefined,
+    wildcard: Option.none(),
   });
 
   const addAttributes = (so: Attributes, k: Node): Res<Attributes> => {
@@ -854,7 +860,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
     if (isXs(k, "anyAttribute"))
       return Result.succeed({
         ...so,
-        wildcard: combineWildcards(so.wildcard, wildcardOf(k), intersect),
+        wildcard: combineWildcards(so.wildcard, Option.some(wildcardOf(k)), intersect),
       });
     return Result.succeed(so);
   };
@@ -904,7 +910,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         _tag: "ComplexType" as const,
         name: key,
         ...maybe("abstract", flag(node, "abstract") ? true : undefined),
-        ...maybe("block", block(node)),
+        ...maybe("block", Option.getOrUndefined(block(node))),
       };
       const simple = kid(node, "simpleContent");
       if (Option.isSome(simple)) return yield* simpleContent(simple.value, header);
@@ -920,7 +926,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         base: anyType,
         derivation: "restriction",
         attributes: own.uses,
-        ...maybe("anyAttribute", own.wildcard),
+        ...maybe("anyAttribute", Option.getOrUndefined(own.wildcard)),
         content: contentOf(particle, mixed),
       };
       return def;
@@ -965,7 +971,11 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         : deriveAttributes(base.attributes, own),
     ...maybe(
       "anyAttribute",
-      how === "extension" ? combineWildcards(base.anyAttribute, own.wildcard, unite) : own.wildcard,
+      Option.getOrUndefined(
+        how === "extension"
+          ? combineWildcards(Option.fromUndefinedOr(base.anyAttribute), own.wildcard, unite)
+          : own.wildcard,
+      ),
     ),
   });
 
@@ -1120,12 +1130,12 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       const head = yield* qnameAttr(node, "substitutionGroup");
       const type = yield* declaredType(node, head);
       const constraints = yield* constraintsOf(node);
-      const blocked = block(node);
+      const blocked = Option.getOrUndefined(block(node));
       const decl: ElementDeclaration = {
         name,
         type,
         ...maybe("nillable", flag(node, "nillable") ? true : undefined),
-        ...maybe("abstract", optionalFlag(node, "abstract")),
+        ...maybe("abstract", Option.getOrUndefined(optionalFlag(node, "abstract"))),
         // Values are kept as written: the element's type decides their whitespace.
         ...maybe("fixed", Option.getOrUndefined(node.el.attributeNS(Option.none(), "fixed"))),
         ...maybe("default", Option.getOrUndefined(node.el.attributeNS(Option.none(), "default"))),

@@ -8,7 +8,7 @@ import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
 import * as R from "effect/Record";
 import * as Nodes from "../internal/nodes.ts";
-import { isEnter, preorder } from "../internal/tree.ts";
+import { isEnter, preorder, type Children } from "../internal/tree.ts";
 import type { XmlAttribute, XmlDocument, XmlElement, XmlNode } from "../Xml/Node.ts";
 import { ATTRIBUTE_NAMESPACE_URIS, NAMESPACE_URIS } from "./Namespaces.ts";
 import {
@@ -58,7 +58,7 @@ class Converter {
   node(root: HtmlNode): XmlNode {
     if (!isHtmlElement(root)) return leaf(root);
     const open: Array<Array<XmlNode>> = [];
-    let converted: XmlElement | undefined;
+    let converted = Option.none<XmlElement>();
     Iterable.forEach(preorder([root], contentOf), (step) => {
       const node = step.node;
       if (!isHtmlElement(node)) open.at(-1)?.push(leaf(node));
@@ -66,17 +66,17 @@ class Converter {
       else {
         const el = this.element(node, open.pop() ?? []);
         const parent = open.at(-1);
-        if (parent === undefined) converted = el;
+        if (parent === undefined) converted = Option.some(el);
         else parent.push(el);
       }
     });
     // The walk leaves `root` last, so `converted` is always set.
-    return converted ?? this.element(root, []);
+    return Option.getOrElse(converted, () => this.element(root, []));
   }
 }
 
 /** The children a conversion descends into: an element's (a template's contents), none for a leaf. */
-const contentOf = (node: HtmlNode): ReadonlyArray<HtmlNode> | undefined =>
+const contentOf: Children<HtmlNode> = (node) =>
   isHtmlElement(node) ? childrenOf(node) : undefined;
 
 const isNodeList = (

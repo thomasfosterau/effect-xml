@@ -205,12 +205,13 @@ export const AtomicTypes: { readonly [K in AtomicTypeName]: AtomicType } =
   /*#__PURE__*/ buildTypes();
 
 /**
- * The built-in atomic type with this expanded name, if there is one.
+ * The built-in atomic type with this expanded name (`""` for no namespace),
+ * if there is one.
  *
  * @since 0.1.0
  * @category types
  */
-export const atomicType = (namespace: string | null, local: string): Option.Option<AtomicType> =>
+export const atomicType = (namespace: string, local: string): Option.Option<AtomicType> =>
   namespace === XS && isAtomicTypeName(local) ? Option.some(AtomicTypes[local]) : Option.none();
 
 /**
