@@ -6,10 +6,12 @@
  * hostile document (deeply nested, with huge names or text, or simply endless)
  * costs bounded time and memory instead of exhausting the stack or the heap.
  *
- * Options take a `Partial<Limits>`: the fields you leave out keep their
- * {@link defaultLimits}. Pass `Infinity` to switch a limit off, or
- * {@link unlimited} to switch them all off for trusted input.
+ * Options take a `Partial<Limits>`: the fields you leave out keep the
+ * current limits, {@link CurrentLimits}, which are {@link defaultLimits}
+ * unless an application provides others. Pass `Infinity` to switch a limit
+ * off, or {@link unlimited} to switch them all off for trusted input.
  */
+import * as Context from "effect/Context";
 
 /**
  * The resource limits every parser enforces; exceeding one fails with `LimitExceeded`.
@@ -85,4 +87,33 @@ export const unlimited: Limits = {
  * @category limits
  */
 export const resolveLimits = (limits?: Partial<Limits>): Limits =>
-  limits === undefined ? defaultLimits : { ...defaultLimits, ...limits };
+  limits === undefined || limits === defaultLimits
+    ? defaultLimits
+    : { ...defaultLimits, ...limits };
+
+/**
+ * The limits every parse runs under unless its options say otherwise:
+ * {@link defaultLimits} until an application provides its own, once, for
+ * every parser, validator and query that reads input. A call's own `limits`
+ * option still wins, field by field.
+ *
+ * @example
+ * ```ts
+ * import * as Effect from "effect/Effect"
+ * import { Limits, Xml } from "@thomasfosterau/effect-xml"
+ *
+ * const deep = "<a>".repeat(20) + "</a>".repeat(20)
+ * const program = Xml.parse(deep).pipe(
+ *   Effect.provideService(Limits.CurrentLimits, { ...Limits.defaultLimits, maxDepth: 10 }),
+ *   Effect.flip,
+ * )
+ * console.log(Effect.runSync(program)._tag) // "LimitExceeded"
+ * ```
+ *
+ * @since 0.5.0
+ * @category limits
+ */
+export const CurrentLimits: Context.Reference<Limits> = /*#__PURE__*/ Context.Reference<Limits>(
+  "@thomasfosterau/effect-xml/Limits/CurrentLimits",
+  { defaultValue: () => defaultLimits },
+);

@@ -16,6 +16,7 @@ import type { XmlDocument, XmlNode } from "./Node.ts";
 import { serializeSync } from "./Writer.ts";
 import * as Result from "effect/Result";
 import type { Limits } from "../Limits.ts";
+import { withCurrentLimits } from "../internal/limits.ts";
 
 /**
  * Options for {@link parse}, {@link parseStream} and {@link events}: the tree-building options plus the SAX options that apply to XML.
@@ -84,7 +85,15 @@ export const parse = (
   input: string,
   options?: ParseOptions,
 ): Effect.Effect<XmlDocument, SaxError> =>
-  buildChunks(() => ({ chunks: [input] }), saxOptions(options), options, options?.strict !== false);
+  withCurrentLimits((limits) => {
+    const under = { ...options, limits };
+    return buildChunks(
+      () => ({ chunks: [input] }),
+      saxOptions(under),
+      under,
+      under.strict !== false,
+    );
+  }, options?.limits);
 
 /**
  * Parse a stream of XML chunks into a typed document. Chunks may split markup
@@ -129,12 +138,15 @@ export const parseBytes = (
   input: Uint8Array,
   options?: ParseBytesOptions,
 ): Effect.Effect<XmlDocument, SaxError> =>
-  buildChunks(
-    () => decodeChunks(input, Sax.decodeOptions(bytesOptions(options))),
-    bytesOptions(options),
-    options,
-    options?.strict !== false,
-  );
+  withCurrentLimits((limits) => {
+    const under = { ...options, limits };
+    return buildChunks(
+      () => decodeChunks(input, Sax.decodeOptions(bytesOptions(under))),
+      bytesOptions(under),
+      under,
+      under.strict !== false,
+    );
+  }, options?.limits);
 
 /**
  * Parse a stream of XML bytes into a typed document, detecting the encoding.

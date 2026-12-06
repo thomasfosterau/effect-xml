@@ -17,6 +17,7 @@ import {
 } from "./TreeConstruction.ts";
 import { tokenize, tokenizeString, type HtmlOptions } from "./Tokenizer.ts";
 import type { SaxEvent } from "../Sax.ts";
+import { withCurrentLimits } from "../internal/limits.ts";
 
 /**
  * Parse an HTML string into a lenient DOM fragment (forest of top-level nodes).
@@ -37,7 +38,10 @@ export const parseFragment = (
   input: string,
   options?: HtmlOptions,
 ): Effect.Effect<ReadonlyArray<HtmlNode>, SaxError> =>
-  buildFragment(tokenizeString(input, options), options);
+  withCurrentLimits((limits) => {
+    const under = { ...options, limits };
+    return buildFragment(tokenizeString(input, under), under);
+  }, options?.limits);
 
 /**
  * Parse a stream of HTML chunks into a lenient DOM fragment.
@@ -50,7 +54,10 @@ export const parseFragmentStream =
   <E, R>(
     input: Stream.Stream<string, E, R>,
   ): Effect.Effect<ReadonlyArray<HtmlNode>, SaxError | E, R> =>
-    buildFragment(input.pipe(tokenize(options)), options);
+    withCurrentLimits((limits) => {
+      const under = { ...options, limits };
+      return buildFragment(input.pipe(tokenize(under)), under);
+    }, options?.limits);
 
 /**
  * Parse an HTML string into a full document, applying WHATWG tree construction:
@@ -82,7 +89,11 @@ export const parseFragmentStream =
 export const parseDocument = (
   input: string,
   options?: HtmlOptions,
-): Effect.Effect<HtmlDocument, SaxError> => buildDocumentString(input, options);
+): Effect.Effect<HtmlDocument, SaxError> =>
+  withCurrentLimits(
+    (limits) => buildDocumentString(input, { ...options, limits }),
+    options?.limits,
+  );
 
 /**
  * Options for {@link parseDocumentFragment}: the HTML options plus the
@@ -133,7 +144,14 @@ export const parseDocumentFragment = (
   input: string,
   options?: HtmlFragmentOptions,
 ): Effect.Effect<ReadonlyArray<HtmlNode>, SaxError> =>
-  buildFragmentString(input, parseFragmentContext(options?.context ?? "body"), options);
+  withCurrentLimits(
+    (limits) =>
+      buildFragmentString(input, parseFragmentContext(options?.context ?? "body"), {
+        ...options,
+        limits,
+      }),
+    options?.limits,
+  );
 
 /**
  * Parse a stream of HTML chunks into a full document.
@@ -148,7 +166,10 @@ export const parseDocumentFragment = (
 export const parseDocumentStream =
   (options?: HtmlOptions) =>
   <E, R>(input: Stream.Stream<string, E, R>): Effect.Effect<HtmlDocument, SaxError | E, R> =>
-    buildDocument(input.pipe(tokenize(options)), options);
+    withCurrentLimits((limits) => {
+      const under = { ...options, limits };
+      return buildDocument(input.pipe(tokenize(under)), under);
+    }, options?.limits);
 
 /**
  * Options for HTML byte input: the HTML options plus a transport-layer encoding hint.
@@ -176,9 +197,12 @@ export const parseDocumentBytes = (
   input: Uint8Array,
   options?: HtmlBytesOptions,
 ): Effect.Effect<HtmlDocument, SaxError> =>
-  Encoding.decodeBytes(input, htmlDecodeOptions(options)).pipe(
-    Effect.flatMap((text) => buildDocumentString(text, options)),
-  );
+  withCurrentLimits((limits) => {
+    const under = { ...options, limits };
+    return Encoding.decodeBytes(input, htmlDecodeOptions(under)).pipe(
+      Effect.flatMap((text) => buildDocumentString(text, under)),
+    );
+  }, options?.limits);
 
 /**
  * Parse a stream of HTML bytes into a full document, detecting the encoding.
@@ -189,10 +213,13 @@ export const parseDocumentBytes = (
 export const parseDocumentBytesStream =
   (options?: HtmlBytesOptions) =>
   <E, R>(input: Stream.Stream<Uint8Array, E, R>): Effect.Effect<HtmlDocument, SaxError | E, R> =>
-    buildDocument(
-      input.pipe(Encoding.decode(htmlDecodeOptions(options)), tokenize(options)),
-      options,
-    );
+    withCurrentLimits((limits) => {
+      const under = { ...options, limits };
+      return buildDocument(
+        input.pipe(Encoding.decode(htmlDecodeOptions(under)), tokenize(under)),
+        under,
+      );
+    }, options?.limits);
 
 /**
  * The streaming SAX event view of an HTML string.
