@@ -2,6 +2,8 @@ import * as Option from "effect/Option";
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import { pipe } from "effect/Function";
+import * as Stream from "effect/Stream";
 import { Sax } from "../src/index.ts";
 import { at, narrowAt } from "./support/narrow.ts";
 import { plain } from "./support/plain.ts";
@@ -192,6 +194,35 @@ describe("Sax — spans", () => {
       const b = evs.find((e) => Sax.isStartElement(e) && e.name === "b");
       assert(b !== undefined, "expected <b>");
       expect(plain(b.span.start)).toEqual({ offset: 4, line: 2, column: 1 });
+    }),
+  );
+});
+
+describe("Sax — dual helpers", () => {
+  const events = Stream.make(`<sheet><row r="1"><c/></row><row r="2"/></sheet>`).pipe(
+    Sax.tokenize(),
+  );
+
+  it.effect("named keeps the start and end events of one name, data-first and data-last", () =>
+    Effect.gen(function* () {
+      const last = yield* events.pipe(Sax.named("row"), Stream.runCollect);
+      const first = yield* Stream.runCollect(Sax.named(events, "row"));
+      expect(last.map((e) => e._tag)).toEqual(["StartElement", "EndElement", "StartElement"]);
+      expect(first).toEqual(last);
+    }),
+  );
+
+  it.effect("getAttribute reads a start tag's attribute, data-first and data-last", () =>
+    Effect.gen(function* () {
+      const [row] = yield* events.pipe(
+        Sax.named("row"),
+        Stream.filter(Sax.isStartElement),
+        Stream.runCollect,
+      );
+      assert(row !== undefined, "expected <row>");
+      expect(Sax.getAttribute(row, "r")).toEqual(Option.some("1"));
+      expect(pipe(row, Sax.getAttribute("r"))).toEqual(Option.some("1"));
+      expect(pipe(row, Sax.getAttribute("missing"))).toEqual(Option.none());
     }),
   );
 });
