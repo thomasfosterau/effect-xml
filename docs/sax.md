@@ -113,7 +113,7 @@ By default a DOCTYPE's internal subset is read past, and only the predefined ent
 Xml.parse(input, { dtd: "internal" });
 ```
 
-- Internal general entities are expanded, including ones whose replacement text contains markup (re-parsed in context, and required to be balanced).
+- Internal general entities are expanded, including ones whose replacement text contains markup (re-parsed in context, and required to be balanced; with `recover`, balanced for you: see [Recovering from malformed XML](xml.md#recovering-from-malformed-xml)).
 - `<!ATTLIST>` defaults and `#FIXED` values are added to elements that lack them, and values of tokenized types (`NMTOKEN`, `ID`, …) are normalized.
 - Recursion is an `InvalidEntity`. The total replacement text and the nesting depth are bounded by `limits.maxEntityExpansion` and `limits.maxEntityDepth`.
 - External and parameter entities are never fetched: referring to one is an `InvalidEntity` (in content) or a `MalformedDeclaration` (in the subset).

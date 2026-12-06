@@ -335,9 +335,12 @@ export class Dtd implements EntityResolver {
   private expanded = 0;
 
   private readonly limits: Limits;
+  /** Whether an entity value's malformed references are kept as text (see {@link literal}). */
+  private readonly recover: boolean;
 
-  constructor(limits: Limits) {
+  constructor(limits: Limits, recover = false) {
     this.limits = limits;
+    this.recover = recover;
   }
 
   /** Read an internal subset's declarations. */
@@ -423,20 +426,22 @@ export class Dtd implements EntityResolver {
    * references kept (§4.5). Every `&` must start a character reference or a
    * `&Name;` entity reference. A `%` is a parameter entity reference, which
    * may not occur inside a declaration in the internal subset (WFC: PEs in
-   * Internal Subset).
+   * Internal Subset). When recovering, a `&` that starts no valid
+   * reference is kept as a literal `&`, as it would be in content.
    */
   private literal(raw: string): string | ExpansionFailure {
     if (raw.includes("%"))
       return { reason: "parameter entity references are not allowed in the internal subset" };
     let bad = false;
-    const value = raw.replace(/&([^;&]*);|&/g, (m, body: string | undefined) => {
-      if (body === undefined) bad = true;
-      else if (body.startsWith("#")) {
-        const c = charRef(body);
-        if (c !== null) return c;
-        bad = true;
-      } else if (invalidNameAt(body) !== -1) bad = true;
+    const malformed = (m: string): string => {
+      if (this.recover) return `&amp;${m.slice(1)}`;
+      bad = true;
       return m;
+    };
+    const value = raw.replace(/&([^;&]*);|&/g, (m, body: string | undefined) => {
+      if (body === undefined) return malformed(m);
+      if (body.startsWith("#")) return charRef(body) ?? malformed(m);
+      return invalidNameAt(body) === -1 ? m : malformed(m);
     });
     return bad ? { reason: "invalid reference" } : value;
   }
