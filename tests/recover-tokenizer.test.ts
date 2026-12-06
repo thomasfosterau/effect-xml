@@ -370,6 +370,131 @@ describe("recover: XML5's short end tag, comments and unterminated markup", () =
   );
 });
 
+/** A recovering parse of `input` with the internal subset interpreted. */
+const withDtd = (input: string) =>
+  Effect.gen(function* () {
+    const doc = yield* Xml.parse(input, { recover: true, dtd: "internal" });
+    return Xml.serialize(doc.root);
+  });
+const strictWithDtd = (input: string) =>
+  Effect.gen(function* () {
+    return failure(yield* Effect.result(Xml.parse(input, { dtd: "internal" })));
+  });
+const declaring = (value: string, content = "&e;") =>
+  `<!DOCTYPE a [<!ENTITY e "${value}">]><a>${content}</a>`;
+
+/** The tag each strict parse of an entity with `values` fails with. */
+const strictTags = (values: ReadonlyArray<string>) =>
+  Effect.forEach(values, (value) => Effect.map(strictWithDtd(declaring(value)), (e) => e._tag), {
+    concurrency: 1,
+  });
+
+describe("recover: DTD entity replacement text that isn't well-formed", () => {
+  it.effect("an element left open is closed at the end of the replacement text", () =>
+    Effect.gen(function* () {
+      expect(yield* withDtd(declaring("<b>"))).toBe("<a><b/></a>");
+      expect(yield* withDtd(declaring("<b>t", "&e;u"))).toBe("<a><b>t</b>u</a>");
+      expect(yield* withDtd(declaring("<b><c>t", "&e;&e;"))).toBe(
+        "<a><b><c>t</c></b><b><c>t</c></b></a>",
+      );
+    }),
+  );
+
+  it.effect("an end tag with no start in the replacement text is dropped", () =>
+    Effect.gen(function* () {
+      expect(yield* withDtd(declaring("</a>", "&e;x"))).toBe("<a>x</a>");
+      expect(yield* withDtd(declaring("t</b><c/>"))).toBe("<a>t<c/></a>");
+      expect(yield* withDtd(declaring("<b>t</c>"))).toBe("<a><b>t</b></a>");
+    }),
+  );
+
+  it.effect("malformed markup in it is recovered as it is in content", () =>
+    Effect.gen(function* () {
+      expect(yield* withDtd(declaring("<b x=1 y>t</b>"))).toBe('<a><b x="1" y="">t</b></a>');
+      expect(yield* withDtd(declaring("1 < 2"))).toBe("<a>1 &lt; 2</a>");
+      expect(yield* withDtd(declaring("a<!--x"))).toBe("<a>a<!--x--></a>");
+      expect(yield* withDtd(declaring("<?xml version='1.0'?>t"))).toBe("<a>t</a>");
+    }),
+  );
+
+  it.effect("a `&` that starts no valid reference in an entity value is a literal `&`", () =>
+    Effect.gen(function* () {
+      expect(yield* withDtd(declaring("AT&T"))).toBe("<a>AT&amp;T</a>");
+      expect(yield* withDtd(declaring("x &amp y"))).toBe("<a>x &amp;amp y</a>");
+      expect(yield* withDtd(declaring("&#xZZ; &a b; &amp; &#65;"))).toBe(
+        "<a>&amp;#xZZ; &amp;a b; &amp; A</a>",
+      );
+      expect(yield* withDtd(declaring("<b>AT&T</b>"))).toBe("<a><b>AT&amp;T</b></a>");
+      const doc = yield* Xml.parse(`<!DOCTYPE a [<!ENTITY e "AT&T">]><a x="&e;"/>`, {
+        recover: true,
+        dtd: "internal",
+      });
+      expect(doc.root.attribute("x")).toStrictEqual(Option.some("AT&T"));
+    }),
+  );
+
+  it.effect("recursion and the expansion limits still fail", () =>
+    Effect.gen(function* () {
+      const recursive = yield* Effect.result(
+        Xml.parse(`<!DOCTYPE a [<!ENTITY e "<b>&e;">]><a>&e;</a>`, {
+          recover: true,
+          dtd: "internal",
+        }),
+      );
+      expect(failure(recursive)._tag).toBe("InvalidEntity");
+      const over = yield* Effect.result(
+        Xml.parse(declaring("<b>xxxxxxxx", "&e;&e;"), {
+          recover: true,
+          dtd: "internal",
+          limits: { maxEntityExpansion: 10 },
+        }),
+      );
+      expect(failure(over)).toMatchObject({ _tag: "LimitExceeded", limit: "maxEntityExpansion" });
+    }),
+  );
+
+  it.effect("without recover, each still fails as before", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* strictTags(["<b>", "</a>", "<b x=1/>", "a<!--x", "<?xml version='1.0'?>t"]),
+      ).toStrictEqual(Arr.replicate("InvalidEntity", 5));
+      expect(yield* strictTags(["<b>t</c>"])).toStrictEqual(["MismatchedEndTag"]);
+      expect(yield* strictTags(["AT&T", "&#xZZ;", "&a b;"])).toStrictEqual(
+        Arr.replicate("MalformedDeclaration", 3),
+      );
+    }),
+  );
+
+  const document =
+    `<!DOCTYPE a [<!ENTITY open "<b x=1>t"><!ENTITY close "u</c></a>">` +
+    `<!ENTITY amp2 "AT&T &#xZZ;"><!ENTITY nest "<i>&open;&amp2;">]>` +
+    `<a>&open;&close;&amp2;<d>&nest;</d>&open;</a>`;
+  const options: Sax.SaxOptions = { recover: true, dtd: "internal" };
+
+  it.effect("give the same events and tree at every chunk size", () =>
+    Effect.gen(function* () {
+      const whole = yield* tokenized([document], options);
+      expect(Exit.isSuccess(whole)).toBe(true);
+      const tree = yield* withDtd(document);
+      expect(tree).toBe(
+        '<a><b x="1">t</b>uAT&amp;T &amp;#xZZ;<d><i><b x="1">t</b>AT&amp;T &amp;#xZZ;</i></d>' +
+          '<b x="1">t</b></a>',
+      );
+      yield* Effect.forEach(
+        Arr.range(1, document.length),
+        (size) =>
+          Effect.gen(function* () {
+            const chunks = chunked(document, size);
+            expect(yield* tokenized(chunks, options), `size ${size}`).toStrictEqual(whole);
+            const doc = yield* Stream.fromIterable(chunks).pipe(Xml.parseStream(options));
+            expect(Xml.serialize(doc.root), `size ${size}`).toBe(tree);
+          }),
+        { concurrency: 1, discard: true },
+      );
+    }),
+  );
+});
+
 describe("recover: chunk boundaries", () => {
   const document =
     `<?xml version="1.0"?>&amp; lead <![CDATA[c]]>` +

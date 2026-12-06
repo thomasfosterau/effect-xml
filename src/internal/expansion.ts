@@ -47,10 +47,18 @@ export class Expander {
 
   private readonly dtd: Dtd;
   private readonly entities: Record<string, string>;
+  /**
+   * Whether to repair replacement text that isn't well-formed: it is lexed
+   * recovering, declarations in it are dropped, and it is balanced (an end
+   * tag with no start in it is dropped, and the elements left open are
+   * closed at its end), so a reference still stands for whole elements.
+   */
+  private readonly recover: boolean;
 
-  constructor(dtd: Dtd, entities: Record<string, string>) {
+  constructor(dtd: Dtd, entities: Record<string, string>, recover = false) {
     this.dtd = dtd;
     this.entities = entities;
+    this.recover = recover;
   }
 
   /** The events a markup entity reference stands for, or the fault it causes. */
@@ -70,6 +78,30 @@ export class Expander {
       : new InvalidEntity({ reference: `&${name};`, position: span.start, reason: failure.reason });
   }
 
+  /** A fault in the replacement text of `name`, reported at the reference (positions inside it mean little). */
+  private inside(
+    name: string,
+    span: Span,
+    error: Extract<LexOutput, { _tag: "Fault" }>["error"],
+  ): Failure {
+    return P.isTagged(error, "LimitExceeded")
+      ? new LimitExceeded({
+          limit: error.limit,
+          max: error.max,
+          position: Option.some(span.start),
+        })
+      : new InvalidEntity({ reference: `&${name};`, position: span.start, reason: error.message });
+  }
+
+  /** A declaration in the replacement text of `name`: dropped when recovering. */
+  private declaration(name: string, span: Span): Failure | null {
+    return this.recover
+      ? null
+      : this.fail(name, span, {
+          reason: "a declaration is not allowed in entity replacement text",
+        });
+  }
+
   private get(name: string, stack: ReadonlyArray<string>, span: Span): Expansion | Failure {
     const cached = MutableHashMap.get(this.cache, name);
     if (Option.isSome(cached)) {
@@ -84,42 +116,28 @@ export class Expander {
       entities: this.entities,
       dtd: this.dtd,
       content: true,
+      recover: this.recover,
     });
     lexer.push(value);
     const outputs = lexer.end();
     const events: Array<LexEvent> = [];
     const unbalanced = () =>
       this.fail(name, span, { reason: "replacement text is not balanced markup" });
-    let depth = 0;
+    /** The start tags not yet closed, innermost last. */
+    const open: Array<Extract<LexEvent, { _tag: "StartElement" }>> = [];
     /** Take one output of the replacement text; a failure ends the expansion. */
     const take = (o: LexOutput): Failure | null => {
-      if (isFault(o)) {
-        // Positions inside replacement text mean little; report the reference.
-        return P.isTagged(o.error, "LimitExceeded")
-          ? new LimitExceeded({
-              limit: o.error.limit,
-              max: o.error.max,
-              position: Option.some(span.start),
-            })
-          : new InvalidEntity({
-              reference: `&${name};`,
-              position: span.start,
-              reason: o.error.message,
-            });
-      }
+      if (isFault(o)) return this.inside(name, span, o.error);
       if (isEntityReferenceEvent(o)) {
         const inner = this.get(o.name, [...stack, name], span);
         if (!("events" in inner)) return inner;
         events.push(...inner.events);
         return null;
       }
-      if (isDoctypeEvent(o) || isXmlDeclarationEvent(o)) {
-        return this.fail(name, span, {
-          reason: "a declaration is not allowed in entity replacement text",
-        });
-      }
-      if (isStartElementEvent(o) && !o.selfClosing) depth++;
-      else if (isEndElementEvent(o) && --depth < 0) return unbalanced();
+      if (isDoctypeEvent(o) || isXmlDeclarationEvent(o)) return this.declaration(name, span);
+      if (isStartElementEvent(o) && !o.selfClosing) open.push(o);
+      else if (isEndElementEvent(o) && open.pop() === undefined)
+        return this.recover ? null : unbalanced();
       events.push(o);
       return null;
     };
@@ -133,7 +151,16 @@ export class Expander {
       return failure === null;
     });
     if (failure !== null) return failure;
-    if (depth !== 0) return unbalanced();
+    if (Arr.isReadonlyArrayNonEmpty(open)) {
+      if (!this.recover) return unbalanced();
+      events.push(
+        ...Arr.map(Arr.reverse(open), (start): LexEvent => ({
+          _tag: "EndElement",
+          name: start.name,
+          span: start.span,
+        })),
+      );
+    }
     const expansion = { events, charge: this.dtd.spent - before };
     MutableHashMap.set(this.cache, name, expansion);
     return expansion;
