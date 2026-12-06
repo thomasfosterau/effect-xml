@@ -76,9 +76,9 @@ export interface Span {
  * @example
  * ```ts
  * import * as Eq from "effect/Equal"
- * import { makePosition, origin } from "@thomasfosterau/effect-xml"
+ * import { Position } from "@thomasfosterau/effect-xml"
  *
- * console.log(Eq.equals(makePosition({ offset: 0, line: 1, column: 1 }), origin)) // true
+ * console.log(Eq.equals(Position.makePosition({ offset: 0, line: 1, column: 1 }), Position.origin)) // true
  * ```
  *
  * @since 0.1.0

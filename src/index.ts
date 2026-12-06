@@ -7,8 +7,9 @@
  *   - {@link Html} — lenient html5ever-style tokenization plus WHATWG tree
  *                    construction (`Html.parseDocument`) and a fragment builder.
  *
- * Shared vocabulary — branded names ({@link QName}, `TagName`, `AttrName`),
- * positions/spans, and the tagged {@link SaxError} union — is re-exported here.
+ * Shared vocabulary is in three more namespaces: {@link Name} (branded
+ * names, `QName`), {@link Position} (positions and spans) and
+ * {@link XmlError} (the tagged errors and the `SaxError` union).
  *
  * @example
  * ```ts
@@ -78,24 +79,55 @@ export * as Encoding from "./Encoding.ts";
 export * as Limits from "./Limits.ts";
 
 /**
- * The tagged parse errors and the {@link SaxError} union.
+ * The tagged parse errors and the `SaxError` union.
  *
+ * @since 0.4.0
+ * @category modules
+ */
+export * as XmlError from "./Error.ts";
+
+/**
+ * Branded names, qualified names and the reserved namespace URIs.
+ *
+ * @since 0.4.0
+ * @category modules
+ */
+export * as Name from "./Name.ts";
+
+/**
+ * Source positions and spans.
+ *
+ * @since 0.4.0
+ * @category modules
+ */
+export * as Position from "./Position.ts";
+
+/**
+ * The tagged parse errors and the `SaxError` union, flat.
+ *
+ * @deprecated Use the `XmlError` namespace (or the `./XmlError` subpath).
+ * These flat re-exports go in the next minor release.
  * @since 0.1.0
  * @category errors
  */
 export * from "./Error.ts";
 
 /**
- * Branded names, qualified names and the reserved namespace URIs.
+ * Branded names, qualified names and the reserved namespace URIs, flat.
  *
+ * @deprecated Use the `Name` namespace (or the `./Name` subpath). These flat
+ * re-exports go in the next minor release.
  * @since 0.1.0
  * @category names
  */
 export * from "./Name.ts";
 
 /**
- * Source positions and spans.
+ * Source positions and spans, flat. The `Position` type is now
+ * `Position.Position`: the namespace takes its name.
  *
+ * @deprecated Use the `Position` namespace (or the `./Position` subpath).
+ * These flat re-exports go in the next minor release.
  * @since 0.1.0
  * @category positions
  */

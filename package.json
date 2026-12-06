@@ -68,6 +68,18 @@
     "./Limits": {
       "types": "./dist/Limits.d.ts",
       "default": "./dist/Limits.js"
+    },
+    "./XmlError": {
+      "types": "./dist/XmlError.d.ts",
+      "default": "./dist/XmlError.js"
+    },
+    "./Name": {
+      "types": "./dist/Name.d.ts",
+      "default": "./dist/Name.js"
+    },
+    "./Position": {
+      "types": "./dist/Position.d.ts",
+      "default": "./dist/Position.js"
     }
   },
   "publishConfig": {
