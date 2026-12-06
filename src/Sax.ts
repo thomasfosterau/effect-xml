@@ -233,8 +233,14 @@ export interface SaxOptions {
    *   `Name` is dropped;
    * - in an end tag, anything between the name and the `>` is ignored; `</`
    *   followed by anything but a name is a comment up to the next `>` (a
-   *   bogus comment, as in XML5 and HTML), `</>` is dropped, and a `</` that
-   *   ends the input is text;
+   *   bogus comment, as in XML5 and HTML), `</>` ends the innermost open
+   *   element (an `EndElement` with its name; dropped if none is open), and a
+   *   `</` that ends the input is text;
+   * - a comment may contain `--` and ends at `-->` or `--!>`, as in HTML; a
+   *   DOCTYPE XML can't read (`<!doctype html>`) is read as HTML reads it;
+   *   `<?` without a `Name` target is a comment up to the next `>`;
+   * - markup the input ends inside of: a start or end tag is dropped, and a
+   *   comment, CDATA section or processing instruction keeps what it has;
    * - `<!` that starts no comment, CDATA section or DOCTYPE is a comment up
    *   to the next `>`;
    * - `]]>` in text is text;
@@ -245,9 +251,8 @@ export interface SaxOptions {
    *
    * A document strict XML reads is read the same. Characters XML does not
    * allow still fail, as written or as a well-formed character reference
-   * (`&#0;`), and so do resource limits, encoding errors, markup cut off by
-   * the end of the input, comments with `--` in them and malformed
-   * declarations. A recovery is silent: nothing reports it. Ignored in HTML
+   * (`&#0;`), and so do resource limits, encoding errors and malformed
+   * declarations in a DTD. A recovery is silent: nothing reports it. Ignored in HTML
    * mode, which always recovers.
    *
    * @since 0.2.0

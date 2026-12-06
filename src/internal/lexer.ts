@@ -57,7 +57,7 @@ import { drive } from "./drive.ts";
 import { quote } from "./quote.ts";
 import type { Dtd } from "./dtd.ts";
 import { hasAsciiNames } from "./entities.ts";
-import { grammars, type Grammars, Issue, type RawKind, type Tok } from "./tokens.ts";
+import { grammars, type Grammars, Issue, type RawKind, type Step, type Tok } from "./tokens.ts";
 
 // -----------------------------------------------------------------------------
 // Output model
@@ -348,6 +348,13 @@ export class Lexer {
   private state: LexState = DATA;
   /** XML: the number of elements open, for the checks outside the root element. */
   private depth = 0;
+  /**
+   * XML, recovering: the names of the open elements, closed as the tree
+   * builder's recovery closes them (an end tag closes up to the innermost
+   * element it names, and is ignored if none), so that `</>` can name the
+   * innermost.
+   */
+  private readonly open: Array<string> = [];
   /** XML: whether the prolog is over (a start tag or a DOCTYPE has been read), so no DOCTYPE may follow. */
   private prologEnded = false;
   /** XML: why the last token {@link misplaced} looked at is not well-formed. */
@@ -534,7 +541,7 @@ export class Lexer {
       this.failed = true;
       return [{ _tag: "Fault", error: this.forbiddenCharacter() }];
     }
-    if (this.recover) return this.accept(state.pos, step.filter(this.placed));
+    if (this.recover) return this.accept(state.pos, this.recovered(step));
     if (this.options.mode === "xml" && step.some(this.misplaced)) {
       this.failed = true;
       // `misplaced` recorded why.
@@ -628,6 +635,7 @@ export class Lexer {
       if (!ev.selfClosing) this.depth++;
       this.prologEnded = true;
     } else if (ev._tag === "EndElement" && this.depth > 0) this.depth--;
+    if (this.recover) this.track(ev);
     this.cursor = end;
     this.retryAt = 0;
     this.compact();
@@ -787,6 +795,43 @@ export class Lexer {
         return true;
     }
   };
+
+  /**
+   * XML, recovering: the tokens {@link placed} keeps, with `</>` (an end tag
+   * with no name) named after the innermost open element, or dropped when
+   * none is open.
+   */
+  private recovered(step: Step): Step {
+    const kept = step.filter(this.placed);
+    // A new array only for a `</>`, which is rare.
+    if (!kept.some(isShortEndTag)) {
+      kept.forEach((t) => this.track(t));
+      return kept;
+    }
+    return kept.flatMap((t): Step => {
+      if (!isShortEndTag(t)) {
+        this.track(t);
+        return [t];
+      }
+      const name = this.open.pop();
+      return name === undefined ? [] : [{ ...t, name }];
+    });
+  }
+
+  /** XML, recovering: keep {@link open} in step with a start or end tag. */
+  private track(t: Tok | LexEvent): void {
+    const open = this.open;
+    if (t._tag === "StartElement") {
+      if (!t.selfClosing) open.push(t.name);
+    } else if (t._tag === "EndElement") {
+      // Most end tags close the innermost element.
+      if (open[open.length - 1] === t.name) open.pop();
+      else {
+        const i = open.lastIndexOf(t.name);
+        if (i !== -1) while (open.length > i) open.pop();
+      }
+    }
+  }
 
   /** Is the lexer outside the root element of a document? */
   private outside(): boolean {
@@ -963,3 +1008,7 @@ export class Lexer {
     return new UnexpectedCharacter({ char, position: this.at(at), context: "parsing markup" });
   }
 }
+
+/** `</>`, which the recovering grammar reads as an end tag with no name. */
+const isShortEndTag = (t: Tok): t is Extract<Tok, { readonly _tag: "EndElement" }> =>
+  t._tag === "EndElement" && t.name === "";
