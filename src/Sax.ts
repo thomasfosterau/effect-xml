@@ -29,6 +29,7 @@ import type { Position, Span } from "./Position.ts";
 import { resolveLimits, type Limits } from "./Limits.ts";
 import * as Encoding from "./Encoding.ts";
 import { maybe } from "./internal/optional.ts";
+import { withCurrentLimits, withCurrentLimitsStream } from "./internal/limits.ts";
 
 // -----------------------------------------------------------------------------
 // Public event model
@@ -314,57 +315,67 @@ const BATCH = 1024;
  */
 export const tokenize =
   (options?: SaxOptions) =>
-  <E, R>(input: Stream.Stream<string, E, R>): Stream.Stream<SaxEvent, SaxError | E, R> => {
-    const opts = resolveSaxOptions(options);
-    return Stream.suspend(() => {
-      const tokenizer = new Tokenizer(opts);
-      // The events are emitted in batches of at most `BATCH`, read only as the
-      // stream is pulled: a large chunk never has all its events in memory at
-      // once, and each batch can be dropped before the next is built.
-      // Filled in place, and each batch copied out at its exact length: a
-      // batch grown a push at a time is copied as it grows.
-      const events: Array<SaxEvent> = [];
-      let count = 0;
-      const keep = (ev: SaxEvent): boolean => {
-        events[count++] = ev;
-        return true;
-      };
-      const full = (): boolean => count >= BATCH;
-      /**
-       * The events of the input written so far, then the fault if there is
-       * one: once the input has ended, or else when the token the lexer is
-       * still waiting on is already too long.
-       */
-      const lexed = (): Stream.Stream<SaxEvent, SaxError> =>
-        Stream.fromPull(
-          Effect.sync(() => {
-            let dry = false;
-            return Effect.suspend(
-              (): Effect.Effect<Arr.NonEmptyReadonlyArray<SaxEvent>, SaxError | Cause.Done> => {
-                if (tokenizer.fault === undefined && !dry) {
-                  count = 0;
-                  dry = tokenizer.run(keep, full);
-                  const batch = events.slice(0, count);
-                  if (Arr.isArrayNonEmpty(batch)) return Effect.succeed(batch);
-                }
-                const fault = tokenizer.fault;
-                return fault === undefined ? Cause.done() : Effect.fail(fault);
-              },
-            );
-          }),
-        );
-      const write = (chunk: string): Stream.Stream<SaxEvent, SaxError> => {
-        const over = tokenizer.write(chunk);
-        return over === undefined ? lexed() : Stream.fail(over);
-      };
-      const body = input.pipe(Stream.flatMap(write));
-      const tail = Stream.suspend(() => {
-        tokenizer.close();
-        return lexed();
-      });
-      return Stream.concat(body, tail);
+  <E, R>(input: Stream.Stream<string, E, R>): Stream.Stream<SaxEvent, SaxError | E, R> =>
+    withCurrentLimitsStream(
+      (limits) => tokenizeUnder({ ...options, limits }, input),
+      options?.limits,
+    );
+
+/** {@link tokenize}, under the limits `options` give. */
+const tokenizeUnder = <E, R>(
+  options: SaxOptions,
+  input: Stream.Stream<string, E, R>,
+): Stream.Stream<SaxEvent, SaxError | E, R> => {
+  const opts = resolveSaxOptions(options);
+  return Stream.suspend(() => {
+    const tokenizer = new Tokenizer(opts);
+    // The events are emitted in batches of at most `BATCH`, read only as the
+    // stream is pulled: a large chunk never has all its events in memory at
+    // once, and each batch can be dropped before the next is built.
+    // Filled in place, and each batch copied out at its exact length: a
+    // batch grown a push at a time is copied as it grows.
+    const events: Array<SaxEvent> = [];
+    let count = 0;
+    const keep = (ev: SaxEvent): boolean => {
+      events[count++] = ev;
+      return true;
+    };
+    const full = (): boolean => count >= BATCH;
+    /**
+     * The events of the input written so far, then the fault if there is
+     * one: once the input has ended, or else when the token the lexer is
+     * still waiting on is already too long.
+     */
+    const lexed = (): Stream.Stream<SaxEvent, SaxError> =>
+      Stream.fromPull(
+        Effect.sync(() => {
+          let dry = false;
+          return Effect.suspend(
+            (): Effect.Effect<Arr.NonEmptyReadonlyArray<SaxEvent>, SaxError | Cause.Done> => {
+              if (tokenizer.fault === undefined && !dry) {
+                count = 0;
+                dry = tokenizer.run(keep, full);
+                const batch = events.slice(0, count);
+                if (Arr.isArrayNonEmpty(batch)) return Effect.succeed(batch);
+              }
+              const fault = tokenizer.fault;
+              return fault === undefined ? Cause.done() : Effect.fail(fault);
+            },
+          );
+        }),
+      );
+    const write = (chunk: string): Stream.Stream<SaxEvent, SaxError> => {
+      const over = tokenizer.write(chunk);
+      return over === undefined ? lexed() : Stream.fail(over);
+    };
+    const body = input.pipe(Stream.flatMap(write));
+    const tail = Stream.suspend(() => {
+      tokenizer.close();
+      return lexed();
     });
-  };
+    return Stream.concat(body, tail);
+  });
+};
 
 /**
  * @internal The events of `chunks` (or the failure), as {@link tokenize}
@@ -427,7 +438,10 @@ export const decodeOptions = (options?: SaxBytesOptions): Encoding.DecodeOptions
 export const tokenizeBytes =
   (options?: SaxBytesOptions) =>
   <E, R>(input: Stream.Stream<Uint8Array, E, R>): Stream.Stream<SaxEvent, SaxError | E, R> =>
-    input.pipe(Encoding.decode(decodeOptions(options)), tokenize(options));
+    withCurrentLimitsStream((limits) => {
+      const under = { ...options, limits };
+      return input.pipe(Encoding.decode(decodeOptions(under)), tokenize(under));
+    }, options?.limits);
 
 /**
  * @internal Tokenize a complete byte array, as {@link tokenizeBytes} does a
@@ -439,8 +453,9 @@ export const tokenizeByteArray = (
   input: Uint8Array,
   options?: SaxBytesOptions,
 ): Stream.Stream<SaxEvent, SaxError> =>
-  Stream.suspend(() => {
-    const decoder = new Encoding.ByteDecoder(decodeOptions(options));
+  withCurrentLimitsStream((limits) => {
+    const under = { ...options, limits };
+    const decoder = new Encoding.ByteDecoder(decodeOptions(under));
     const first = decoder.write(input);
     if (!P.isString(first)) return Stream.fail(first);
     const rest = decoder.end();
@@ -449,8 +464,8 @@ export const tokenizeByteArray = (
     const chunks = P.isString(rest)
       ? Stream.concat(text, Stream.fromIterable(rest === "" ? [] : [rest]))
       : Stream.concat(text, Stream.fail(rest));
-    return chunks.pipe(tokenize(options));
-  });
+    return chunks.pipe(tokenize(under));
+  }, options?.limits);
 
 /**
  * Tokenize a complete in-memory string into a stream of SAX events.
@@ -500,11 +515,12 @@ export const forEach = (
   f: (event: SaxEvent, position: () => Position) => void,
   options?: ForEachOptions,
 ): Effect.Effect<void, SaxError> =>
-  Effect.suspend(() => {
+  withCurrentLimits((limits) => {
+    const under = { ...options, limits };
     const chunks = P.isString(input)
       ? { chunks: [input] }
-      : decodeChunks(input, decodeOptions(options));
-    const opts = resolveSaxOptions(options);
+      : decodeChunks(input, decodeOptions(under));
+    const opts = resolveSaxOptions(under);
     const lenient =
       options?.strict === false && opts.mode === "xml" && opts.dtd === "ignore" && !opts.recover;
     const failure = lenient
@@ -514,7 +530,7 @@ export const forEach = (
           return null;
         });
     return failure === null ? Effect.void : Effect.fail(failure);
-  });
+  }, options?.limits);
 
 /**
  * Options for {@link forEach}: the SAX options for bytes, and whether to read

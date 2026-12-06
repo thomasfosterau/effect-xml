@@ -92,6 +92,17 @@ Xml.parse(input, { limits: { maxDepth: 256 } }); // the rest keep their defaults
 Xml.parse(trusted, { limits: Limits.unlimited }); // or Infinity for any one
 ```
 
+To set limits once for a whole program, provide `Limits.CurrentLimits`. Every parser reads it when it starts, and a call's own `limits` option still wins, field by field:
+
+```ts
+import * as Effect from "effect/Effect";
+import { Limits, Xml } from "@thomasfosterau/effect-xml";
+
+const program = Xml.parse(input).pipe(
+  Effect.provideService(Limits.CurrentLimits, { ...Limits.defaultLimits, maxDepth: 256 }),
+);
+```
+
 Tree building, serialization, `textContent` and the queries are iterative, so even with the limits switched off a deep document can't overflow the stack.
 
 ## DTD internal subset (opt-in)

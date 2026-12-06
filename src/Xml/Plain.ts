@@ -44,6 +44,7 @@ import {
   resolveSaxOptions,
   type SaxEvent,
 } from "../Sax.ts";
+import { withCurrentLimits } from "../internal/limits.ts";
 
 const isDuplicateAttribute = Schema.is(DuplicateAttribute);
 
@@ -354,11 +355,12 @@ export const parsePlain = (
   input: string | Uint8Array,
   options?: PlainOptions,
 ): Effect.Effect<PlainElement, SaxError> =>
-  Effect.suspend(() => {
+  withCurrentLimits((limits) => {
+    const under = { ...options, limits };
     const chunks: Chunks = P.isString(input)
       ? { chunks: [input] }
-      : decodeChunks(input, decodeOptions({ ...options, mode: "xml" }));
-    const opts = resolveSaxOptions({ ...options, mode: "xml" });
+      : decodeChunks(input, decodeOptions({ ...under, mode: "xml" }));
+    const opts = resolveSaxOptions({ ...under, mode: "xml" });
     if (options?.strict === false && opts.dtd === "ignore") {
       if (chunks.failure !== undefined) return Effect.fail(chunks.failure);
       const text = chunks.chunks.join("");
@@ -370,8 +372,8 @@ export const parsePlain = (
     }
     // The builder reads positions only to report a failure: build without,
     // and report one from a second pass with them, which fails the same way.
-    const lean = plainPass(chunks, false, options);
+    const lean = plainPass(chunks, false, under);
     return Result.isSuccess(lean)
       ? Effect.succeed(lean.success)
-      : Effect.fromResult(plainPass(chunks, true, options));
-  });
+      : Effect.fromResult(plainPass(chunks, true, under));
+  }, options?.limits);

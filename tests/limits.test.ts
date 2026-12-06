@@ -176,3 +176,57 @@ describe("resource limits", () => {
     }),
   );
 });
+
+describe("Limits.CurrentLimits", () => {
+  const shallow = Effect.provideService(Limits.CurrentLimits, {
+    ...Limits.defaultLimits,
+    maxDepth: 3,
+  });
+  const bytes = new TextEncoder().encode(deep(5));
+  // HTML closes an open `<a>` at the next one, so its nesting is in `<div>`s.
+  const divs = "<div>".repeat(5);
+
+  it.effect.each([
+    ["Xml.parse", Xml.parse(deep(5))],
+    ["Xml.parseBytes", Xml.parseBytes(bytes)],
+    ["Xml.parseStream", Stream.make(deep(5)).pipe(Xml.parseStream())],
+    ["Xml.parsePlain", Xml.parsePlain(deep(5))],
+    ["Sax.collect", Sax.collect(deep(5))],
+    ["Sax.forEach", Sax.forEach(deep(5), () => undefined)],
+    ["Sax.tokenizeBytes", Stream.make(bytes).pipe(Sax.tokenizeBytes(), Stream.runDrain)],
+    ["Html.parseDocument", Html.parseDocument(divs)],
+    ["Html.parseFragment", Html.parseFragment(divs)],
+    ["Html.parseDocumentBytes", Html.parseDocumentBytes(new TextEncoder().encode(divs))],
+    ["Html.parseDocumentStream", Stream.make(divs).pipe(Html.parseDocumentStream())],
+  ] as const)("%s reads the limits an application provides", ([, effect]) =>
+    Effect.gen(function* () {
+      const e = yield* limitFailure(effect.pipe(shallow));
+      expect(e.limit).toBe("maxDepth");
+      expect(e.max).toBe(3);
+    }),
+  );
+
+  it.effect("a call's own limits win, field by field", () =>
+    Effect.gen(function* () {
+      const fine = yield* Effect.result(
+        Xml.parse(deep(5), { limits: { maxDepth: 10 } }).pipe(shallow),
+      );
+      expect(Result.isSuccess(fine)).toBe(true);
+      const e = yield* limitFailure(
+        Xml.parse(`<a x="1" y="2"/>`, { limits: { maxDepth: 10 } }).pipe(
+          Effect.provideService(Limits.CurrentLimits, {
+            ...Limits.defaultLimits,
+            maxAttributes: 1,
+          }),
+        ),
+      );
+      expect(e.limit).toBe("maxAttributes");
+    }),
+  );
+
+  it.effect("defaults to defaultLimits", () =>
+    Effect.gen(function* () {
+      expect(yield* Limits.CurrentLimits).toBe(Limits.defaultLimits);
+    }),
+  );
+});
