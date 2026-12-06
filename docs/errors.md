@@ -27,4 +27,4 @@ const program = Xml.parse("<a></b>").pipe(
 );
 ```
 
-Each error carries a human-readable `message`, and a `position` (`offset` / `line` / `column`) when it has one: the decoding errors report a byte `offset` instead, and `LimitExceeded`'s `position` is an `Option`, `Option.none()` when the limit is hit while decoding bytes. `isSaxError(u)` recognises any of them. `XmlDocument.root` throws `MissingRootElement` only for a hand-built document with no element (the parsers never produce one).
+Each error carries a human-readable `message`, and a `position` (`offset` / `line` / `column`) when it has one: the decoding errors report a byte `offset` instead, and `LimitExceeded`'s `position` is an `Option`, `Option.none()` when the limit is hit while decoding bytes. `isSaxError(u)` recognises any of them. `XmlDocument.root` throws `MissingRootElement` only for a hand-built document with no element (the parsers never produce one); `XmlDocument.rootOption` is its total form, `Option.none()` for such a document (and `HtmlDocument.documentElementOption` for HTML).

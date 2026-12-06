@@ -366,11 +366,22 @@ export class HtmlDocument extends Schema.TaggedClass<
 }) {
   /**
    * The document's element (`<html>`). The parsers always build one; a
-   * hand-built document without one throws {@link MissingRootElement}.
+   * hand-built document without one throws {@link MissingRootElement} (see
+   * {@link HtmlDocument.documentElementOption}).
    */
   get documentElement(): HtmlElement {
     const el = this.children.find(isHtmlElement);
     if (el === undefined) throw new MissingRootElement();
     return el;
+  }
+
+  /**
+   * The document's element, or `None` for a hand-built document without one:
+   * the total form of {@link HtmlDocument.documentElement}.
+   *
+   * @since 0.5.0
+   */
+  get documentElementOption(): Option.Option<HtmlElement> {
+    return Arr.findFirst(this.children, isHtmlElement);
   }
 }

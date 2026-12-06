@@ -323,3 +323,22 @@ describe("Xml — Schema integration", () => {
     );
   });
 });
+
+describe("XmlDocument.rootOption", () => {
+  it.effect("is the root element of a parsed document", () =>
+    Effect.gen(function* () {
+      const doc = yield* Xml.parse("<!-- c --><a/>");
+      expect(Option.map(doc.rootOption, (root) => root.name.local)).toEqual(Option.some("a"));
+    }),
+  );
+
+  it("is None for a hand-built document without a root, where root throws", () => {
+    const doc = new Xml.XmlDocument({
+      declaration: Option.none(),
+      doctype: Option.none(),
+      children: [],
+    });
+    expect(Option.isNone(doc.rootOption)).toBe(true);
+    expect(() => doc.root).toThrow("document has no root element");
+  });
+});
