@@ -2,7 +2,7 @@
 
 Everything fails through typed errors (`Schema.TaggedError`, unioned as `SaxError`), and the pipeline is ordinary `Stream` / `Effect` combinators. Back to the [README](https://github.com/thomasfosterau/effect-xml/blob/trunk/README.md).
 
-Every failure is a tagged class in the `SaxError` union, so it narrows exhaustively:
+Every failure is a tagged class in the `SaxError` union, so it narrows exhaustively. The classes, the union and `isSaxError` are in the `XmlError` namespace (`import { XmlError } from "@thomasfosterau/effect-xml"`, or the `@thomasfosterau/effect-xml/XmlError` subpath):
 
 ```ts
 import * as Effect from "effect/Effect";

@@ -47,6 +47,8 @@ Import a layer from its own subpath to keep bundles small; the root `@thomasfost
 | `@thomasfosterau/effect-xml/Xsd` | XML Schema 1.0 validation, typed parsers, code generation | [XML Schema](https://github.com/thomasfosterau/effect-xml/blob/trunk/docs/xsd.md) |
 | `@thomasfosterau/effect-xml/XQuery` | XPath 3.1 and XQuery 3.1 (in progress) | [XQuery](https://github.com/thomasfosterau/effect-xml/blob/trunk/docs/xquery.md) |
 
+The shared vocabulary is in three more namespaces with their own subpaths: `XmlError` (the tagged errors), `Name` (branded names, `QName`) and `Position` (positions and spans).
+
 Shared topics: [errors](https://github.com/thomasfosterau/effect-xml/blob/trunk/docs/errors.md), [names and positions](https://github.com/thomasfosterau/effect-xml/blob/trunk/docs/positions.md), [performance and bundle size](https://github.com/thomasfosterau/effect-xml/blob/trunk/docs/performance.md).
 
 ## Links

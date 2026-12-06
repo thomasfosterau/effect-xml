@@ -10,13 +10,14 @@ Spans are lazy, so events cost little when nobody reads them: an event's `span` 
 
 ## Names
 
-Names are branded (`TagName`, `AttrName`, `QName`). The root entry `@thomasfosterau/effect-xml` re-exports every layer as a namespace plus the shared errors, names and positions.
+Names are branded (`TagName`, `AttrName`, `QName`). They are in the `Name` namespace, and positions in the `Position` namespace, both importable from the root entry `@thomasfosterau/effect-xml` or from their own subpaths (`@thomasfosterau/effect-xml/Name`, `@thomasfosterau/effect-xml/Position`). The flat re-exports from the root (`QName`, `origin`, …) still work in 0.4 but are deprecated.
 
 ```ts
-import { QName } from "@thomasfosterau/effect-xml";
+import { Name } from "@thomasfosterau/effect-xml";
 
+const { QName } = Name;
 QName.fromRaw("svg:rect"); // prefix Option.some("svg"), local "rect", namespace Option.none()
 QName.simple("div").clark; // "div"; "{uri}local" once a namespace is resolved
 ```
 
-`TagName(s)` / `AttrName(s)` are validating brand constructors; `isValidName` / `isValidNCName` test the XML `Name` / `NCName` productions. `Position`, `Span`, `origin`, `advance`, `makePosition` (a position in the lazy form the parsers produce, so `Equal.equals` to theirs) and `showPosition` are the source-location helpers.
+`TagName(s)` / `AttrName(s)` are validating brand constructors; `isValidName` / `isValidNCName` test the XML `Name` / `NCName` productions. `Position.Position`, `Position.Span`, `origin`, `advance`, `makePosition` (a position in the lazy form the parsers produce, so `Equal.equals` to theirs) and `showPosition` are the source-location helpers.
