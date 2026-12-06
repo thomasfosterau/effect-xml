@@ -5,6 +5,7 @@
  */
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
@@ -81,7 +82,25 @@ export interface ResourceResolver {
  */
 export class Resolver extends Context.Service<Resolver, ResourceResolver>()(
   "@thomasfosterau/effect-xml/XQuery/Resolver",
-) {}
+) {
+  /**
+   * The service, as a layer of `resolver`.
+   *
+   * @since 0.5.0
+   */
+  static layer(resolver: ResourceResolver): Layer.Layer<Resolver> {
+    return Layer.succeed(Resolver, resolver);
+  }
+
+  /**
+   * The service serving `resources` from memory (see {@link staticResolver}), as a layer.
+   *
+   * @since 0.5.0
+   */
+  static layerStatic(resources: StaticResources): Layer.Layer<Resolver> {
+    return Resolver.layer(staticResolver(resources));
+  }
+}
 
 /**
  * The resources a {@link staticResolver} serves, by absolute URI.

@@ -2,8 +2,10 @@
  * Compiling XML Schema documents into a {@link Model}.
  */
 import * as Arr from "effect/Array";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HashSet from "effect/HashSet";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { read, type SchemaDocument } from "../internal/xsd/reader.ts";
 import type { XmlElement } from "../Xml/Node.ts";
@@ -17,7 +19,8 @@ import { maybe } from "../internal/optional.ts";
  *
  * A `schemaLocation` is resolved against the location of the document that
  * names it (as a URL when that location is one, otherwise as a `/`-separated
- * path), then looked up in `documents`, and only then passed to `resolve`.
+ * path), then looked up in `documents`, and only then passed to `resolve`,
+ * or, without one, to the {@link SchemaResolver} service when it is provided.
  * Each document is read once, however often it is referred to. An `import`
  * without a `schemaLocation` loads nothing: its namespace's components must
  * come from another document.
@@ -30,9 +33,77 @@ export interface CompileOptions<E = never, R = never> {
   readonly location?: string;
   /** Schema documents known up front, by location. */
   readonly documents?: Readonly<Record<string, string>>;
-  /** Fetch a schema document by its resolved location. */
+  /** Fetch a schema document by its resolved location (in place of a {@link SchemaResolver}). */
   readonly resolve?: (location: string) => Effect.Effect<string, E, R>;
 }
+
+/**
+ * The service {@link compile} fetches the schema documents a schema includes
+ * and imports through, when they are not in its `documents` and it is given
+ * no `resolve` function: provide it once for every schema a program
+ * compiles.
+ *
+ * @example
+ * ```ts
+ * import * as Effect from "effect/Effect"
+ * import { Xsd } from "@thomasfosterau/effect-xml"
+ *
+ * const schema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+ *   <xs:include schemaLocation="types.xsd"/>
+ * </xs:schema>`
+ * const types = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+ *   <xs:element name="greeting" type="xs:string"/>
+ * </xs:schema>`
+ *
+ * const model = Xsd.compile(schema).pipe(
+ *   Effect.provide(Xsd.SchemaResolver.layerStatic({ "types.xsd": types })),
+ *   Effect.runSync,
+ * )
+ * console.log(Object.keys(model.elements)) // ["greeting"]
+ * ```
+ *
+ * @since 0.5.0
+ * @category compiling
+ */
+export class SchemaResolver extends Context.Service<
+  SchemaResolver,
+  {
+    /** Fetch a schema document by its resolved location. */
+    readonly resolve: (location: string) => Effect.Effect<string, XsdSchemaError>;
+  }
+>()("@thomasfosterau/effect-xml/Xsd/SchemaResolver") {
+  /**
+   * A resolver that fetches each document with `resolve`.
+   *
+   * @since 0.5.0
+   */
+  static layer(
+    resolve: (location: string) => Effect.Effect<string, XsdSchemaError>,
+  ): Layer.Layer<SchemaResolver> {
+    return Layer.succeed(SchemaResolver, { resolve });
+  }
+
+  /**
+   * A resolver that serves documents from memory, by resolved location, and
+   * fails for any other.
+   *
+   * @since 0.5.0
+   */
+  static layerStatic(documents: Readonly<Record<string, string>>): Layer.Layer<SchemaResolver> {
+    return SchemaResolver.layer((location) =>
+      Effect.fromOption(Option.fromUndefinedOr(documents[location])).pipe(
+        Effect.mapError(() => notGiven(location)),
+      ),
+    );
+  }
+}
+
+/** The failure for a document neither `documents` nor a resolver has. */
+const notGiven = (location: string): XsdSchemaError =>
+  new XsdSchemaError({
+    reason: `the schema document ${location} was not given (pass it in \`documents\`, a \`resolve\` function or a \`SchemaResolver\`)`,
+    location: Option.none(),
+  });
 
 const scheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
@@ -130,14 +201,14 @@ export const compile = <E = never, R = never>(
     const known = documents[location];
     if (known !== undefined) return Effect.succeed(known);
     const resolve = options?.resolve;
-    return resolve === undefined
-      ? Effect.fail(
-          new XsdSchemaError({
-            reason: `the schema document ${location} was not given (pass it in \`documents\`, or a \`resolve\` function)`,
-            location: Option.none(),
-          }),
-        )
-      : resolve(location);
+    if (resolve !== undefined) return resolve(location);
+    return Effect.flatMap(
+      Effect.serviceOption(SchemaResolver),
+      Option.match({
+        onSome: (resolver) => resolver.resolve(location),
+        onNone: () => Effect.fail(notGiven(location)),
+      }),
+    );
   };
   const load = (pending: Pending): Effect.Effect<SchemaDocument, XsdSchemaError | E, R> =>
     Effect.flatMap(
