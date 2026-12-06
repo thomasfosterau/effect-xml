@@ -14,7 +14,6 @@
 import * as Arr from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
 import type { QName } from "../Name.ts";
@@ -77,7 +76,7 @@ export type ExpandedName = Pick<QName, "local" | "namespace">;
 
 /** Whether `name` passes an element test. */
 const namePasses = (t: ElementTest, name: ExpandedName): boolean =>
-  P.isTagged(t, "Name")
+  t._tag === "Name"
     ? name.local === t.local && uriOf(name) === t.namespace
     : (t.namespace === undefined || uriOf(name) === t.namespace) &&
       (t.local === undefined || name.local === t.local);
@@ -88,8 +87,19 @@ const uriOf = (name: ExpandedName): string =>
 
 /** `a ∪ b`, both ascending; `a` itself when `b` adds nothing. */
 const union = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): ReadonlyArray<number> => {
-  const added = Arr.filter(b, (i) => !a.includes(i));
-  return Arr.isReadonlyArrayEmpty(added) ? a : Arr.sort([...a, ...added], Order.Number);
+  if (Arr.isReadonlyArrayEmpty(b)) return a;
+  if (Arr.isReadonlyArrayEmpty(a)) return b;
+  const out: Array<number> = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    const x = a[i] ?? Infinity;
+    const y = b[j] ?? Infinity;
+    out.push(Math.min(x, y));
+    if (x <= y) i++;
+    if (y <= x) j++;
+  }
+  return out.length === a.length ? a : out;
 };
 
 /** Whether step `i` can match at an element, from what it and its parent matched. */
@@ -117,6 +127,26 @@ const countsOf = (level: StepLevel, step: number, predicates: number): Array<num
 };
 
 /**
+ * Whether an element passes step `i`'s predicates, each given the element's
+ * position among the siblings (counted on `parent`) that passed the step's
+ * test and the predicates before it.
+ */
+const predicatesPass = <P>(
+  step: MatchStep<P>,
+  i: number,
+  parent: StepLevel,
+  passes: (predicate: P, position: number) => boolean,
+): boolean => {
+  if (!step.positional) return step.predicates.every((predicate) => passes(predicate, 1));
+  const counts = countsOf(parent, i, step.predicates.length);
+  return step.predicates.every((predicate, k) => {
+    const position = (counts[k] ?? 0) + 1;
+    counts[k] = position;
+    return passes(predicate, position);
+  });
+};
+
+/**
  * The steps an element matches, given its parent's level (`undefined` for
  * the document element; `root` is the document node's level, which counts
  * positions among its children). A name test reads `name` alone; `passes`
@@ -132,19 +162,16 @@ export const advanceWith = <P>(
   passes: (predicate: P, position: number) => boolean,
   fresh: boolean,
 ): StepLevel => {
-  const matched = Arr.reduce(steps, none, (acc, step, i) => {
-    if (!follows(step.axis, i, up, acc) || !namePasses(step.test, name)) return acc;
-    const counts = step.positional ? countsOf(up ?? root, i, step.predicates.length) : undefined;
-    const passed = step.predicates.every((predicate, k) => {
-      if (counts === undefined) return passes(predicate, 1);
-      const position = (counts[k] ?? 0) + 1;
-      counts[k] = position;
-      return passes(predicate, position);
-    });
-    return passed ? [...acc, i] : acc;
-  });
+  let found: Array<number> | undefined;
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    if (step === undefined || !follows(step.axis, i, up, found ?? none)) continue;
+    if (namePasses(step.test, name) && predicatesPass(step, i, up ?? root, passes))
+      (found ??= []).push(i);
+  }
+  const matched = found ?? none;
   const reached = up === undefined ? none : up.reached;
-  return !fresh && Arr.isReadonlyArrayEmpty(matched) && reached === none
+  return !fresh && matched === none && reached === none
     ? unmatched
     : { matched, reached: union(reached, matched) };
 };

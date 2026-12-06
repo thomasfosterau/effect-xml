@@ -320,6 +320,26 @@ export default defineConfig({
           "effect/avoid-native-object-helpers": "off",
         },
       },
+      // Streamed selection's per-element step (`XQuery.stream`, `Sax.select`):
+      // the selector's event dispatch, namespace scopes and attribute
+      // resolution, and matching against the steps, run for every start tag
+      // of the input. As `$match`, `HashMap` and `Arr` folds they cost
+      // `XQuery.stream` a quarter of its time on the benchmark's rows query
+      // (2.6 MB, best of 60: ~350 ms against ~255 ms, with parse-then-evaluate
+      // at ~250 ms).
+      {
+        files: [
+          "src/internal/selector.ts",
+          "src/internal/streamPath.ts",
+          "src/internal/attributes.ts",
+        ],
+        rules: {
+          "effect/avoid-direct-tag-checks": "off",
+          "effect/prefer-match-over-switch": "off",
+          "effect/imperative-loops": "off",
+          "effect/avoid-native-object-helpers": "off",
+        },
+      },
       // The line index's scan for line breaks: it runs over every chunk of
       // input once, pushing one number per `\n` (`indexOf` from the last
       // one). Recursion would overflow on a chunk with enough lines, and an
