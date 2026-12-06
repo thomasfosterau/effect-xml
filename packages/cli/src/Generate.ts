@@ -11,9 +11,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type { HttpClientError } from "effect/http/HttpClientError";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { Xsd } from "@thomasfosterau/effect-xml";
@@ -57,6 +57,22 @@ export class RemoteLocationRefused extends Schema.TaggedError<
 }
 
 /**
+ * A remote schema document took longer than `seconds` to fetch, retries
+ * included.
+ *
+ * @since 0.5.0
+ * @category errors
+ */
+export class RemoteFetchTimedOut extends Schema.TaggedError<
+  RemoteFetchTimedOut,
+  { readonly brand: unique symbol }
+>()("RemoteFetchTimedOut", { location: Schema.String, seconds: Schema.Int }) {
+  override get message(): string {
+    return `fetching the schema document ${this.location} took longer than ${this.seconds} seconds`;
+  }
+}
+
+/**
  * In check mode, the file on disk is not what the generator writes today
  * (or there is no file).
  *
@@ -79,21 +95,43 @@ type Outcome = "written" | "unchanged";
 
 const remote = /^https?:/i;
 
+/** How long one request may wait for its response before it counts as a transient failure. */
+const attemptTimeout = "20 seconds";
+
+/** How long one remote document may take in all, retries and the body included. */
+const fetchBudgetSeconds = 60;
+
+/**
+ * The client remote documents are fetched with: a non-2xx status is an
+ * error, each attempt has its own timeout, and transient failures (timeouts,
+ * network errors, 408, 429 and 5xx responses) are retried three times with
+ * exponential backoff.
+ */
+const schemaClient = (client: HttpClient.HttpClient) =>
+  client.pipe(
+    HttpClient.filterStatusOk,
+    HttpClient.timeout(attemptTimeout),
+    HttpClient.retryTransient({ times: 3, schedule: Schedule.exponential("250 millis") }),
+  );
+
 /** Read a schema document: a file, or a remote URL when that is allowed. */
 const reader =
-  (fs: FileSystem.FileSystem, allowRemote: boolean) =>
+  (fs: FileSystem.FileSystem, client: HttpClient.HttpClient, allowRemote: boolean) =>
   (
     location: string,
   ): Effect.Effect<
     string,
-    PlatformError | RemoteLocationRefused | HttpClientError,
-    HttpClient.HttpClient
+    PlatformError | RemoteLocationRefused | RemoteFetchTimedOut | HttpClientError
   > => {
     if (!remote.test(location)) return fs.readFileString(location);
     if (!allowRemote) return Effect.fail(new RemoteLocationRefused({ location }));
-    return HttpClient.get(location).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
+    return client.get(location).pipe(
       Effect.flatMap((response) => response.text),
+      Effect.timeoutOrElse({
+        duration: `${fetchBudgetSeconds} seconds`,
+        orElse: () =>
+          Effect.fail(new RemoteFetchTimedOut({ location, seconds: fetchBudgetSeconds })),
+      }),
     );
   };
 
@@ -112,7 +150,8 @@ const reader =
 export const generate = Effect.fn("generate")(function* (options: GenerateOptions) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const read = reader(fs, options.remote === true);
+  const client = schemaClient(yield* HttpClient.HttpClient);
+  const read = reader(fs, client, options.remote === true);
   const location = path.resolve(options.schema);
   const out = path.resolve(options.out);
   const model = yield* Xsd.compile(yield* read(location), { location, resolve: read });
