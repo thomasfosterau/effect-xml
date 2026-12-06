@@ -16,6 +16,7 @@ import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import { dual } from "effect/Function";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
@@ -593,19 +594,48 @@ export const endElements = <E, R>(self: Stream.Stream<SaxEvent, E, R>) =>
 export const texts = <E, R>(self: Stream.Stream<SaxEvent, E, R>) => Stream.filter(self, isText);
 
 /**
- * Keep only start/end events whose name matches `name`.
+ * Keep only start/end events whose name matches `name`. Data-first
+ * (`Sax.named(events, "row")`) or data-last (`events.pipe(Sax.named("row"))`).
+ *
+ * @example
+ * ```ts
+ * import * as Effect from "effect/Effect"
+ * import * as Stream from "effect/Stream"
+ * import { Sax } from "@thomasfosterau/effect-xml"
+ *
+ * const rows = Stream.make(`<sheet><row r="1"/><row r="2"/></sheet>`).pipe(
+ *   Sax.tokenize(),
+ *   Sax.named("row"),
+ *   Stream.runCollect,
+ * )
+ * console.log(Effect.runSync(rows).length) // 2
+ * ```
  *
  * @since 0.1.0
  * @category selectors
  */
-export const named =
-  (name: string) =>
-  <E, R>(self: Stream.Stream<SaxEvent, E, R>) =>
+export const named: {
+  (
+    name: string,
+  ): <E, R>(
+    self: Stream.Stream<SaxEvent, E, R>,
+  ) => Stream.Stream<Extract<SaxEvent, { name: TagName }>, E, R>;
+  <E, R>(
+    self: Stream.Stream<SaxEvent, E, R>,
+    name: string,
+  ): Stream.Stream<Extract<SaxEvent, { name: TagName }>, E, R>;
+} = dual(
+  2,
+  <E, R>(
+    self: Stream.Stream<SaxEvent, E, R>,
+    name: string,
+  ): Stream.Stream<Extract<SaxEvent, { name: TagName }>, E, R> =>
     Stream.filter(
       self,
       (ev): ev is Extract<SaxEvent, { name: TagName }> =>
         (isStartElement(ev) || isEndElement(ev)) && ev.name === name,
-    );
+    ),
+);
 
 /**
  * Select the subtrees matching a path, each built into an element while the
@@ -621,16 +651,20 @@ export * from "./Xml/Select.ts";
 // -----------------------------------------------------------------------------
 
 /**
- * Look up an attribute value by name on a start element.
+ * Look up an attribute value by name on a start element. Data-first
+ * (`Sax.getAttribute(start, "r")`) or data-last (`pipe(start, Sax.getAttribute("r"))`).
  *
  * @since 0.1.0
  * @category attributes
  */
-export const getAttribute = (
-  element: Extract<SaxEvent, { _tag: "StartElement" }>,
-  name: string,
-): Option.Option<string> =>
-  Option.map(
-    Arr.findFirst(element.attributes, (a) => a.name === name),
-    (a) => a.value,
-  );
+export const getAttribute: {
+  (name: string): (element: Extract<SaxEvent, { _tag: "StartElement" }>) => Option.Option<string>;
+  (element: Extract<SaxEvent, { _tag: "StartElement" }>, name: string): Option.Option<string>;
+} = dual(
+  2,
+  (element: Extract<SaxEvent, { _tag: "StartElement" }>, name: string): Option.Option<string> =>
+    Option.map(
+      Arr.findFirst(element.attributes, (a) => a.name === name),
+      (a) => a.value,
+    ),
+);

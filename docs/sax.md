@@ -24,10 +24,10 @@ Stream.fromIterable(["<order id=", '"7"><item>Wid', "get</item></order>"]).pipe(
 | `Sax.tokenizeString(input, options?)` | `Stream<SaxEvent, SaxError>` | a whole string |
 | `Sax.collect(input, options?)` | `Effect<ReadonlyArray<SaxEvent>, SaxError>` | every event, for small inputs and tests |
 | `Sax.forEach(input, f, options?)` | `Effect<void, SaxError>` | every event of a whole string or byte array to a callback, without a stream: the fastest way to read a document in memory (with `strict: false`, faster still: see [Performance](performance.md#performance)) |
-| `Sax.startElements`, `Sax.endElements`, `Sax.texts`, `Sax.named(name)` | stream selectors |  |
+| `Sax.startElements`, `Sax.endElements`, `Sax.texts`, `Sax.named(name)` (or `Sax.named(events, name)`) | stream selectors |  |
 | `Sax.tokenizeBytes(options?)` | `(Stream<Uint8Array, E, R>) => Stream<SaxEvent, SaxError \| E, R>` | bytes, with encoding detection |
 | `Sax.select(path, options?)` | `(Stream<SaxEvent, E, R>) => Stream<XmlElement, SaxError \| XPathError \| E, R>` | matching subtrees, built as they end |
-| `Sax.getAttribute(start, name)` | `Option<string>` |  |
+| `Sax.getAttribute(start, name)` (or `Sax.getAttribute(name)` in a pipe) | `Option<string>` |  |
 | `Sax.isStartElement`, `isEndElement`, `isText`, `isComment`, `isCData`, `isProcessingInstruction`, `isDoctype`, `isXmlDeclaration` | guards |  |
 
 `SaxEvent` is a `Data.TaggedEnum` with the variants `StartElement`, `EndElement`, `Text`, `CData`, `Comment`, `ProcessingInstruction`, `Doctype` and `XmlDeclaration`, so you get exhaustive matching:
