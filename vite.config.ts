@@ -529,8 +529,12 @@ export default defineConfig({
         cache: false,
       },
       // Parsing throughput on a generated SpreadsheetML worksheet (not a gate).
+      // Run by Node's own type stripping, not tsx: tsx's esbuild transform
+      // keeps names by wrapping every function it creates in `__name`, which
+      // made compiling a query about four times as slow and evaluating XPath
+      // about 40% slower than the built package.
       bench: {
-        command: "vpx bench/parse.ts",
+        command: "node bench/parse.ts",
         cache: false,
       },
       // The tour in examples/usage.ts.

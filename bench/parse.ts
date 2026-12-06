@@ -1,6 +1,6 @@
 /**
- * Parsing benchmarks. Run with `vp run bench` (or `vpx bench/parse.ts
- * [megabytes]`).
+ * Parsing benchmarks. Run with `vp run bench` (or `node bench/parse.ts
+ * [megabytes] [filter]`).
  *
  * The input is a generated SpreadsheetML worksheet (the shape of a large
  * XLSX `sheet1.xml`, about 8 MB by default). effect-xml is measured as a SAX
@@ -12,7 +12,8 @@
  * worksheet (as events, as values, and as values decoded through the schemas
  * `Xsd.generate` writes), queried with XPath
  * (`XQuery.evaluate` over the parsed DOM), and queried with `XQuery.stream`
- * against parsing and evaluating the same query over the DOM. A generated product catalog is
+ * against parsing and evaluating the same query over the DOM. Compiling
+ * queries is timed on its own, per compile. A generated product catalog is
  * validated (and decoded) against a schema that uses substitution groups, derivation,
  * choices and facets, which the worksheet's schema does not. HTML is measured with
  * `Html.parseDocument` and `Html.parseFragment` on a generated page that
@@ -92,7 +93,7 @@ const chunks = input.match(/[\s\S]{1,65536}/g) ?? [];
 const withEntity = (body: string) =>
   body.replace("<worksheet", '<!DOCTYPE worksheet [<!ENTITY e "x">]>\n<worksheet');
 
-// `vpx bench/parse.ts 8 entity` times only the rows whose name contains the second argument.
+// `node bench/parse.ts 8 entity` times only the rows whose name contains the second argument.
 const only = Option.fromNullishOr(process.argv[3]);
 
 /** Runs `run` once to warm up, then `runs` times, and prints the median. */
@@ -116,6 +117,46 @@ const time = <E>(name: string, run: Effect.Effect<unknown, E>, runs = 5, size = 
       `${name.padEnd(36)} ${median.toFixed(0).padStart(6)} ms  ${mbps.toFixed(1).padStart(6)} MB/s`,
     );
   });
+
+/** Compiles a query a thousand times per run, and prints the median time per compile. */
+const timeCompile = <A, E>(
+  name: string,
+  compile: () => Result.Result<A, E>,
+  runs = 5,
+  count = 1000,
+) =>
+  Effect.gen(function* () {
+    if (Option.isSome(only) && !name.includes(only.value)) return;
+    const batch = () => Arr.makeBy(count, compile);
+    batch(); // warm up
+    const samples = Arr.makeBy(runs, () => {
+      const start = performance.now();
+      batch();
+      return performance.now() - start;
+    });
+    const median = Arr.sort(samples, Order.Number)[Math.floor(runs / 2)] ?? 0;
+    yield* Console.log(
+      `${name.padEnd(36)} ${((median * 1000) / count).toFixed(1).padStart(6)} µs per compile`,
+    );
+  });
+
+/** An XQuery main module with a prolog, a FLWOR expression and a typeswitch: {@link timeCompile}'s larger query. */
+const moduleQuery = `
+declare namespace x = "${SML}";
+declare variable $limit as xs:integer := 10;
+declare function local:cells($row as element()) as xs:string* {
+  for $c in $row/x:c
+  let $v := string($c/x:v)
+  where $v ne ""
+  order by $c/@r
+  return typeswitch ($c/@t)
+    case attribute(t) return concat($c/@t, ":", $v)
+    default return $v
+};
+for $row at $i in //x:row
+where $i le $limit
+return map { "r": string($row/@r), "cells": array { local:cells($row) } }
+`;
 
 /** A benchmark of a third-party parser's work, which is synchronous. */
 const timeSync = (name: string, run: () => void) => time(name, Effect.sync(run));
@@ -430,6 +471,18 @@ const main = Effect.fn("bench")(function* () {
   yield* time(
     "effect-xml XQuery DOM (row maps)",
     Effect.flatMap(Xml.parse(input), (dom) => XQuery.evaluate(mapQuery, { context: dom })),
+  );
+
+  // Compiling queries (parse and static analysis, no evaluation), a
+  // thousand times each: an XPath path, an XQuery module with a prolog,
+  // FLWOR and a typeswitch, and a query with a syntax error (whose error is
+  // built on a second, interpreted parse).
+  yield* timeCompile("effect-xml XPath.compile (path)", () =>
+    XQuery.XPath.compile("//x:row[@r mod 2 = 0]/x:c/x:v", { namespaces: { x: SML } }),
+  );
+  yield* timeCompile("effect-xml XQuery.compile (module)", () => XQuery.compile(moduleQuery));
+  yield* timeCompile("effect-xml XQuery.compile (error)", () =>
+    XQuery.compile("for $x in (1, 2, 3) return $x +"),
   );
 
   // Xml.XPath over the same DOM: a document-wide selection with an attribute
