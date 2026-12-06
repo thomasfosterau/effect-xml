@@ -140,9 +140,7 @@ export default defineConfig({
       ],
       // Vitest's `expect(value, message)` takes the failure message second.
       "vitest/valid-expect": ["error", { maxArgs: 2 }],
-      // Type-aware rules ignore `overrides`, so this is global. One site: the
-      // CLI bin provides its platform layer once, to `NodeRuntime.runMain`.
-      "effecttsgo/strict-effect-provide": "warn",
+      "effecttsgo/strict-effect-provide": "error",
       // `effect/cli`, `FileSystem`, `Path` and `@effect/vitest` are unstable
       // modules the CLI and tests need, and type-aware rules can't be scoped.
       "effecttsgo/unstable-api-usage": "off",
