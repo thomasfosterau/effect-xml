@@ -112,7 +112,14 @@ type Content =
     }
   | { readonly _tag: "namespace"; readonly binding: NamespaceBinding };
 
-/** How many trees have been made: each new tree's place in the order between trees. */
+/**
+ * How many trees have been made: each new tree's place in the order between
+ * trees, and the start of its nodes' `generate-id`. A module-level counter is
+ * safe: it is only read and bumped together, synchronously, so concurrent
+ * evaluations (fibers interleave only between synchronous steps) each get
+ * distinct, increasing numbers, as XDM's stable order between trees needs.
+ * A worker has its own module and its own nodes, which can't reach another's.
+ */
 let trees = 0;
 
 const isElement = (node: XmlNode): node is XmlElement => P.isTagged(node, "XmlElement");

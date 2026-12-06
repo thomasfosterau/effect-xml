@@ -24,7 +24,12 @@ import type { Statics } from "./functions/define.ts";
 import { raise } from "./raise.ts";
 import type { Code, SeqType, Signature } from "./runtime.ts";
 
-/** How many layouts have been made: each one's id. */
+/**
+ * How many layouts have been made: each one's id. Layouts are made while a
+ * query compiles, and an id only tells apart the layouts of one compilation
+ * (see {@link bindingKey}); the counter is bumped synchronously, so every
+ * layout's id is distinct however many queries compile at once.
+ */
 let layouts = 0;
 
 /** A binding as a map key: layouts are mutable, so they are told apart by id, not by value. */
