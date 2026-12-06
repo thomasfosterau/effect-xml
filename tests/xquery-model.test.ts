@@ -243,6 +243,37 @@ describe("node handles", () => {
     }),
   );
 
+  it.effect("trees made by interleaved evaluations each have their own place in the order", () =>
+    Effect.gen(function* () {
+      // Each evaluation yields between building its two trees, so the fibers interleave.
+      const pairs = yield* Effect.forEach(
+        Arr.range(1, 8),
+        () =>
+          Effect.gen(function* () {
+            const first = at((yield* XQuery.evaluate("<a/>")).filter(XQuery.isNode), 0);
+            yield* Effect.yieldNow;
+            const second = at((yield* XQuery.evaluate("<b/>")).filter(XQuery.isNode), 0);
+            return [first, second] as const;
+          }),
+        { concurrency: "unbounded" },
+      );
+      const nodes = pairs.flat();
+      const ids = yield* Effect.forEach(
+        nodes,
+        (node) => Effect.map(XQuery.evaluate("generate-id(.)", { context: node }), (r) => at(r, 0)),
+        { concurrency: 1 },
+      );
+      expect(Arr.dedupe(ids.filter(XQuery.isAtomic).map(XQuery.atomicString))).toHaveLength(16);
+      expect(
+        pairs.map(([first, second]) => XQuery.compareDocumentOrder(first, second)),
+      ).toStrictEqual(Arr.replicate(-1, 8));
+      const sorted = Arr.sort(nodes, XQuery.compareDocumentOrder);
+      expect(Arr.zipWith(sorted, sorted.slice(1), XQuery.compareDocumentOrder)).toStrictEqual(
+        Arr.replicate(-1, 15),
+      );
+    }),
+  );
+
   it("a parentless element is the root of its own tree", () => {
     const element = XQuery.XdmNode.fromElement(Xml.element("e", [Xml.attr("k", "v")]));
     expect(element.kind).toBe("element");
