@@ -294,11 +294,25 @@ export class XmlDocument extends Schema.Class<XmlDocument, { readonly brand: uni
   /** Top-level nodes in order (comments / PIs around the root element). */
   children: Schema.Array(XmlNode),
 }) {
-  /** The single root element of the document. */
+  /**
+   * The single root element of the document. A parsed document always has
+   * one; a hand-built document without one throws {@link MissingRootElement}
+   * (see {@link XmlDocument.rootOption}).
+   */
   get root(): XmlElement {
     const el = this.children.find(isElement);
     if (el === undefined) throw new MissingRootElement();
     return el;
+  }
+
+  /**
+   * The root element, or `None` for a hand-built document without one: the
+   * total form of {@link XmlDocument.root}, for documents you didn't parse.
+   *
+   * @since 0.5.0
+   */
+  get rootOption(): Option.Option<XmlElement> {
+    return Arr.findFirst(this.children, isElement);
   }
 }
 

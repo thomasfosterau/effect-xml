@@ -119,3 +119,17 @@ describe("Html lenient tree building", () => {
     }),
   );
 });
+
+describe("HtmlDocument.documentElementOption", () => {
+  it.effect("is the html element of a parsed document", () =>
+    Effect.gen(function* () {
+      const doc = yield* Html.parseDocument("<p>hi");
+      expect(Option.map(doc.documentElementOption, (el) => el.name)).toEqual(Option.some("html"));
+    }),
+  );
+
+  it("is None for a hand-built document without one", () => {
+    const doc = new Html.HtmlDocument({ mode: "no-quirks", doctype: Option.none(), children: [] });
+    expect(Option.isNone(doc.documentElementOption)).toBe(true);
+  });
+});

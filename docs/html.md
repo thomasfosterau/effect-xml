@@ -32,7 +32,7 @@ The parsers build an HTML DOM of their own, shaped like the WHATWG DOM. Its clas
 
 | Class | Fields and methods |
 | --- | --- |
-| `HtmlDocument` | `mode` (`"no-quirks"`, `"quirks"` or `"limited-quirks"`, from the DOCTYPE), `doctype` (an `Option`), `children`, and `documentElement` (the `<html>` element) |
+| `HtmlDocument` | `mode` (`"no-quirks"`, `"quirks"` or `"limited-quirks"`, from the DOCTYPE), `doctype` (an `Option`), `children`, `documentElement` (the `<html>` element) and `documentElementOption` (`Option.none()` for a hand-built document without one, where `documentElement` throws) |
 | `HtmlDoctype` | `name` (lowercased), `publicId`, `systemId` (`""` when absent) |
 | `HtmlElement` | `namespace` (`"html"`, `"svg"` or `"mathml"`), `name` (the local name: lowercase for HTML, case-adjusted for SVG / MathML, as in `foreignObject`), `attributes`, `children`, `content`; `attribute(name)` (an `Option<string>`), `attributeNS(namespace, name)` (`namespace` an `Option`), `elements`, `child(name, namespace?)`, `childElements(name, namespace?)`, `descendants(name, namespace?)`, `text(name, namespace?)` and `textContent` (the namespace defaults to `"html"`) |
 | `HtmlTemplateContent` | `children`: a `<template>`'s contents, its `content` (an `Option`, `Option.none()` on every other element; the template itself has no children, as in the DOM) |
