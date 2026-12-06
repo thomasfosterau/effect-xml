@@ -18,8 +18,6 @@ import * as Stream from "effect/Stream";
 import type { SaxError } from "../Error.ts";
 import { QName } from "../Name.ts";
 import type { SaxEvent } from "../Sax.ts";
-import type { XmlElement } from "../Xml/Node.ts";
-import * as Nodes from "../internal/nodes.ts";
 import { selectFrom, Selector, type Match } from "../internal/selector.ts";
 import type { MatchStep } from "../internal/streamPath.ts";
 import type { Item, Sequence } from "../internal/xquery/item.ts";
@@ -235,17 +233,8 @@ export const compileStream = (
  */
 export type StreamOptions = Omit<EvaluateOptions, "context">;
 
-/** A match as an XDM node, under copies of its ancestors that keep only their names and attributes. */
-const nodeOf = (match: Match): XdmNode => {
-  const top = match.ancestors.reduceRight<XmlElement>(
-    (inner, a) => Nodes.element(a.name, a.attributes, [inner]),
-    match.element,
-  );
-  return match.ancestors.reduce(
-    (node: XdmNode) => node.children[0] ?? node,
-    XdmNode.fromElement(top),
-  );
-};
+/** A match as an XDM node, under copies of its ancestors that keep only their names and attributes (made when first read). */
+const nodeOf = (match: Match): XdmNode => XdmNode.underAncestors(match.element, match.ancestors);
 
 /** The node a nested match is, from the DOM child indices that lead to it. */
 const locate = (from: XdmNode, path: ReadonlyArray<number>): XdmNode =>

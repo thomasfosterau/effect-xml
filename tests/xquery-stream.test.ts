@@ -8,7 +8,7 @@ import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import { Sax, Xml, XQuery } from "../src/index.ts";
 import { splitEvery } from "./support/chunks.ts";
-import { failure, success } from "./support/narrow.ts";
+import { at, failure, success } from "./support/narrow.ts";
 
 const isXQueryError = Schema.is(XQuery.XQueryError);
 
@@ -136,6 +136,39 @@ describe("XQuery.stream", () => {
     Effect.gen(function* () {
       const expected = yield* expectSame(sheet, query, withNs);
       expect(expected.length).toBeGreaterThan(0);
+    }),
+  );
+
+  it.effect("a match's node sits under copies of its ancestors, each holding only the next", () =>
+    Effect.gen(function* () {
+      const items = yield* Stream.make(sheet).pipe(
+        Sax.tokenize(),
+        XQuery.stream("//x:c/x:v", withNs),
+        Stream.runCollect,
+      );
+      const nodes = Array.from(items).filter(XQuery.isNode);
+      const first = at(nodes, 0);
+      const second = at(nodes, 1);
+      const chain = (node: XQuery.XdmNode): ReadonlyArray<string> =>
+        Option.match(node.parent, {
+          onNone: () => [],
+          onSome: (parent) => {
+            expect(parent.children).toStrictEqual([node]);
+            return [
+              ...chain(parent),
+              Option.getOrElse(
+                Option.map(parent.name, (n) => n.local),
+                () => "",
+              ),
+            ];
+          },
+        });
+      expect(first.depth).toBe(4);
+      expect(chain(first)).toStrictEqual(["worksheet", "sheetData", "row", "c"]);
+      expect(chain(second)).toStrictEqual(["worksheet", "sheetData", "row", "c"]);
+      expect(XQuery.compareDocumentOrder(first, second)).toBe(-1);
+      const lang = yield* XQuery.evaluate("lang('en')", { context: second });
+      expect(lang.filter(XQuery.isAtomic).map(XQuery.atomicString)).toStrictEqual(["true"]);
     }),
   );
 

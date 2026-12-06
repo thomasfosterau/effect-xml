@@ -31,6 +31,7 @@ import type {
   XmlNode,
   XmlProcessingInstruction,
 } from "../../Xml/Node.ts";
+import * as Nodes from "../nodes.ts";
 import { maybe } from "../optional.ts";
 import { prefixOf, uriOf } from "../qnames.ts";
 
@@ -82,6 +83,14 @@ export interface NodeOptions {
   /** The base URI that `xml:base` attributes resolve against (`fn:base-uri`). */
   readonly baseUri?: string;
 }
+
+/** An element's name and attributes: an ancestor that {@link XdmNode.underAncestors} copies. */
+interface Shallow {
+  readonly name: QName;
+  readonly attributes: ReadonlyArray<XmlAttribute>;
+}
+
+const noAncestry: ReadonlyArray<Shallow> = [];
 
 /** Which of its parent's lists a node is in; also their order in document order. */
 const NAMESPACES = 0;
@@ -200,7 +209,14 @@ export class XdmNode {
   /** How many ancestors the node has. */
   readonly depth: number;
   private readonly tree: Tree;
-  private readonly up: Option.Option<XdmNode>;
+  /**
+   * The parent as made so far: `None` above a node whose ancestors are still
+   * to be made (see {@link ancestry}). Read through {@link above}, but where
+   * both nodes are known to be in one tree.
+   */
+  private up: Option.Option<XdmNode>;
+  /** Ancestors not made yet (outermost first): see {@link XdmNode.underAncestors}. */
+  private ancestry: ReadonlyArray<Shallow> = noAncestry;
   private readonly list: number;
   private readonly content: Content;
   private childCache: Option.Option<ReadonlyArray<XdmNode>> = Option.none();
@@ -214,14 +230,48 @@ export class XdmNode {
     list: number,
     index: number,
     content: Content,
+    depth = Option.isSome(parent) ? parent.value.depth + 1 : 0,
   ) {
     this.kind = content._tag;
     this.tree = tree;
     this.up = parent;
     this.list = list;
     this.index = index;
-    this.depth = Option.isSome(parent) ? parent.value.depth + 1 : 0;
+    this.depth = depth;
     this.content = content;
+  }
+
+  /** The parent, made first if it was left until needed. */
+  private get above(): Option.Option<XdmNode> {
+    if (Arr.isReadonlyArrayNonEmpty(this.ancestry)) this.attach(this.ancestry);
+    return this.up;
+  }
+
+  /** Make the copies of the ancestors, each holding the next as its only child, and the nodes over them. */
+  private attach(ancestry: Arr.NonEmptyReadonlyArray<Shallow>): void {
+    this.ancestry = noAncestry;
+    const c = this.content;
+    if (!P.isTagged(c, "element")) return;
+    const copies = Arr.scanRight(ancestry, c.node, (inner, a) =>
+      Nodes.element(a.name, a.attributes, [inner]),
+    );
+    const tree = this.tree;
+    const top = new XdmNode(tree, Option.none(), CHILDREN, 0, {
+      _tag: "element",
+      node: copies[0],
+      dom: 0,
+    });
+    const parent = Arr.reduce(copies.slice(1, -1), top, (above, node) => {
+      const below = new XdmNode(tree, Option.some(above), CHILDREN, 0, {
+        _tag: "element",
+        node,
+        dom: 0,
+      });
+      above.childCache = Option.some([below]);
+      return below;
+    });
+    parent.childCache = Option.some([this]);
+    this.up = Option.some(parent);
   }
 
   private static tree(options: NodeOptions | undefined): Tree {
@@ -249,6 +299,29 @@ export class XdmNode {
       node: element,
       dom: 0,
     });
+  }
+
+  /**
+   * @internal An element node under copies of `ancestors` (outermost first),
+   * which keep their names and attributes and hold only the next of them as a
+   * child, in a new tree: what `XQuery.stream` makes of a match. The copies
+   * are made the first time anything reads above the element.
+   */
+  static underAncestors(
+    node: XmlElement,
+    ancestors: ReadonlyArray<Shallow>,
+    options?: NodeOptions,
+  ): XdmNode {
+    const made = new XdmNode(
+      XdmNode.tree(options),
+      Option.none(),
+      CHILDREN,
+      0,
+      { _tag: "element", node, dom: 0 },
+      ancestors.length,
+    );
+    made.ancestry = ancestors;
+    return made;
   }
 
   /**
@@ -309,6 +382,10 @@ export class XdmNode {
    * `node`, or its ancestor at `depth` when it is deeper. A loop, so the depth
    * of a tree is never the depth of the stack.
    */
+  // The two climbs below read `up` as made so far. They stop at a depth both
+  // nodes reach, or below their common ancestor; a node over which the
+  // ancestors are still to be made is the shallowest of its tree until they
+  // are, so neither climbs past it before then.
   private static ancestorAt(node: XdmNode, depth: number): XdmNode {
     let at = node;
     while (at.depth > depth && Option.isSome(at.up)) at = at.up.value;
@@ -329,7 +406,7 @@ export class XdmNode {
   /** The root of the tree `node` is in. */
   private static rootOf(node: XdmNode): XdmNode {
     let at = node;
-    while (Option.isSome(at.up)) at = at.up.value;
+    while (Option.isSome(at.above)) at = at.above.value;
     return at;
   }
 
@@ -343,16 +420,16 @@ export class XdmNode {
     // attributes, children) and its index there, from the root down.
     let steps = "";
     let at: Option.Option<XdmNode> = Option.some(this);
-    while (Option.isSome(at) && Option.isSome(at.value.up)) {
+    while (Option.isSome(at) && Option.isSome(at.value.above)) {
       steps = `${"nac"[at.value.list] ?? ""}${at.value.index}${steps}`;
-      at = at.value.up;
+      at = at.value.above;
     }
     return `t${this.tree.order}${steps}`;
   }
 
   /** The parent: an element or document node; `None` at the root of a tree. */
   get parent(): Option.Option<XdmNode> {
-    return this.up;
+    return this.above;
   }
 
   /** The children: elements, text, comments and processing instructions (none but for documents and elements). */
@@ -454,13 +531,13 @@ export class XdmNode {
    */
   get domStart(): number {
     const c = this.content;
-    return P.hasProperty(c, "dom") && Option.isSome(this.up) ? c.dom : -1;
+    return P.hasProperty(c, "dom") && Option.isSome(this.above) ? c.dom : -1;
   }
 
   /** @internal Where the node's DOM content ends among its parent's DOM `children` (exclusive); -1 as for {@link domStart}. */
   get domEnd(): number {
     const c = this.content;
-    if (Option.isNone(this.up)) return -1;
+    if (Option.isNone(this.above)) return -1;
     if (P.isTagged(c, "text")) return c.end;
     return P.hasProperty(c, "dom") ? c.dom + 1 : -1;
   }
@@ -491,7 +568,7 @@ export class XdmNode {
     return Option.match(this.cursor, {
       onSome: (cursor) => cursor.base,
       onNone: () =>
-        Option.match(this.up, {
+        Option.match(this.above, {
           onNone: () => (this.kind === "document" ? this.tree.baseUri : Option.none()),
           onSome: (parent) => parent.baseUri,
         }),
@@ -502,7 +579,7 @@ export class XdmNode {
   get lang(): Option.Option<string> {
     return Option.match(this.cursor, {
       onSome: (cursor) => cursor.lang,
-      onNone: () => Option.flatMap(this.up, (parent) => parent.lang),
+      onNone: () => Option.flatMap(this.above, (parent) => parent.lang),
     });
   }
 
@@ -511,7 +588,7 @@ export class XdmNode {
     const c = this.content;
     if (!P.isTagged(c, "element")) return Option.none();
     if (Option.isNone(this.cursorCache)) {
-      const parentCursor = Option.flatMap(this.up, (parent) => parent.cursor);
+      const parentCursor = Option.flatMap(this.above, (parent) => parent.cursor);
       this.cursorCache = Option.some(
         Option.match(parentCursor, {
           onNone: () =>
