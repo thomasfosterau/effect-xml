@@ -1,5 +1,25 @@
 # @thomasfosterau/effect-xml
 
+## 0.5.0
+
+### Minor Changes
+
+- [#261](https://github.com/thomasfosterau/effect-xml/pull/261) [`9042d5d`](https://github.com/thomasfosterau/effect-xml/commit/9042d5dd0a5199a8372709d6e33e79927d2acd06) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Limits.CurrentLimits` is a `Context.Reference` holding the limits every parser runs under, `defaultLimits` unless an application provides others: `Effect.provideService(Limits.CurrentLimits, { ...Limits.defaultLimits, maxDepth: 256 })` sets them once for `Sax`, `Xml`, `Html`, `Xsd` and `XQuery.stream`. A call's own `limits` option still wins, field by field, so existing code behaves as before.
+
+- [#257](https://github.com/thomasfosterau/effect-xml/pull/257) [`2f26123`](https://github.com/thomasfosterau/effect-xml/commit/2f26123b6a95be63ec8fe3829771b50027b41f14) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Sax.named` and `Sax.getAttribute` are dual: `Sax.named(events, "row")` works alongside `events.pipe(Sax.named("row"))`, and `Sax.getAttribute("r")` works in a pipe alongside `Sax.getAttribute(start, "r")`. Existing calls are unchanged.
+
+- [#263](https://github.com/thomasfosterau/effect-xml/pull/263) [`f7089c5`](https://github.com/thomasfosterau/effect-xml/commit/f7089c518ae282ca4719d722077512a6f91006ba) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `recover: true` with `dtd: "internal"` now repairs entity replacement text that isn't well-formed instead of failing: it is recovered as content is and then balanced (elements left open are closed, stray end tags and declarations dropped), and a `&` in an entity value that starts no valid reference is a literal `&`. Strict parsing is unchanged.
+
+- [#262](https://github.com/thomasfosterau/effect-xml/pull/262) [`16a3478`](https://github.com/thomasfosterau/effect-xml/commit/16a34781ff54ba6a6b8f8038b786617231053a64) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Xsd.SchemaResolver` is a service `Xsd.compile` fetches included and imported schema documents through when it is given no `resolve` function, with `SchemaResolver.layer(resolve)` and `SchemaResolver.layerStatic(documents)`; the `resolve` option still works, and wins. `XQuery.Resolver` gains `Resolver.layer(resolver)` and `Resolver.layerStatic(resources)`.
+
+- [#258](https://github.com/thomasfosterau/effect-xml/pull/258) [`29fd3bc`](https://github.com/thomasfosterau/effect-xml/commit/29fd3bc801a03b898df192afedc23ab05729e3f8) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `XmlDocument.rootOption` and `HtmlDocument.documentElementOption` are total forms of `root` and `documentElement`: `Option.none()` for a hand-built document with no element, where the getters throw `MissingRootElement`. Parsed documents always have one, so the getters are unchanged.
+
+### Patch Changes
+
+- [#265](https://github.com/thomasfosterau/effect-xml/pull/265) [`3d457fe`](https://github.com/thomasfosterau/effect-xml/commit/3d457fedc25c803683aabd001996cc1b246a2614) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `XQuery.stream` makes the copies of a match's ancestors only when something reads above the match (its `parent`, `fn:lang`, in-scope namespaces, serialization and the like), which makes streaming a path that returns nodes 15–25% faster.
+
+- [#260](https://github.com/thomasfosterau/effect-xml/pull/260) [`4b79b51`](https://github.com/thomasfosterau/effect-xml/commit/4b79b5151b0f315c0fa0df4de4317113746b3a0f) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Xsd.compile` fails with an `XsdSchemaError` when a `schemaLocation` can't be resolved against its document's location (a relative reference under a `urn:` location, say), instead of dying with a `TypeError: Invalid URL`.
+
 ## 0.4.0
 
 ### Minor Changes
