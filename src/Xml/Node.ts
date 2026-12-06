@@ -115,15 +115,8 @@ export class XmlProcessingInstruction extends Schema.TaggedClass<
 // The "Encoded" (plain data) shape of the recursive node tree. `Schema.suspend`
 // for self-referential classes needs both the decoded and encoded types spelled
 // out, because a class instance (with methods) differs from its plain encoding.
-interface QNameEncoded {
-  readonly prefix: string | null;
-  readonly local: string;
-  readonly namespace: string | null;
-}
-interface XmlAttributeEncoded {
-  readonly name: QNameEncoded;
-  readonly value: string;
-}
+type QNameEncoded = (typeof QName)["Encoded"];
+type XmlAttributeEncoded = (typeof XmlAttribute)["Encoded"];
 interface XmlElementEncoded {
   readonly _tag: "XmlElement";
   readonly name: QNameEncoded;

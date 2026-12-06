@@ -13,7 +13,7 @@ import * as Iterable from "effect/Iterable";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import { isIn, tagSet } from "../internal/tagSet.ts";
-import { isEnter, preorder } from "../internal/tree.ts";
+import { isEnter, preorder, type Children } from "../internal/tree.ts";
 import {
   type HtmlAttribute,
   type HtmlDocument,
@@ -71,7 +71,7 @@ const isVoid = (el: HtmlElement): boolean => el.namespace === "html" && isIn(VOI
  * The children a serialization descends into: a template's contents, none for
  * a void HTML element (it has no end tag).
  */
-const contentOf = (node: HtmlNode): ReadonlyArray<HtmlNode> | undefined => {
+const contentOf: Children<HtmlNode> = (node) => {
   if (!isHtmlElement(node) || isVoid(node)) return undefined;
   return Option.match(node.content, {
     onNone: () => node.children,

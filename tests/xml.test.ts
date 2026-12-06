@@ -16,8 +16,8 @@ const opening = (n: number) =>
   `<e xmlns:a="urn:x" xmlns:b="urn:x"${Array.from({ length: n }, (_, i) => ` a:k${i}="v"`).join("")}`;
 
 /** The namespaces of `elements` and their descendant elements, in document order. */
-const namespacesOf = (elements: ReadonlyArray<Xml.XmlElement>): Array<string | null> =>
-  elements.flatMap((e) => [Option.getOrNull(e.name.namespace)].concat(namespacesOf(e.elements)));
+const namespacesOf = (elements: ReadonlyArray<Xml.XmlElement>): Array<Option.Option<string>> =>
+  elements.flatMap((e) => [e.name.namespace, ...namespacesOf(e.elements)]);
 
 describe("Xml.parse — tree", () => {
   it.effect("builds a typed element tree", () =>
@@ -244,10 +244,11 @@ describe("Xml.parse — namespaces", () => {
     }),
   );
 
-  it.effect('xmlns="" undeclares the default namespace: no namespace is null', () =>
+  it.effect('xmlns="" undeclares the default namespace: no namespace is none', () =>
     Effect.gen(function* () {
       const input = `<a xmlns="urn:x"><p xmlns=""><q/></p><r/></a>`;
-      const expected = ["urn:x", null, null, "urn:x"];
+      const x = Option.some("urn:x");
+      const expected = [x, Option.none(), Option.none(), x];
       expect(namespacesOf([(yield* parse(input)).root])).toEqual(expected);
       expect(namespacesOf([(yield* parse(input, { recover: true })).root])).toEqual(expected);
       const selected = yield* Stream.make(input).pipe(

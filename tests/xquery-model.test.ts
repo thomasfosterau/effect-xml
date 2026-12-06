@@ -76,7 +76,7 @@ describe("atomic type hierarchy", () => {
     const xs = "http://www.w3.org/2001/XMLSchema";
     expect(some(XQuery.atomicType(xs, "integer"))).toBe(T.integer);
     expect(Option.isNone(XQuery.atomicType(xs, "anyType"))).toBe(true);
-    expect(Option.isNone(XQuery.atomicType(null, "integer"))).toBe(true);
+    expect(Option.isNone(XQuery.atomicType("", "integer"))).toBe(true);
   });
 });
 

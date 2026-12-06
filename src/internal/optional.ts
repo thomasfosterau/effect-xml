@@ -15,10 +15,8 @@ import * as R from "effect/Record";
  *
  * @internal
  */
-export const maybe = <const K extends string, V>(
-  key: K,
-  value: V | undefined,
-): { readonly [P in K]?: V } => (value === undefined ? {} : R.singleton(key, value));
+export const maybe = <const K extends string, V>(key: K, value?: V): { readonly [P in K]?: V } =>
+  value === undefined ? {} : R.singleton(key, value);
 
 /**
  * Whether two optional namespace URIs (or prefixes) are the same: both absent,
@@ -29,3 +27,19 @@ export const maybe = <const K extends string, V>(
 export const sameNamespace: Equivalence.Equivalence<Option.Option<string>> = Option.makeEquivalence(
   Equivalence.String,
 );
+
+/**
+ * `make`, run on the first call only: every later call returns the same value.
+ * For tables too costly to build at import.
+ *
+ * @internal
+ */
+export const lazy = <A>(make: () => A): (() => A) => {
+  let made = Option.none<A>();
+  return () =>
+    Option.getOrElse(made, () => {
+      const value = make();
+      made = Option.some(value);
+      return value;
+    });
+};

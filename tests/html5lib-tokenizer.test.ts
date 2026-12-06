@@ -85,7 +85,7 @@ const unescapeTest = (t: TokenizerTest): TokenizerTest => ({
   output: t.output.map((token) => token.map(unescapeJson)),
 });
 
-const isCharacter = (t: Token | undefined): t is readonly ["Character", string] =>
+const isCharacter = (t?: Token): t is readonly ["Character", string] =>
   t?.[0] === "Character" && P.isString(t[1]);
 
 /** Merge adjacent character tokens. */

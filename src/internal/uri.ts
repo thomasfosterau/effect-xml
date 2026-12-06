@@ -11,30 +11,30 @@ const parts = /^(?:([^:/?#]+):)?(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*)
 const scheme = /^[A-Za-z][A-Za-z0-9+.-]*$/;
 
 interface Parts {
-  readonly scheme: string | undefined;
-  readonly authority: string | undefined;
+  readonly scheme: Option.Option<string>;
+  readonly authority: Option.Option<string>;
   readonly path: string;
-  readonly query: string | undefined;
-  readonly fragment: string | undefined;
+  readonly query: Option.Option<string>;
+  readonly fragment: Option.Option<string>;
 }
 
 const split = (uri: string): Parts => {
   // The pattern matches every string (all its groups are optional or total).
   const m = parts.exec(uri);
+  const group = (i: number) => Option.fromUndefinedOr(m?.[i]);
   return {
-    scheme: m?.[1],
-    authority: m?.[2],
+    scheme: group(1),
+    authority: group(2),
     path: m?.[3] ?? "",
-    query: m?.[4],
-    fragment: m?.[5],
+    query: group(4),
+    fragment: group(5),
   };
 };
 
+const isScheme = (s: string): boolean => scheme.test(s);
+
 /** Whether `uri` begins with a scheme (`scheme ":"`), as an absolute URI does. */
-export const hasScheme = (uri: string): boolean => {
-  const s = split(uri).scheme;
-  return s !== undefined && scheme.test(s);
-};
+export const hasScheme = (uri: string): boolean => Option.exists(split(uri).scheme, isScheme);
 
 /**
  * Whether `reference` is a URI reference as far as its structure goes: a
@@ -44,9 +44,9 @@ export const hasScheme = (uri: string): boolean => {
 export const isReference = (reference: string): boolean => {
   if (/%(?![0-9A-Fa-f]{2})/.test(reference)) return false;
   const p = split(reference);
-  if (p.scheme !== undefined) return scheme.test(p.scheme);
+  if (Option.isSome(p.scheme)) return isScheme(p.scheme.value);
   return (
-    p.authority !== undefined || p.path.startsWith("/") || !p.path.split("/")[0]?.includes(":")
+    Option.isSome(p.authority) || p.path.startsWith("/") || !p.path.split("/")[0]?.includes(":")
   );
 };
 
@@ -68,12 +68,15 @@ const removeDotSegments = (path: string): string => {
 
 /** RFC 3986 §5.2.3: merge a relative path with the base's. */
 const merge = (base: Parts, path: string): string =>
-  base.authority !== undefined && base.path === ""
+  Option.isSome(base.authority) && base.path === ""
     ? `/${path}`
     : `${base.path.slice(0, base.path.lastIndexOf("/") + 1)}${path}`;
 
+const around = (part: Option.Option<string>, before: string, after: string): string =>
+  Option.match(part, { onNone: () => "", onSome: (v) => `${before}${v}${after}` });
+
 const recompose = (p: Parts): string =>
-  `${p.scheme === undefined ? "" : `${p.scheme}:`}${p.authority === undefined ? "" : `//${p.authority}`}${p.path}${p.query === undefined ? "" : `?${p.query}`}${p.fragment === undefined ? "" : `#${p.fragment}`}`;
+  `${around(p.scheme, "", ":")}${around(p.authority, "//", "")}${p.path}${around(p.query, "?", "")}${around(p.fragment, "#", "")}`;
 
 /**
  * RFC 3986 §5.2.2: resolve `reference` against `base`; an absolute reference is
@@ -83,15 +86,15 @@ export const resolveReference = (reference: string, base: string): Option.Option
   if (!isReference(reference)) return Option.none();
   const r = split(reference);
   // An absolute reference stands as written (F&O 3.1 `fn:resolve-uri`).
-  if (r.scheme !== undefined) return Option.some(reference);
+  if (Option.isSome(r.scheme)) return Option.some(reference);
   const b = split(base);
-  if (!isReference(base) || b.scheme === undefined || !scheme.test(b.scheme)) return Option.none();
+  if (!isReference(base) || !Option.exists(b.scheme, isScheme)) return Option.none();
   const target = (): Parts => {
-    if (r.authority !== undefined) {
+    if (Option.isSome(r.authority)) {
       return { ...r, scheme: b.scheme, path: removeDotSegments(r.path) };
     }
     if (r.path === "") {
-      return { ...b, query: r.query ?? b.query, fragment: r.fragment };
+      return { ...b, query: Option.orElse(r.query, () => b.query), fragment: r.fragment };
     }
     const path = r.path.startsWith("/")
       ? removeDotSegments(r.path)

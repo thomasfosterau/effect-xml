@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import { Html, QName, Xml } from "../src/index.ts";
 import { concatBytes } from "./support/chunks.ts";
 import { at, failure } from "./support/narrow.ts";
@@ -20,11 +21,12 @@ const err = (node: Xml.XmlNode | Xml.XmlDocument, options?: Xml.Writer.WriterOpt
   return failure(r, `expected an error, got ${Result.getOrElse(r, () => "")}`);
 };
 
-const q = (namespace: string | null, local: string, prefix: string | null = null) =>
+/** A name; `""` for no namespace or no prefix. */
+const q = (namespace: string, local: string, prefix = "") =>
   new QName({
-    prefix: Option.fromNullOr(prefix),
+    prefix: Option.liftPredicate(prefix, Str.isNonEmpty),
     local,
-    namespace: Option.fromNullOr(namespace),
+    namespace: Option.liftPredicate(namespace, Str.isNonEmpty),
   });
 const el = (
   name: QName | string,
@@ -146,7 +148,7 @@ describe("namespace management", () => {
 
   it.effect("unprefixed names use the default namespace, and undeclare it when needed", () =>
     Effect.gen(function* () {
-      const tree = el(q("urn:d", "a"), [], [el(q(null, "b")), el(q("urn:d", "c"))]);
+      const tree = el(q("urn:d", "a"), [], [el(q("", "b")), el(q("urn:d", "c"))]);
       expect(yield* ok(tree)).toBe(`<a xmlns="urn:d"><b xmlns=""/><c/></a>`);
     }),
   );

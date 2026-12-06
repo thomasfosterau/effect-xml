@@ -11,7 +11,6 @@
 import * as Arr from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
 import type { Module as ModuleT } from "./ast.ts";
 import { Decl, Module } from "./ast.ts";
@@ -60,8 +59,8 @@ const mergeExports = (modules: ReadonlyArray<LibraryModule>): ModuleExports => {
   };
 };
 
-/** One source's module, analysed; `undefined` for a source that is not a library module of the namespace. */
-type Loading = Result.Result<LibraryModule | undefined, StaticError>;
+/** One source's module, analysed; `None` for a source that is not a library module of the namespace. */
+type Loading = Result.Result<Option.Option<LibraryModule>, StaticError>;
 
 const none: Result.Result<
   HashMap.HashMap<string, ModuleExports>,
@@ -71,10 +70,10 @@ const none: Result.Result<
 /** Load, parse and analyse every module `module` imports, and what each import makes visible. */
 const load = (
   module: ModuleT,
-  options: StaticOptions | undefined,
+  options: StaticOptions,
   loaded: Loaded,
 ): Result.Result<HashMap.HashMap<string, ModuleExports>, StaticError> => {
-  const sources = options?.modules;
+  const sources = options.modules;
   return Arr.reduce(importsOf(module), none, (acc, imp) =>
     Result.flatMap(acc, (visible) => {
       const known = Option.getOrUndefined(HashMap.get(loaded.modules, imp.uri));
@@ -95,10 +94,10 @@ const load = (
               !Module.$is("Library")(parsed) ||
               (parsed.uri !== "" && normalizeUri(parsed.uri) !== imp.uri)
             )
-              return Result.succeed(undefined);
+              return Result.succeed(Option.none());
             const base: StaticOptions = {
               ...options,
-              ...maybe("baseUri", source.location ?? options?.baseUri),
+              ...maybe("baseUri", source.location ?? options.baseUri),
             };
             return Result.flatMap(load(parsed, base, loaded), (exports) => {
               // Imports of modules still loading (a cycle) are opaque to this one.
@@ -109,16 +108,15 @@ const load = (
                 ...base,
                 opaqueNamespaces: [...(base.opaqueNamespaces ?? []), ...cyclic],
               };
-              return Result.map(
-                analyzeModule(parsed, own, exports),
-                ({ context }): LibraryModule => ({ uri: imp.uri, module: parsed, context }),
+              return Result.map(analyzeModule(parsed, own, exports), ({ context }) =>
+                Option.some({ uri: imp.uri, module: parsed, context }),
               );
             });
           }),
         ),
       );
       return Result.map(libraries, (all) => {
-        const ms = all.filter(P.isNotUndefined);
+        const ms = Arr.getSomes(all);
         loaded.modules = HashMap.set(loaded.modules, imp.uri, ms);
         return Arr.isReadonlyArrayEmpty(ms)
           ? visible
@@ -138,7 +136,7 @@ export interface Imports {
 /** Load a main module's imports (transitively) from the host's module sources. */
 export const loadImports = (
   module: ModuleT,
-  options: StaticOptions | undefined,
+  options: StaticOptions = {},
 ): Result.Result<Imports, StaticError> => {
   const loaded: Loaded = { modules: HashMap.empty() };
   return Result.map(load(module, options, loaded), (visible) => ({
@@ -147,6 +145,6 @@ export const loadImports = (
       v === "loading" ? [] : v,
     ),
     unresolved:
-      options?.modules === undefined ? importsOf(module).map(({ uri, at }) => ({ uri, at })) : [],
+      options.modules === undefined ? importsOf(module).map(({ uri, at }) => ({ uri, at })) : [],
   }));
 };

@@ -5,7 +5,5 @@
 import * as R from "effect/Record";
 
 /** The object `{ [key]: value }`, or `{}` when `value` is `undefined`. */
-export const maybe = <const K extends string, V>(
-  key: K,
-  value: V | undefined,
-): { readonly [P in K]?: V } => (value === undefined ? {} : R.singleton(key, value));
+export const maybe = <const K extends string, V>(key: K, value?: V): { readonly [P in K]?: V } =>
+  value === undefined ? {} : R.singleton(key, value);

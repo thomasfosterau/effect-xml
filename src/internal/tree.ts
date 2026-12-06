@@ -37,10 +37,10 @@ export const isEnter = <N>(step: Visit<N>): step is Extract<Visit<N>, { _tag: "E
  *
  * @yields Each `Enter` and `Exit` step, in document order.
  */
-export function* preorder<N>(
-  roots: ReadonlyArray<N>,
-  children: (node: N) => ReadonlyArray<N> | undefined,
-): Generator<Visit<N>> {
+/** A node's children for {@link preorder}: `undefined` for a leaf, which has no `Exit` visit. */
+export type Children<N> = (node: N) => ReadonlyArray<N> | undefined;
+
+export function* preorder<N>(roots: ReadonlyArray<N>, children: Children<N>): Generator<Visit<N>> {
   const stack: Array<Visit<N>> = roots.toReversed().map((node) => Visit.Enter({ node }));
   for (let step = stack.pop(); step !== undefined; step = stack.pop()) {
     yield step;
