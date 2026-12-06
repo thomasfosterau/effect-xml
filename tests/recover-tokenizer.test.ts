@@ -83,10 +83,9 @@ describe("recover: a `<` that opens no markup", () => {
     }),
   );
 
-  it.effect("`</` and no name: a bogus comment, `</>` dropped, `</` at the end text", () =>
+  it.effect("`</` and no name: a bogus comment, `</` at the end text", () =>
     Effect.gen(function* () {
       expect(yield* recovered("<a>x</ y>z</a>")).toBe("<a>x<!-- y-->z</a>");
-      expect(yield* recovered("<a>x</>z</a>")).toBe("<a>xz</a>");
       expect(yield* recovered("<a>x</")).toBe("<a>x&lt;/</a>");
       // What follows an end tag's name is ignored.
       expect(yield* recovered("<a><b>x</b junk></a>")).toBe("<a><b>x</b></a>");
@@ -257,12 +256,117 @@ describe("recover: what still fails", () => {
       expect(failure(result)._tag).toBe("InvalidByteSequence");
     }),
   );
+});
+
+/** The data of the comments a recovering tokenizer reads in `input`. */
+const comments = (input: string) =>
+  Effect.map(events(input), (evs) => evs.filter(Sax.SaxEvent.$is("Comment")).map((e) => e.data));
+
+describe("recover: XML5's short end tag, comments and unterminated markup", () => {
+  it.effect("`</>` closes the current element", () =>
+    Effect.gen(function* () {
+      expect(yield* recovered("<a><b>x</>y</a>")).toBe("<a><b>x</b>y</a>");
+      expect(yield* recovered("<a><b><c>x</></>y</a>")).toBe("<a><b><c>x</c></b>y</a>");
+      // It closes the root as `</a>` would: what follows goes under the root.
+      expect(yield* recovered("<a>x</>z")).toBe("<a>xz</a>");
+    }),
+  );
+
+  it.effect("`</>` names the element a recovering end tag left innermost", () =>
+    Effect.gen(function* () {
+      // `</c>` closes `b` too; `</x>` names nothing open and is ignored.
+      expect(yield* recovered("<a><b><c>x</c></b>y</x></>z")).toBe("<a><b><c>x</c></b>yz</a>");
+      const names = (yield* events("<a><b>x</></>"))
+        .filter(Sax.SaxEvent.$is("EndElement"))
+        .map((e) => e.name);
+      expect(names).toStrictEqual(["b", "a"]);
+    }),
+  );
+
+  it.effect("`</>` with nothing open is dropped", () =>
+    Effect.gen(function* () {
+      expect(yield* recovered("</><a/>")).toBe("<a/>");
+    }),
+  );
+
+  it.effect("a comment may contain `--`, as in HTML", () =>
+    Effect.gen(function* () {
+      expect(yield* comments("<a><!-- a -- b -->x</a>")).toStrictEqual([" a -- b "]);
+      expect(yield* comments("<a><!-- a --->x</a>")).toStrictEqual([" a -"]);
+      expect(yield* comments("<a><!-- a --!>x</a>")).toStrictEqual([" a "]);
+      expect(yield* comments("<a><!-->x</a>")).toStrictEqual([""]);
+    }),
+  );
 
   it.effect("markup the input ends inside of", () =>
     Effect.gen(function* () {
-      expect(failure(yield* recoverResult("<a><b x='1"))._tag).toBe("UnexpectedEndOfInput");
-      expect(failure(yield* recoverResult("<a><b"))._tag).toBe("UnexpectedEndOfInput");
+      // A start or end tag is dropped, as in HTML.
+      expect(yield* recovered("<a>x<b")).toBe("<a>x</a>");
+      expect(yield* recovered("<a>x<b c='1")).toBe("<a>x</a>");
+      expect(yield* recovered("<a><b>x</b")).toBe("<a><b>x</b></a>");
+      // A comment, CDATA section or processing instruction keeps what it has.
+      expect(yield* recovered("<a>x<!-- open")).toBe("<a>x<!-- open--></a>");
+      expect(yield* recovered("<a>x<!-- open --")).toBe("<a>x<!-- open --></a>");
+      expect(yield* recovered("<a><![CDATA[x")).toBe("<a><![CDATA[x]]></a>");
+      expect(yield* recovered("<a><?pi x")).toBe("<a><?pi x?></a>");
     }),
+  );
+
+  it.effect("a DOCTYPE XML can't read is read as HTML reads it", () =>
+    Effect.gen(function* () {
+      expect(yield* recovered("<!doctype a><a/>")).toBe("<!DOCTYPE a><a/>");
+      expect(yield* recovered("<!DOCTYPE a SYSTEM><a/>")).toBe("<!DOCTYPE a><a/>");
+    }),
+  );
+
+  it.effect("a processing instruction without a `Name` target is a bogus comment", () =>
+    Effect.gen(function* () {
+      expect(yield* recovered("<a><?1x y?></a>")).toBe("<a><!--1x y?--></a>");
+      expect(yield* recovered("<a><? x?></a>")).toBe("<a><!-- x?--></a>");
+      expect(yield* recovered("<a><?pi x></a>")).toBe("<a><?pi x></a>?></a>");
+    }),
+  );
+
+  const inputs = [
+    "<a><b><c>x</></>y</x></>z</>",
+    "<a><!-- a -- b --->x<!---->y</a><!-- open --",
+    "<!doctype a><a><?1x y?><?pi x?>t<b c='1",
+    "<a><![CDATA[x",
+    "<a><?pi x",
+  ];
+
+  it.effect("give the same events and spans at every chunk size", () =>
+    Effect.forEach(
+      inputs,
+      (input) =>
+        Effect.gen(function* () {
+          const whole = yield* tokenized([input], { recover: true });
+          expect(Exit.isSuccess(whole), input).toBe(true);
+          yield* Effect.forEach(
+            Arr.range(1, input.length),
+            (size) =>
+              Effect.gen(function* () {
+                return expect(
+                  yield* tokenized(chunked(input, size), { recover: true }),
+                  `${input} at size ${size}`,
+                ).toStrictEqual(whole);
+              }),
+            { concurrency: 1, discard: true },
+          );
+        }),
+      { concurrency: 1, discard: true },
+    ),
+  );
+
+  it.effect("leave a strict parse failing", () =>
+    Effect.forEach(
+      inputs,
+      (input) =>
+        Effect.gen(function* () {
+          return expect(Exit.isFailure(yield* tokenized([input], {})), input).toBe(true);
+        }),
+      { concurrency: 1, discard: true },
+    ),
   );
 });
 

@@ -605,19 +605,22 @@ const recoverStartTag = (cfg: EntityConfig): P<Step> => {
 /**
  * `</name>` as XML reads it, recovering as XML5 does: what follows the name
  * up to the `>` is ignored, `</` followed by anything but a name is a bogus
- * comment up to the next `>`, `</>` is dropped, and a `</` that ends the
- * input is text.
+ * comment up to the next `>`, and a `</` that ends the input is text. `</>`
+ * closes the current element: it is an end tag with no name, which the lexer
+ * names after the innermost open element. An end tag the input ends inside is
+ * dropped, as in HTML.
  */
 const recoverEndTag: P<Step> = Parser.alt(
   spanned(
     Parser.delimited(
       Parser.seq(endTagOpen, Parser.peek(Token.oneOf(nameStart))),
       Parser.taken(Parser.seq(Token.oneOf(nameStart), Token.takeWhile(nameChar))),
-      Parser.cut(Parser.seq(Token.takeTill(">"), gt)),
+      Parser.seq(Token.takeTill(">"), gt),
     ),
     endElement,
   ),
-  Parser.as(Token.literal("</>"), none),
+  Parser.as(Parser.seq(endTagOpen, Parser.peek(Token.oneOf(nameStart)), Token.rest, eof), none),
+  spanned(Parser.as(Token.literal("</>"), ""), endElement),
   spanned(
     Parser.delimited(Parser.seq(endTagOpen, Parser.peek(anyChar)), Token.takeTill(">"), gtOrEof),
     commentTok,
@@ -661,6 +664,9 @@ const xmlCommentBody: P<string> = Parser.terminated(
   Parser.alt(Token.literal("-->"), unexpected("reading a comment (only `-->` may contain `--`)")),
 );
 
+/** Comment data up to `-->` with no `--` in it, as XML reads it: the fast path of {@link recoverComment}. */
+const wellFormedCommentBody = Parser.terminated(Token.takeUntil("--"), Token.literal("-->"));
+
 const comment = (strict: boolean): P<Step> =>
   spanned(
     Parser.preceded(
@@ -669,6 +675,15 @@ const comment = (strict: boolean): P<Step> =>
     ),
     commentTok,
   );
+
+/** XML, recovering: a comment as HTML reads it, read as XML reads it when it can be. */
+const recoverComment: P<Step> = spanned(
+  Parser.preceded(
+    Token.literal("<!--"),
+    Parser.alt(wellFormedCommentBody, commentBody, commentAtEof),
+  ),
+  commentTok,
+);
 
 const cdata = (strict: boolean): P<Step> => {
   const body = Parser.terminated(Token.takeUntil("]]>"), Token.literal("]]>"));
@@ -710,6 +725,35 @@ const xmlDoctypeToken: P<Step> = spanned(
     start,
     end,
   }),
+);
+
+/**
+ * Recovering, `<?` that {@link piToken} can't read: a processing instruction
+ * whose target is a `Name` (not `xml`) runs to `?>` or the end of the input,
+ * and anything else is a bogus comment up to the next `>`, as in HTML.
+ */
+const recoverPi: P<Step> = Parser.alt(
+  spanned(
+    Parser.preceded(
+      Token.literal("<?"),
+      Parser.struct({
+        _tag: Parser.succeed("ProcessingInstruction" as const),
+        target: Parser.filter(
+          Parser.taken(Parser.seq(Token.oneOf(nameStart), Token.takeWhile(nameChar))),
+          (target) => target.toLowerCase() !== "xml",
+        ),
+        data: Parser.preceded(
+          S0,
+          Parser.alt(
+            Parser.terminated(Token.takeUntil("?>"), Token.literal("?>")),
+            Parser.terminated(Token.rest, eof),
+          ),
+        ),
+      }),
+    ),
+    (pi, start, end) => ({ ...pi, start, end }),
+  ),
+  bogusComment("<?"),
 );
 
 /** `<?…?>` in XML: a processing instruction or the XML declaration. */
@@ -1008,13 +1052,25 @@ const makeGrammars = (cfg: EntityConfig): Grammars => {
     // failure inside it (EOF included) is an error, not a cue to try another.
     const committed = <A>(open: Parser.Parser<unknown>, p: P<A>): P<A> =>
       Parser.preceded(Parser.peek(open), Parser.cut(p));
-    const markupDeclaration = Parser.alt(
-      committed(Token.literal("<!--"), comment(true)),
-      committed(Token.literal("<![CDATA["), cdata(true)),
-      committed(Parser.seq(Token.literal("<!"), Ascii.caseless("DOCTYPE")), xmlDoctypeToken),
-      // Recovering, any other `<!` is a bogus comment (XML5).
-      cfg.recover ? bogusComment("<!") : badMarkupDeclaration,
-    );
+    // Recovering, a comment reads as in HTML (`--` in it, the input ending
+    // in it), and so do a CDATA section the input ends in and a DOCTYPE XML
+    // can't read; any other `<!` is a bogus comment (XML5).
+    const markupDeclaration = cfg.recover
+      ? Parser.alt(
+          recoverComment,
+          cdata(false),
+          Parser.preceded(
+            Parser.peek(Parser.seq(Token.literal("<!"), Ascii.caseless("DOCTYPE"))),
+            Parser.alt(Parser.backtrack(xmlDoctypeToken), htmlDoctype),
+          ),
+          bogusComment("<!"),
+        )
+      : Parser.alt(
+          committed(Token.literal("<!--"), comment(true)),
+          committed(Token.literal("<![CDATA["), cdata(true)),
+          committed(Parser.seq(Token.literal("<!"), Ascii.caseless("DOCTYPE")), xmlDoctypeToken),
+          badMarkupDeclaration,
+        );
     // Recovering, a `<` that opens nothing is text (`recoverText` reads it).
     const badOpen = cfg.recover
       ? textToken
@@ -1024,9 +1080,15 @@ const makeGrammars = (cfg: EntityConfig): Grammars => {
       {
         "/": cfg.recover ? recoverEndTag : Parser.cut(xmlEndTag),
         "!": markupDeclaration,
-        "?": Parser.cut(piToken),
+        "?": cfg.recover ? Parser.alt(Parser.backtrack(piToken), recoverPi) : Parser.cut(piToken),
       },
-      Parser.cut(cfg.recover ? recoverStartTag(cfg) : xmlStartTag(cfg)),
+      cfg.recover
+        ? // A start tag the input ends inside (no `>` follows) is dropped, as in HTML.
+          Parser.alt(
+            Parser.as(Parser.seq(tagOpen, Token.takeTill(">"), eof), none),
+            Parser.cut(recoverStartTag(cfg)),
+          )
+        : Parser.cut(xmlStartTag(cfg)),
       badOpen,
     );
   } else {
