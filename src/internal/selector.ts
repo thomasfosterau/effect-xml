@@ -6,11 +6,9 @@
  * and namespace bindings.
  */
 import * as Arr from "effect/Array";
-import * as Data from "effect/Data";
-import * as HashMap from "effect/HashMap";
+import { absurd } from "effect/Function";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
-import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import {
   InvalidDocumentStructure,
@@ -21,9 +19,9 @@ import {
 } from "../Error.ts";
 import { Namespaces, QName } from "../Name.ts";
 import { origin, type Span } from "../Position.ts";
-import type { SaxEvent } from "../Sax.ts";
+import type { Attribute, SaxEvent } from "../Sax.ts";
 import type { XmlAttribute, XmlElement, XmlNode } from "../Xml/Node.ts";
-import { resolveAttributes } from "./attributes.ts";
+import { isResolved, resolveAttributes } from "./attributes.ts";
 import { checkNoColon, checkStartTag, checkSubset } from "./namespaces.ts";
 import * as Nodes from "./nodes.ts";
 import { QNames } from "./qnames.ts";
@@ -36,11 +34,17 @@ import {
 } from "./streamPath.ts";
 
 /** An open element as the selector tracks it. */
-interface Level extends StepLevel {
+interface Level extends StepLevel, Shallow {
   readonly rawName: string;
-  /** The namespaces this element declares, prefix (`""`: default) to URI. */
-  readonly bindings: HashMap.HashMap<string, string>;
+  /**
+   * The namespaces in scope on this element, prefix (`""`: default) to URI:
+   * its parent's map, shared, unless it declares one.
+   */
+  readonly bindings: Bindings;
 }
+
+/** Namespace bindings, prefix (`""`: default) to URI. */
+type Bindings = ReadonlyMap<string, string>;
 
 /** An element's name and attributes, without its content. */
 export interface Shallow {
@@ -89,14 +93,11 @@ export interface SelectorOptions<Pr, V> {
 
 const none: ReadonlyArray<ReadonlyArray<number>> = [];
 
-// (Built here rather than imported from `Sax.ts`, which imports `Xml/Select.ts`.)
-const matchSaxEvent = /*#__PURE__*/ Data.taggedEnum<SaxEvent>().$match;
+const noBindings: Bindings = new Map();
 
 /** Selects the subtrees matching a selection's steps from SAX events, one event at a time. */
 export class Selector<Pr, V> {
   private readonly levels: Array<Level> = [];
-  /** The open elements' names and attributes, when the selector keeps ancestors. */
-  private readonly open: Array<Shallow> = [];
   /** The subtree being built, innermost element last, and the level it started at. */
   private readonly capture: Array<IndexedFrame> = [];
   private captureDepth = -1;
@@ -122,19 +123,14 @@ export class Selector<Pr, V> {
   private resolve(
     raw: string,
     isAttribute: boolean,
-    bindings: HashMap.HashMap<string, string>,
+    bindings: Bindings,
     at: Span,
   ): QName | UnboundNamespacePrefix {
     const parsed = this.names.entry(raw);
     if (parsed.prefix === "xml") return this.names.name(parsed, Namespaces.xml);
     if (parsed.prefix === "xmlns") return this.names.name(parsed, Namespaces.xmlns);
     if (parsed.prefix === null && isAttribute) return this.names.name(parsed, null);
-    const key = parsed.prefix ?? "";
-    const ns = Option.getOrUndefined(
-      HashMap.get(bindings, key).pipe(
-        Option.orElse(() => Arr.findLast(this.levels, (level) => HashMap.get(level.bindings, key))),
-      ),
-    );
+    const ns = bindings.get(parsed.prefix ?? "");
     // `xmlns:p=""` undeclares `p` (XML 1.1; an error in 1.0, reported earlier).
     if (ns === undefined || (ns === "" && parsed.prefix !== null)) {
       if (parsed.prefix === null) return this.names.name(parsed, null);
@@ -151,28 +147,34 @@ export class Selector<Pr, V> {
   /** Feed one event; returns a completed match, an error, or nothing. */
   accept(ev: SaxEvent): Match | SaxError | null {
     this.last = ev.span;
-    return matchSaxEvent(ev, this.handlers);
+    switch (ev._tag) {
+      case "StartElement":
+        return this.start(ev);
+      case "EndElement":
+        return this.end(ev.name, ev.span);
+      case "Text":
+        return this.append(Nodes.text(ev.data));
+      case "CData":
+        return this.append(Nodes.cdata(ev.data));
+      case "Comment":
+        return this.append(Nodes.comment(ev.data));
+      case "ProcessingInstruction":
+        return Option.getOrElse(
+          checkNoColon(ev.target, "a processing instruction target", ev.span),
+          () => this.append(Nodes.processingInstruction(ev.target, ev.data)),
+        );
+      case "Doctype":
+        return Option.getOrNull(
+          Option.flatMap(ev.internalSubset, (subset) => checkSubset(subset, ev.span)),
+        );
+      case "XmlDeclaration":
+        // Only an XML 1.1 document may undeclare a prefix with `xmlns:p=""`.
+        this.unbinding = ev.version === "1.1";
+        return null;
+      default:
+        return absurd(ev);
+    }
   }
-
-  /** What each event kind does; built once per selector. */
-  private readonly handlers = {
-    StartElement: (ev: Extract<SaxEvent, { _tag: "StartElement" }>) => this.start(ev),
-    EndElement: (ev: Extract<SaxEvent, { _tag: "EndElement" }>) => this.end(ev.name, ev.span),
-    Text: (ev: Extract<SaxEvent, { _tag: "Text" }>) => this.append(Nodes.text(ev.data)),
-    CData: (ev: Extract<SaxEvent, { _tag: "CData" }>) => this.append(Nodes.cdata(ev.data)),
-    Comment: (ev: Extract<SaxEvent, { _tag: "Comment" }>) => this.append(Nodes.comment(ev.data)),
-    ProcessingInstruction: (ev: Extract<SaxEvent, { _tag: "ProcessingInstruction" }>) =>
-      Option.getOrElse(checkNoColon(ev.target, "a processing instruction target", ev.span), () =>
-        this.append(Nodes.processingInstruction(ev.target, ev.data)),
-      ),
-    Doctype: (ev: Extract<SaxEvent, { _tag: "Doctype" }>) =>
-      Option.getOrNull(Option.flatMap(ev.internalSubset, (subset) => checkSubset(subset, ev.span))),
-    XmlDeclaration: (ev: Extract<SaxEvent, { _tag: "XmlDeclaration" }>) => {
-      // Only an XML 1.1 document may undeclare a prefix with `xmlns:p=""`.
-      this.unbinding = ev.version === "1.1";
-      return null;
-    },
-  };
 
   private append(node: XmlNode): null {
     this.capture.at(-1)?.children.push(node);
@@ -214,34 +216,23 @@ export class Selector<Pr, V> {
   private start(ev: Extract<SaxEvent, { _tag: "StartElement" }>): Match | SaxError | null {
     const invalid = checkStartTag(ev.name, ev.attributes, ev.span, this.unbinding);
     if (Option.isSome(invalid)) return invalid.value;
-    const bindings = Arr.reduce(ev.attributes, HashMap.empty<string, string>(), (acc, a) =>
-      a.name === "xmlns"
-        ? HashMap.set(acc, "", a.value)
-        : a.name.startsWith("xmlns:")
-          ? HashMap.set(acc, a.name.slice(6), a.value)
-          : acc,
-    );
+    const bindings = inScope(this.levels.at(-1)?.bindings ?? noBindings, ev.attributes);
     const name = this.resolve(ev.name, false, bindings, ev.span);
     if (P.isTagged(name, "UnboundNamespacePrefix")) return name;
     // In document order; the first duplicate or unbound prefix ends the element.
-    const resolved = resolveAttributes(ev.name, ev.attributes, (attribute, at) => {
-      const qname = this.resolve(attribute, true, bindings, at);
-      return P.isTagged(qname, "UnboundNamespacePrefix")
-        ? Result.fail(qname)
-        : Result.succeed(qname);
-    });
-    if (Result.isFailure(resolved)) return resolved.failure;
-    const attributes = resolved.success;
-    if (this.options.ancestors) this.open.push({ name, attributes });
+    const attributes = resolveAttributes(ev.name, ev.attributes, (attribute, at) =>
+      this.resolve(attribute, true, bindings, at),
+    );
+    if (!isResolved(attributes)) return attributes;
     const parent = this.capture.at(-1);
 
     if (parent !== undefined && !this.options.nested) {
       // Inside a selected subtree: just build.
       this.capture.push(frame(name, attributes, parent.children.length));
-      this.levels.push({ rawName: ev.name, bindings, ...unmatched });
+      this.levels.push(levelOf(ev.name, name, attributes, bindings, unmatched));
     } else {
       const level = this.advance(name, attributes);
-      this.levels.push({ rawName: ev.name, bindings, ...level });
+      this.levels.push(levelOf(ev.name, name, attributes, bindings, level));
       const selected = matchesAll(this.options.steps, level);
       if (parent !== undefined) {
         if (selected)
@@ -260,7 +251,6 @@ export class Selector<Pr, V> {
     if (level === undefined) return new UnexpectedEndTag({ tagName: rawName, position: at.start });
     if (level.rawName !== rawName)
       return new MismatchedEndTag({ expected: level.rawName, actual: rawName, position: at.start });
-    if (this.options.ancestors) this.open.pop();
     const built = this.capture.pop();
     if (built === undefined) return null;
     const element = Nodes.element(built.name, built.attributes, built.children);
@@ -277,7 +267,7 @@ export class Selector<Pr, V> {
   /** The open elements' names and attributes, outermost first. */
   private ancestorsOf(): ReadonlyArray<Shallow> {
     if (!this.options.ancestors) return [];
-    return this.open.slice();
+    return this.levels.slice();
   }
 
   /** The error for the end of the input, if an element is still open. */
@@ -296,6 +286,27 @@ export class Selector<Pr, V> {
 interface IndexedFrame extends Frame {
   readonly index: number;
 }
+
+/** The bindings in scope on an element: its parent's, shared, unless it declares a namespace. */
+const inScope = (parent: Bindings, attributes: ReadonlyArray<Attribute>): Bindings => {
+  let own: Map<string, string> | undefined;
+  for (const a of attributes) {
+    if (!a.name.startsWith("xmlns")) continue;
+    const prefix =
+      a.name === "xmlns" ? "" : a.name.startsWith("xmlns:") ? a.name.slice(6) : undefined;
+    if (prefix !== undefined) (own ??= new Map(parent)).set(prefix, a.value);
+  }
+  return own ?? parent;
+};
+
+/** A fresh level (positions may be counted on it), written out rather than spread, which is slower. */
+const levelOf = (
+  rawName: string,
+  name: QName,
+  attributes: ReadonlyArray<XmlAttribute>,
+  bindings: Bindings,
+  step: StepLevel,
+): Level => ({ rawName, name, attributes, bindings, matched: step.matched, reached: step.reached });
 
 const frame = (
   name: QName,
@@ -320,17 +331,15 @@ export const selectFrom = <Pr, V, O, F, E, R>(
     Stream.chunks,
     Stream.flatMap((chunk) => {
       const matches: Array<Match> = [];
-      const error = guard(() =>
-        Arr.findFirst(chunk, (ev) => {
+      const error = guard(() => {
+        for (const ev of chunk) {
           const out = selector.accept(ev);
-          if (out === null) return Option.none();
-          if (out instanceof Match) {
-            matches.push(out);
-            return Option.none();
-          }
-          return Option.some(out);
-        }),
-      );
+          if (out === null) continue;
+          if (!(out instanceof Match)) return Option.some(out);
+          matches.push(out);
+        }
+        return Option.none();
+      });
       const emitted = emit(matches);
       return Option.isNone(error) ? emitted : Stream.concat(emitted, Stream.fail(error.value));
     }),
