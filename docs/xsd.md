@@ -18,6 +18,8 @@ const program = Effect.gen(function* () {
     documents: { "schemas/common.xsd": common }, // known documents, by location
     resolve: (location) => readFile(location), // or fetched on demand
   });
+  // Or, for every schema a program compiles, provide a resolver once:
+  // Effect.provide(Xsd.SchemaResolver.layer(readFile)) or Xsd.SchemaResolver.layerStatic(documents)
   const { name, value } = yield* Xsd.parse(model, input);
   // value: { number: 42, paid: false, line: [{ sku: "TEA-0001", quantity: 3n, … }], … }
 });
@@ -40,6 +42,7 @@ order.customer.$type; // "{urn:example:order}Person" | "{urn:example:order}Compa
 | API | Type |
 | --- | --- |
 | `Xsd.compile(schema, options?)` | `Effect<Model, XsdSchemaError \| E, R>`, where `resolve` returns `Effect<string, E, R>` |
+| `Xsd.SchemaResolver` | the service `compile` fetches documents through when it has no `resolve`; `SchemaResolver.layer(resolve)`, `SchemaResolver.layerStatic(documents)` |
 | `Xsd.parse(model, input, options?)`, `parseBytes` | `Effect<Validated, XsdError>`: the root's expanded name and value |
 | `Xsd.parseStream(model, options?)`, `parseBytesStream` | `(Stream<string \| Uint8Array>) => Effect<Validated, …>` |
 | `Xsd.decode(model, options?)` | `(Stream<SaxEvent>) => Effect<Validated, …>` |
