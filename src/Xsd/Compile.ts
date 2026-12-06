@@ -5,6 +5,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { read, type SchemaDocument } from "../internal/xsd/reader.ts";
 import type { XmlElement } from "../Xml/Node.ts";
 import { parse } from "../Xml/Xml.ts";
@@ -46,15 +47,30 @@ const normalizePath = (path: string): string =>
         : [...out, segment],
   ).join("/");
 
-/** Resolve a `schemaLocation` against the location of the document that names it. */
-const resolveLocation = (base: Option.Option<string>, relative: string): string =>
+/**
+ * Resolve a `schemaLocation` against the location of the document that names
+ * it. Against a URL that can't be a base (`urn:a`, say), or with a reference
+ * no URL can be made of, it fails.
+ */
+const resolveLocation = (
+  base: Option.Option<string>,
+  relative: string,
+): Result.Result<string, XsdSchemaError> =>
   Option.match(base, {
-    onNone: () => relative,
+    onNone: () => Result.succeed(relative),
     onSome: (from) => {
-      if (scheme.test(relative)) return relative;
-      if (scheme.test(from)) return new URL(relative, from).href;
-      if (relative.startsWith("/")) return normalizePath(relative);
-      return normalizePath(from.slice(0, from.lastIndexOf("/") + 1) + relative);
+      if (scheme.test(relative)) return Result.succeed(relative);
+      if (scheme.test(from))
+        return URL.canParse(relative, from)
+          ? Result.succeed(new URL(relative, from).href)
+          : Result.fail(
+              new XsdSchemaError({
+                reason: `the schemaLocation "${relative}" can't be resolved against ${from}`,
+                location: base,
+              }),
+            );
+      if (relative.startsWith("/")) return Result.succeed(normalizePath(relative));
+      return Result.succeed(normalizePath(from.slice(0, from.lastIndexOf("/") + 1) + relative));
     },
   });
 
@@ -67,24 +83,29 @@ interface Pending {
 const ownNamespace = (root: XmlElement): string =>
   Option.getOrElse(root.attributeNS(Option.none(), "targetNamespace"), () => "");
 
+/** Whether an element is an `xs:include` or `xs:import`. */
+const isReference = (el: XmlElement): boolean =>
+  Option.contains(el.name.namespace, XS) &&
+  (el.name.local === "include" || el.name.local === "import");
+
 /** The documents a schema document includes and imports. */
-const referencesOf = (doc: SchemaDocument): ReadonlyArray<Pending> => {
+const referencesOf = (
+  doc: SchemaDocument,
+): Result.Result<ReadonlyArray<Pending>, XsdSchemaError> => {
   const own = ownNamespace(doc.root);
   const tns = own === "" ? (doc.chameleon ?? "") : own;
-  return Arr.flatMap(doc.root.elements, (el): ReadonlyArray<Pending> => {
-    if (
-      !Option.contains(el.name.namespace, XS) ||
-      (el.name.local !== "include" && el.name.local !== "import")
-    )
-      return [];
-    return Arr.fromOption(
-      Option.map(el.attributeNS(Option.none(), "schemaLocation"), (location) => ({
-        location: Option.some(resolveLocation(doc.location, location.trim())),
-        text: Option.none(),
-        ...maybe("chameleon", el.name.local === "include" && tns !== "" ? tns : undefined),
-      })),
-    );
-  });
+  const located = Arr.getSomes(
+    Arr.map(Arr.filter(doc.root.elements, isReference), (el) =>
+      Option.map(el.attributeNS(Option.none(), "schemaLocation"), (location) =>
+        Result.map(resolveLocation(doc.location, location.trim()), (resolved): Pending => ({
+          location: Option.some(resolved),
+          text: Option.none(),
+          ...maybe("chameleon", el.name.local === "include" && tns !== "" ? tns : undefined),
+        })),
+      ),
+    ),
+  );
+  return Result.all(located);
 };
 
 /**
@@ -170,10 +191,8 @@ export const compile = <E = never, R = never>(
         HashSet.has(seen, keyOf(head))
           ? gather(tail, done, seen)
           : Effect.flatMap(load(head), (doc) =>
-              gather(
-                [...tail, ...referencesOf(doc)],
-                [...done, doc],
-                HashSet.add(seen, keyOf(head)),
+              Effect.flatMap(Effect.fromResult(referencesOf(doc)), (references) =>
+                gather([...tail, ...references], [...done, doc], HashSet.add(seen, keyOf(head))),
               ),
             ),
     });

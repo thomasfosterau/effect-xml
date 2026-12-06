@@ -195,6 +195,16 @@ describe("Xsd.compile", () => {
     }),
   );
 
+  it.effect("fails with XsdSchemaError on a location that can't be resolved against its base", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        compile(schema(`<xs:include schemaLocation="b.xsd"/>`), { location: "urn:example:a" }),
+      );
+      expect(error._tag).toBe("XsdSchemaError");
+      expect(error.message).toContain(`"b.xsd" can't be resolved against urn:example:a`);
+    }),
+  );
+
   it.effect.each([
     [schema(`<xs:include schemaLocation="missing.xsd"/>`), "missing.xsd was not given"],
     [schema(`<xs:redefine schemaLocation="x.xsd"/>`), "xs:redefine is not supported"],
