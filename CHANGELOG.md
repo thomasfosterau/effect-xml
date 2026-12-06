@@ -1,5 +1,23 @@
 # @thomasfosterau/effect-xml
 
+## 0.4.0
+
+### Minor Changes
+
+- [#241](https://github.com/thomasfosterau/effect-xml/pull/241) [`7adc8ff`](https://github.com/thomasfosterau/effect-xml/commit/7adc8ff603ba14853886a60959b0449931567a87) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Export the shared modules as namespaces with their own subpaths, like the layers: `XmlError` (`./XmlError`: the tagged errors, `SaxError`, `isSaxError`), `Name` (`./Name`: `QName`, `TagName`, `AttrName`, …) and `Position` (`./Position`: `Position`, `Span`, `origin`, …).
+
+  The flat re-exports from the root entry (`import { QName, SaxError } from "@thomasfosterau/effect-xml"`) still work and are deprecated; they will be removed in the next minor release. Migrate with `Name.QName`, `XmlError.SaxError`, `Position.origin` and so on.
+
+  One name changes now: at the root entry, `Position` is the namespace, so the position type is `Position.Position` (or `import type { Position } from "@thomasfosterau/effect-xml/Position"`).
+
+- [#242](https://github.com/thomasfosterau/effect-xml/pull/242) [`302e783`](https://github.com/thomasfosterau/effect-xml/commit/302e783e76a755e9a5e2d8a8a56333dfcca4fa8c) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `XQuery.atomicType` takes the namespace as a string, `""` for no namespace (as in the rest of XDM), instead of `string | null`. Migrate `XQuery.atomicType(null, local)` to `XQuery.atomicType("", local)`.
+
+- [#243](https://github.com/thomasfosterau/effect-xml/pull/243) [`fbfb0c7`](https://github.com/thomasfosterau/effect-xml/commit/fbfb0c7bc221d9decef3e5c8627bf74c0b0c75ec) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `recover: true` in XML now covers more of XML5's recoveries. `</>` closes the current element: `Sax` emits an `EndElement` named after the innermost open element. A comment may contain `--`, as in HTML. Markup the input ends inside of is recovered: a start or end tag is dropped, and a comment, CDATA section or processing instruction keeps what it has. A DOCTYPE XML can't read, such as `<!doctype html>`, is read as HTML reads it, and `<?` without a `Name` target is a bogus comment. A strict parse is unchanged.
+
+### Patch Changes
+
+- [#246](https://github.com/thomasfosterau/effect-xml/pull/246) [`3f9c424`](https://github.com/thomasfosterau/effect-xml/commit/3f9c424d83158387ed2beee33ebd07016ea0fbe5) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `XQuery.stream` and `Sax.select` match each start tag with less work: namespace scopes are shared until an element declares one, attributes resolve in one loop, and events dispatch with a `switch`. `XQuery.stream` on the benchmark's rows query is about 20% faster.
+
 ## 0.3.0
 
 ### Minor Changes
