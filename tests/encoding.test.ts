@@ -6,7 +6,9 @@ import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { Encoding, Html, Sax, Xml } from "../src/index.ts";
+import * as Option from "effect/Option";
 import { concatBytes, splitBytes } from "./support/chunks.ts";
+import { failure as failed, success } from "./support/narrow.ts";
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 
@@ -66,6 +68,9 @@ const para = (bytes: Uint8Array, options?: Html.HtmlBytesOptions) =>
   Html.parseDocumentBytes(bytes, options).pipe(
     Effect.map((d) => Html.serialize(d.documentElement)),
   );
+
+/** What a sniffer detected; `undefined` while it needs more input. */
+const sniffed = (result: Encoding.Sniffed) => Option.getOrUndefined(success(result));
 
 describe("XML encoding detection (Appendix F)", () => {
   it.effect("UTF-8 without BOM or declaration", () =>
@@ -180,9 +185,11 @@ describe("XML encoding detection (Appendix F)", () => {
         const doc = utf16(`<?xml version="1.0" encoding="UTF-8"?><a/>`, false, true);
         expect((yield* failure(Xml.parseBytes(doc)))._tag).toBe("UnsupportedEncoding");
         expect(
-          Encoding.sniffXml(
-            utf16(`<?xml version="1.0" encoding="UTF-16"?><a/>`, false, false),
-            true,
+          sniffed(
+            Encoding.sniffXml(
+              utf16(`<?xml version="1.0" encoding="UTF-16"?><a/>`, false, false),
+              true,
+            ),
           ),
         ).toEqual({
           encoding: "utf-16be",
@@ -211,22 +218,43 @@ describe("XML encoding detection (Appendix F)", () => {
   );
 
   it("sniffXml reports how the encoding was found", () => {
-    expect(Encoding.sniffXml(utf8(`<a/>`), true)).toEqual({
+    expect(sniffed(Encoding.sniffXml(utf8(`<a/>`), true))).toEqual({
       encoding: "utf-8",
       bomLength: 0,
       source: "default",
     });
-    expect(Encoding.sniffXml(utf8(`<?xml version="1.0" encoding="windows-1252"?>`), true)).toEqual({
+    expect(
+      sniffed(Encoding.sniffXml(utf8(`<?xml version="1.0" encoding="windows-1252"?>`), true)),
+    ).toEqual({
       encoding: "windows-1252",
       bomLength: 0,
       source: "declaration",
     });
-    expect(Encoding.sniffXml(utf8(`<?xml version="1.0" enc`), false)).toBe(Encoding.NeedMore);
+    expect(sniffed(Encoding.sniffXml(utf8(`<?xml version="1.0" enc`), false))).toBeUndefined();
+    expect(failed(Encoding.sniffXml(new Uint8Array([0x4c, 0x6f, 0xa7, 0x94]), true))).toMatchObject(
+      {
+        _tag: "UnsupportedEncoding",
+        encoding: "EBCDIC",
+      },
+    );
+  });
+
+  it("sniffHtml waits for the prescan window, and reports an unknown hint", () => {
+    const page = utf8(`<meta charset="koi8-r"><p>`);
+    expect(sniffed(Encoding.sniffHtml(page, false))).toBeUndefined();
+    expect(sniffed(Encoding.sniffHtml(page, true))).toEqual({
+      encoding: "koi8-r",
+      bomLength: 0,
+      source: "meta",
+    });
+    expect(failed(Encoding.sniffHtml(page, true, { encoding: "no-such-encoding" }))).toMatchObject({
+      _tag: "UnsupportedEncoding",
+    });
   });
 
   it("sniffXml reads a declaration that runs past its first 4096 characters", () => {
     const declaration = `<?xml version="1.0"${" ".repeat(5000)}encoding="windows-1252"?>`;
-    expect(Encoding.sniffXml(utf8(`${declaration}<a/>`), true)).toEqual({
+    expect(sniffed(Encoding.sniffXml(utf8(`${declaration}<a/>`), true))).toEqual({
       encoding: "windows-1252",
       bomLength: 0,
       source: "declaration",
@@ -234,7 +262,9 @@ describe("XML encoding detection (Appendix F)", () => {
     // A large first chunk is read only as far as the declaration needs.
     const body = `<a>${"x".repeat(100_000)}</a>`;
     expect(
-      Encoding.sniffXml(utf8(`<?xml version="1.0" encoding="windows-1252"?>${body}`), false),
+      sniffed(
+        Encoding.sniffXml(utf8(`<?xml version="1.0" encoding="windows-1252"?>${body}`), false),
+      ),
     ).toEqual({ encoding: "windows-1252", bomLength: 0, source: "declaration" });
   });
 });

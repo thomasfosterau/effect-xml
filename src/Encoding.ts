@@ -24,17 +24,15 @@ import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import * as Schema from "effect/Schema";
 import {
   InvalidByteSequence,
   LimitExceeded,
   UnsupportedEncoding,
   type DecodeError,
 } from "./Error.ts";
-
-const isUnsupportedEncoding = Schema.is(UnsupportedEncoding);
 
 /** `f(0) … f(n - 1)`; unlike `Arr.makeBy`, which clamps `n` to at least 1, empty for `n = 0`. */
 const times = <A>(n: number, f: (i: number) => A): Array<A> =>
@@ -75,19 +73,16 @@ export interface Detected {
 }
 
 /**
- * Sniffing needs more bytes than are available yet.
+ * What sniffing found: the encoding, `Option.none()` while it needs more bytes
+ * than it has, or an encoding it can't decode.
  *
- * @since 0.1.0
+ * @since 0.6.0
  * @category models
  */
-export const NeedMore = { _tag: "NeedMore" } as const;
-/**
- * The {@link NeedMore} value's type.
- *
- * @since 0.1.0
- * @category models
- */
-export type NeedMore = typeof NeedMore;
+export type Sniffed = Result.Result<Option.Option<Detected>, UnsupportedEncoding>;
+
+const needMore: Sniffed = Result.succeed(Option.none());
+const found = (detected: Detected): Sniffed => Result.succeed(Option.some(detected));
 
 /**
  * Options for {@link sniffXml} and {@link sniffHtml}.
@@ -104,13 +99,13 @@ export interface SniffOptions {
 }
 
 const bomOf = (b: Uint8Array): Option.Option<Detected & { readonly encoding: Family }> => {
-  const found = (encoding: Family, bomLength: number) =>
+  const mark = (encoding: Family, bomLength: number) =>
     Option.some<Detected & { readonly encoding: Family }>({ encoding, bomLength, source: "bom" });
-  if (b[0] === 0x00 && b[1] === 0x00 && b[2] === 0xfe && b[3] === 0xff) return found("utf-32be", 4);
-  if (b[0] === 0xff && b[1] === 0xfe && b[2] === 0x00 && b[3] === 0x00) return found("utf-32le", 4);
-  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return found("utf-8", 3);
-  if (b[0] === 0xfe && b[1] === 0xff) return found("utf-16be", 2);
-  if (b[0] === 0xff && b[1] === 0xfe) return found("utf-16le", 2);
+  if (b[0] === 0x00 && b[1] === 0x00 && b[2] === 0xfe && b[3] === 0xff) return mark("utf-32be", 4);
+  if (b[0] === 0xff && b[1] === 0xfe && b[2] === 0x00 && b[3] === 0x00) return mark("utf-32le", 4);
+  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return mark("utf-8", 3);
+  if (b[0] === 0xfe && b[1] === 0xff) return mark("utf-16be", 2);
+  if (b[0] === 0xff && b[1] === 0xfe) return mark("utf-16le", 2);
   return Option.none();
 };
 
@@ -220,10 +215,10 @@ const agrees = (declared: string, family: Family, bom: boolean): boolean => {
   return !isUtf16(declared) && !isUtf32(declared);
 };
 
-const unsupported = (encoding: string, reason: string) =>
-  new UnsupportedEncoding({ encoding, reason });
+const unsupported = (encoding: string, reason: string): Sniffed =>
+  Result.fail(new UnsupportedEncoding({ encoding, reason }));
 
-const resolveHint = (hint: string, family: Family): Detected | UnsupportedEncoding => {
+const resolveHint = (hint: string, family: Family): Sniffed => {
   const canonical = canonicalEncoding(hint);
   if (Option.isNone(canonical)) return unsupported(hint, "unknown encoding label");
   const encoding = canonical.value;
@@ -231,9 +226,9 @@ const resolveHint = (hint: string, family: Family): Detected | UnsupportedEncodi
     // The byte order comes from the first bytes, as for a declaration.
     if (!family.startsWith(encoding))
       return unsupported(hint, `the document's first bytes indicate ${family}`);
-    return { encoding: family, bomLength: 0, source: "hint" };
+    return found({ encoding: family, bomLength: 0, source: "hint" });
   }
-  return { encoding, bomLength: 0, source: "hint" };
+  return found({ encoding, bomLength: 0, source: "hint" });
 };
 
 /** How much of the input to read first for the XML declaration: enough for nearly every one. */
@@ -266,18 +261,27 @@ const declarationText = (head: Uint8Array, family: Family, from: number): string
 
 /**
  * Detect the encoding of an XML document from its first bytes (XML 1.0
- * Appendix F). Returns {@link NeedMore} until enough bytes are available;
- * pass `final` once `head` is the whole input.
+ * Appendix F): `Option.none()` until enough bytes are available (pass
+ * `final` once `head` is the whole input), or an {@link UnsupportedEncoding}.
+ *
+ * @example
+ * ```ts
+ * import * as Option from "effect/Option"
+ * import * as Result from "effect/Result"
+ * import { Encoding } from "@thomasfosterau/effect-xml"
+ *
+ * const bytes = new TextEncoder().encode(`<?xml version="1.0" encoding="ISO-8859-1"?><a/>`)
+ * const sniffed = Encoding.sniffXml(bytes, true)
+ * if (Result.isSuccess(sniffed) && Option.isSome(sniffed.success)) {
+ *   console.log(sniffed.success.value.encoding) // "iso-8859-1"
+ * }
+ * ```
  *
  * @since 0.1.0
  * @category sniffing
  */
-export const sniffXml = (
-  head: Uint8Array,
-  final: boolean,
-  options?: SniffOptions,
-): Detected | NeedMore | UnsupportedEncoding => {
-  if (head.length < 4 && !final) return NeedMore;
+export const sniffXml = (head: Uint8Array, final: boolean, options?: SniffOptions): Sniffed => {
+  if (head.length < 4 && !final) return needMore;
   const bom = bomOf(head);
   const family: Family | "ebcdic" = Option.match(bom, {
     onNone: () => familyOf(head),
@@ -286,8 +290,14 @@ export const sniffXml = (
   if (family === "ebcdic") return unsupported("EBCDIC", "EBCDIC encodings are not supported");
   if (Option.isNone(bom) && options?.encoding !== undefined)
     return resolveHint(options.encoding, family);
-  const bomOrDefault = (): Detected =>
-    Option.getOrElse(bom, () => ({ encoding: family, bomLength: 0, source: "default" }));
+  const bomOrDefault = (): Sniffed =>
+    found(
+      Option.getOrElse(bom, (): Detected => ({
+        encoding: family,
+        bomLength: 0,
+        source: "default",
+      })),
+    );
 
   // Read the declaration in the detected family, once it is complete.
   const text = declarationText(
@@ -295,10 +305,10 @@ export const sniffXml = (
     family,
     Option.match(bom, { onNone: () => 0, onSome: (b) => b.bomLength }),
   );
-  if (!final && text.length < 6 && text === "<?xml".slice(0, text.length)) return NeedMore;
+  if (!final && text.length < 6 && text === "<?xml".slice(0, text.length)) return needMore;
   if (!/^<\?xml[ \t\r\n]/.test(text)) return bomOrDefault();
   const end = text.indexOf("?>");
-  if (end === -1 && !final && head.length < DECLARATION_WINDOW) return NeedMore;
+  if (end === -1 && !final && head.length < DECLARATION_WINDOW) return needMore;
   const match = declarationEncoding.exec(end === -1 ? text : text.slice(0, end));
   // No encoding declared: UTF-8, or UTF-16/32 recognised from the bytes.
   if (match === null) return bomOrDefault();
@@ -314,9 +324,9 @@ export const sniffXml = (
       `the declared encoding contradicts ${what}, which indicate ${family}`,
     );
   }
-  if (Option.isSome(bom)) return bom.value;
-  if (family !== "utf-8") return { encoding: family, bomLength: 0, source: "declaration" };
-  return { encoding: declared, bomLength: 0, source: "declaration" };
+  if (Option.isSome(bom)) return found(bom.value);
+  if (family !== "utf-8") return found({ encoding: family, bomLength: 0, source: "declaration" });
+  return found({ encoding: declared, bomLength: 0, source: "declaration" });
 };
 
 /** How much of an HTML document the `<meta>` prescan looks at. */
@@ -330,28 +340,28 @@ const PRESCAN_WINDOW = 1024;
  * @since 0.1.0
  * @category sniffing
  */
-export const sniffHtml = (
-  head: Uint8Array,
-  final: boolean,
-  options?: SniffOptions,
-): Detected | NeedMore | UnsupportedEncoding => {
-  if (head.length < 3 && !final) return NeedMore;
+export const sniffHtml = (head: Uint8Array, final: boolean, options?: SniffOptions): Sniffed => {
+  if (head.length < 3 && !final) return needMore;
   // WHATWG knows only the UTF-8 and UTF-16 byte order marks.
   if (startsWith(head, [0xef, 0xbb, 0xbf]))
-    return { encoding: "utf-8", bomLength: 3, source: "bom" };
-  if (startsWith(head, [0xfe, 0xff])) return { encoding: "utf-16be", bomLength: 2, source: "bom" };
-  if (startsWith(head, [0xff, 0xfe])) return { encoding: "utf-16le", bomLength: 2, source: "bom" };
+    return found({ encoding: "utf-8", bomLength: 3, source: "bom" });
+  if (startsWith(head, [0xfe, 0xff]))
+    return found({ encoding: "utf-16be", bomLength: 2, source: "bom" });
+  if (startsWith(head, [0xff, 0xfe]))
+    return found({ encoding: "utf-16le", bomLength: 2, source: "bom" });
   const label = options?.encoding;
   if (label !== undefined)
     return Option.match(htmlEncoding(label), {
       onNone: () => unsupported(label, "unknown encoding label"),
-      onSome: (encoding): Detected => ({ encoding, bomLength: 0, source: "hint" }),
+      onSome: (encoding) => found({ encoding, bomLength: 0, source: "hint" }),
     });
-  if (head.length < PRESCAN_WINDOW && !final) return NeedMore;
-  return Option.match(prescan(head.subarray(0, PRESCAN_WINDOW)), {
-    onNone: (): Detected => ({ encoding: "windows-1252", bomLength: 0, source: "default" }),
-    onSome: (encoding): Detected => ({ encoding, bomLength: 0, source: "meta" }),
-  });
+  if (head.length < PRESCAN_WINDOW && !final) return needMore;
+  return found(
+    Option.match(prescan(head.subarray(0, PRESCAN_WINDOW)), {
+      onNone: (): Detected => ({ encoding: "windows-1252", bomLength: 0, source: "default" }),
+      onSome: (encoding): Detected => ({ encoding, bomLength: 0, source: "meta" }),
+    }),
+  );
 };
 
 /** An encoding label as HTML resolves it (WHATWG "get an encoding"). */
@@ -566,18 +576,26 @@ export class ByteDecoder {
 
   private sniff(head: Uint8Array, final: boolean): string | DecodeError {
     const sniffer = this.options.mode === "html" ? sniffHtml : sniffXml;
-    const found = sniffer(head, final, this.options);
-    if (isUnsupportedEncoding(found)) return found;
-    if ("_tag" in found) {
-      this.head = head;
-      return "";
-    }
+    return Result.match(sniffer(head, final, this.options), {
+      onFailure: (error): string | DecodeError => error,
+      onSuccess: Option.match({
+        onNone: () => {
+          this.head = head;
+          return "";
+        },
+        onSome: (detected) => this.start(detected, head, final),
+      }),
+    });
+  }
+
+  /** Start decoding `head` (and what follows) in the encoding sniffing found. */
+  private start(detected: Detected, head: Uint8Array, final: boolean): string | DecodeError {
     this.head = new Uint8Array(0);
-    this.encoding = found.encoding;
-    this.skipped = found.bomLength;
-    const decoder = decoderFor(found.encoding, this.options.mode !== "html");
+    this.encoding = detected.encoding;
+    this.skipped = detected.bomLength;
+    const decoder = decoderFor(detected.encoding, this.options.mode !== "html");
     this.decoder = Option.some(decoder);
-    return this.runWith(decoder, head.subarray(found.bomLength), final);
+    return this.runWith(decoder, head.subarray(detected.bomLength), final);
   }
 
   private runWith(decoder: Decoder, bytes: Uint8Array, final: boolean): string | DecodeError {
