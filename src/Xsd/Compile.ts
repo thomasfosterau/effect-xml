@@ -15,6 +15,9 @@ import { XsdSchemaError } from "./Error.ts";
 import { XS, type Model } from "./Model.ts";
 import { maybe } from "../internal/optional.ts";
 
+/** How many schema documents `compile` loads at once. */
+const loadConcurrency = 8;
+
 /**
  * Where {@link compile} finds the documents a schema includes and imports.
  *
@@ -251,22 +254,39 @@ export const compile = <E = never, R = never>(
     );
   const keyOf = (p: Pending) =>
     `${Option.getOrElse(p.location, () => "")}\u0000${p.chameleon ?? ""}`;
+  /** A document and the documents it refers to, or why it can't be read. */
+  const loadWithReferences = (pending: Pending) =>
+    Effect.flatMap(load(pending), (doc) =>
+      Effect.map(Effect.fromResult(referencesOf(doc)), (references) => ({ doc, references })),
+    );
+  // Level by level: the new documents a level refers to are loaded together
+  // (up to `loadConcurrency` at once), and kept in the order a one-at-a-time
+  // breadth-first walk would read them, so the model never depends on which
+  // fetch finishes first. A failure is the first, in that order, of its level.
   const gather = (
-    todo: ReadonlyArray<Pending>,
+    level: ReadonlyArray<Pending>,
     done: ReadonlyArray<SchemaDocument>,
     seen: HashSet.HashSet<string>,
-  ): Effect.Effect<ReadonlyArray<SchemaDocument>, XsdSchemaError | E, R> =>
-    Arr.matchLeft(todo, {
-      onEmpty: () => Effect.succeed(done),
-      onNonEmpty: (head, tail) =>
-        HashSet.has(seen, keyOf(head))
-          ? gather(tail, done, seen)
-          : Effect.flatMap(load(head), (doc) =>
-              Effect.flatMap(Effect.fromResult(referencesOf(doc)), (references) =>
-                gather([...tail, ...references], [...done, doc], HashSet.add(seen, keyOf(head))),
-              ),
-            ),
-    });
+  ): Effect.Effect<ReadonlyArray<SchemaDocument>, XsdSchemaError | E, R> => {
+    const fresh = Arr.dedupeWith(
+      Arr.filter(level, (p) => !HashSet.has(seen, keyOf(p))),
+      (a: Pending, b: Pending) => keyOf(a) === keyOf(b),
+    );
+    const nowSeen = Arr.reduce(fresh, seen, (known, p) => HashSet.add(known, keyOf(p)));
+    if (Arr.isReadonlyArrayEmpty(fresh)) return Effect.succeed(done);
+    return Effect.forEach(fresh, (p) => Effect.result(loadWithReferences(p)), {
+      concurrency: loadConcurrency,
+    }).pipe(
+      Effect.flatMap((results) => Effect.fromResult(Result.all(results))),
+      Effect.flatMap((loaded) =>
+        gather(
+          loaded.flatMap((l) => l.references),
+          [...done, ...loaded.map((l) => l.doc)],
+          nowSeen,
+        ),
+      ),
+    );
+  };
   const entry: Pending = {
     location: Option.fromUndefinedOr(options?.location),
     text: Option.some(schema),

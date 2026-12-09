@@ -41,7 +41,7 @@ order.customer.$type; // "{urn:example:order}Person" | "{urn:example:order}Compa
 
 | API | Type |
 | --- | --- |
-| `Xsd.compile(schema, options?)` | `Effect<Model, XsdSchemaError \| E, R>`, where `resolve` returns `Effect<string, E, R>` |
+| `Xsd.compile(schema, options?)` | `Effect<Model, XsdSchemaError \| E, R>`, where `resolve` returns `Effect<string, E, R>`; the documents one level of includes and imports names are fetched up to 8 at a time, and the model doesn't depend on which arrives first |
 | `Xsd.SchemaResolver` | the service `compile` fetches documents through when it has no `resolve`; `SchemaResolver.layer(resolve)`, `SchemaResolver.layerStatic(documents)` |
 | `Xsd.parse(model, input, options?)`, `parseBytes` | `Effect<Validated, XsdError>`: the root's expanded name and value |
 | `Xsd.parseStream(model, options?)`, `parseBytesStream` | `(Stream<string \| Uint8Array>) => Effect<Validated, …>` |

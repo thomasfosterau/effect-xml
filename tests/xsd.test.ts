@@ -3,6 +3,7 @@ import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
@@ -192,6 +193,61 @@ describe("Xsd.compile", () => {
       );
       expect(fetched).toEqual(["http://example.com/s/b.xsd"]);
       expect(R.keys(model.elements)).toEqual(["b"]);
+    }),
+  );
+
+  it.effect("loads the documents a level refers to at once, keeping their order", () =>
+    Effect.gen(function* () {
+      const names = ["b", "c", "d"];
+      const started = yield* Deferred.make<void>();
+      const finished = R.fromEntries(
+        yield* Effect.forEach(
+          names,
+          (n) => Effect.map(Deferred.make<void>(), (d) => [n, d] as const),
+          {
+            concurrency: 1,
+          },
+        ),
+      );
+      let running = 0;
+      const includes = names.map((n) => `<xs:include schemaLocation="${n}.xsd"/>`).join("");
+      // Each waits until all three have started, then finishes after the one after it.
+      const resolve = (location: string) =>
+        Effect.gen(function* () {
+          const name = location.slice(location.lastIndexOf("/") + 1, -".xsd".length);
+          running += 1;
+          if (running === names.length) yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(started);
+          const next = finished[names[names.indexOf(name) + 1] ?? ""];
+          if (next !== undefined) yield* Deferred.await(next);
+          yield* Deferred.succeed(finished[name] ?? started, undefined);
+          return schema(`<xs:element name="${name}" type="xs:string"/>`);
+        });
+      const model = yield* compile(schema(includes), {
+        location: "http://example.com/a.xsd",
+        resolve,
+      });
+      expect(R.keys(model.elements)).toEqual(names);
+    }),
+  );
+
+  it.effect("a failure to load is the first in document order, whichever fails first", () =>
+    Effect.gen(function* () {
+      const cFailed = yield* Deferred.make<void>();
+      const resolve = (location: string): Effect.Effect<string, string> =>
+        location.endsWith("b.xsd")
+          ? Effect.andThen(Deferred.await(cFailed), Effect.fail("b failed"))
+          : Effect.andThen(Deferred.succeed(cFailed, undefined), Effect.fail("c failed"));
+      const error = yield* Effect.flip(
+        Xsd.compile(
+          schema(`<xs:include schemaLocation="b.xsd"/><xs:include schemaLocation="c.xsd"/>`),
+          {
+            location: "http://example.com/a.xsd",
+            resolve,
+          },
+        ),
+      );
+      expect(error).toBe("b failed");
     }),
   );
 
