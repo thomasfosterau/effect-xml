@@ -1,5 +1,5 @@
 /**
- * Strict reading of complete input, driving the scanner directly.
+ * Reading of complete input, strict or recovering, driving the scanner directly.
  *
  * {@link Tokenizer} reads any input, chunk by chunk, through the lexer: a
  * buffer, partial-mode retries, a position table, a fault channel. For a
@@ -32,6 +32,7 @@ import {
   Incomplete,
   NAME_SLOTS,
   NO_SPAN,
+  opensMarkup,
   Reused,
   scanXml,
 } from "./scan.ts";
@@ -113,8 +114,7 @@ class Pass {
     if (opts.positions) lines.record(input, 0);
     this.ctx = {
       entities: opts.entities,
-      // (Never read with `recover`: see `runChunks`.)
-      recover: false,
+      recover: opts.recover,
       // No CR in the input (see `readDirectly`): offsets are indices.
       span: (from, to) => new LazySpan(lines, from, from, to, to),
       positions: opts.positions,
@@ -178,6 +178,8 @@ class Pass {
     const to = lt === -1 ? input.length : lt;
     const data = input.slice(pos, to);
     if (data.indexOf("&") !== -1 || data.indexOf("]]>") !== -1) return undefined;
+    // Recovering, the text goes on past a `<` that opens no markup.
+    if (this.opts.recover && lt !== -1 && !opensMarkup(input.charCodeAt(lt + 1))) return undefined;
     ctx.end = to;
     return { data, span: ctx.positions ? ctx.span(pos, to) : NO_SPAN, _tag: "Text" };
   }
@@ -206,7 +208,7 @@ class Pass {
 }
 
 /**
- * Read complete `input` strictly, handing each event to `f`, without the
+ * Read complete `input` (strictly, or recovering with `recover`), handing each event to `f`, without the
  * lexer (see the module's description). XML only, and with `dtd:
  * "internal"` only up to a DOCTYPE with an internal subset (until which
  * the lexer reads without the DTD-aware grammars, see `runChunks`); input with a

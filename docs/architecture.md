@@ -24,7 +24,7 @@ A new entry is added to `pack.entry` in `vite.config.ts`, `exports` in `package.
 
 ## Internals (`src/internal/`, never exported)
 
-- **Reading.** `lexer.ts` is the incremental lexer; `tokens.ts`, `declarations.ts` and `names.ts` are its effect-parse grammars; `scan.ts` is a hand-written fast path for the common XML tokens; `direct.ts` reads complete input strictly in one loop; `lenient.ts` is the single-pass reader behind `strict: false`. `tokenizer.ts` drives lexer, limits, DTD and conversion for every SAX consumer.
+- **Reading.** `lexer.ts` is the incremental lexer; `tokens.ts`, `declarations.ts` and `names.ts` are its effect-parse grammars; `scan.ts` is a hand-written fast path for the common XML tokens; `direct.ts` reads complete input in one loop (strictly or recovering), up to anything the scanner leaves to the grammars; `lenient.ts` is the single-pass reader behind `strict: false`. `tokenizer.ts` drives lexer, limits, DTD and conversion for every SAX consumer.
 - **Entities and DTDs.** `entities.ts`, `htmlEntities.generated.ts` (the WHATWG table; generated), `dtd.ts`, `expansion.ts`.
 - **Limits.** `guard.ts` enforces them; `unwind.ts` is the exception boundary for tree builders.
 - **Helpers.** `tree.ts` (stack-safe preorder traversal; use it instead of recursion over a DOM), `drive.ts` (the lexer pull loop), `convert.ts` (lexer events to SAX events), `position.ts` (lazy line/column), `streamPath.ts` and `selector.ts` (streamed selection), `foreign.ts` (SVG / MathML tables).
