@@ -17,6 +17,7 @@ import { serializeSync } from "./Writer.ts";
 import * as Result from "effect/Result";
 import type { Limits } from "../Limits.ts";
 import { withCurrentLimits } from "../internal/limits.ts";
+import { traced } from "../internal/span.ts";
 
 /**
  * Options for {@link parse}, {@link parseStream} and {@link events}: the tree-building options plus the SAX options that apply to XML.
@@ -93,7 +94,7 @@ export const parse = (
       under,
       under.strict !== false,
     );
-  }, options?.limits);
+  }, options?.limits).pipe(traced("Xml.parse"));
 
 /**
  * Parse a stream of XML chunks into a typed document. Chunks may split markup
@@ -105,7 +106,7 @@ export const parse = (
 export const parseStream =
   (options?: ParseOptions) =>
   <E, R>(input: Stream.Stream<string, E, R>): Effect.Effect<XmlDocument, SaxError | E, R> =>
-    input.pipe(Sax.tokenize(saxOptions(options)), build(options ?? {}));
+    input.pipe(Sax.tokenize(saxOptions(options)), build(options ?? {}), traced("Xml.parseStream"));
 
 /**
  * Options for byte input: the parse options plus an external encoding hint.
@@ -146,7 +147,7 @@ export const parseBytes = (
       under,
       under.strict !== false,
     );
-  }, options?.limits);
+  }, options?.limits).pipe(traced("Xml.parseBytes"));
 
 /**
  * Parse a stream of XML bytes into a typed document, detecting the encoding.
@@ -157,7 +158,11 @@ export const parseBytes = (
 export const parseBytesStream =
   (options?: ParseBytesOptions) =>
   <E, R>(input: Stream.Stream<Uint8Array, E, R>): Effect.Effect<XmlDocument, SaxError | E, R> =>
-    input.pipe(Sax.tokenizeBytes(bytesOptions(options)), build(options ?? {}));
+    input.pipe(
+      Sax.tokenizeBytes(bytesOptions(options)),
+      build(options ?? {}),
+      traced("Xml.parseBytesStream"),
+    );
 
 /**
  * The streaming SAX event view of an XML string — useful when you want events,

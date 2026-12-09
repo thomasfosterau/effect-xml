@@ -20,6 +20,7 @@ import type { XsdSchemaError, XsdValidationError } from "./Error.ts";
 import type { Model } from "./Model.ts";
 import { XsdValue as XsdValueSchema, type Validated, type XsdValue } from "./Value.ts";
 import { maybe } from "../internal/optional.ts";
+import { traced, tracedStream } from "../internal/span.ts";
 
 /**
  * Everything schema-aware parsing can fail with: a parse error, a schema the
@@ -106,7 +107,7 @@ export const validate =
         return failure === null ? Stream.empty : Stream.fail(failure);
       });
       return Stream.concat(body, tail);
-    });
+    }).pipe(tracedStream("Xsd.validate"));
 
 /**
  * Validate a stream of SAX events against a schema and build the document's typed value.
@@ -234,7 +235,7 @@ export const select =
         return failure === null ? Stream.fromIterable(validator.drain()) : Stream.fail(failure);
       });
       return Stream.concat(body, tail);
-    });
+    }).pipe(tracedStream("Xsd.select"));
 
 /**
  * Parse and validate an XML string against a schema, building its typed value.
@@ -273,7 +274,7 @@ export const parse = (
   input: string,
   options?: ParseOptions,
 ): Effect.Effect<Validated, XsdError> =>
-  Sax.tokenizeString(input, saxOptions(options)).pipe(decode(model, options));
+  Sax.tokenizeString(input, saxOptions(options)).pipe(decode(model, options), traced("Xsd.parse"));
 
 /**
  * Parse and validate a stream of XML text against a schema. Chunks may split markup anywhere.
@@ -284,7 +285,11 @@ export const parse = (
 export const parseStream =
   (model: Model, options?: ParseOptions) =>
   <E, R>(input: Stream.Stream<string, E, R>): Effect.Effect<Validated, E | XsdError, R> =>
-    input.pipe(Sax.tokenize(saxOptions(options)), decode(model, options));
+    input.pipe(
+      Sax.tokenize(saxOptions(options)),
+      decode(model, options),
+      traced("Xsd.parseStream"),
+    );
 
 /**
  * Parse and validate XML bytes against a schema, detecting the encoding.
@@ -297,7 +302,10 @@ export const parseBytes = (
   input: Uint8Array,
   options?: ParseOptions,
 ): Effect.Effect<Validated, XsdError> =>
-  Sax.tokenizeByteArray(input, saxOptions(options)).pipe(decode(model, options));
+  Sax.tokenizeByteArray(input, saxOptions(options)).pipe(
+    decode(model, options),
+    traced("Xsd.parseBytes"),
+  );
 
 /**
  * Parse and validate a stream of XML bytes against a schema, detecting the encoding.

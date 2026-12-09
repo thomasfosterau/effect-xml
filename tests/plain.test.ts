@@ -7,6 +7,7 @@ import { describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as Exit from "effect/Exit";
 import * as Match from "effect/Match";
 import * as P from "effect/Predicate";
@@ -30,7 +31,12 @@ const plain = (element: Xml.XmlElement): Xml.PlainElement => ({
   ),
 });
 
-const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.exit(effect);
+/** How `effect` ends: its value or its error (without the trace its entry point's span adds). */
+const run = <A, E>(effect: Effect.Effect<A, E>) =>
+  Effect.map(
+    Effect.result(effect),
+    Result.match({ onSuccess: Exit.succeed, onFailure: Exit.fail }),
+  );
 
 describe("Xml.parsePlain", () => {
   it.effect("agrees with Xml.parse without namespaces: trees and failures", () =>

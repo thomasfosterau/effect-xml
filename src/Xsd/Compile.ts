@@ -14,6 +14,7 @@ import { parse } from "../Xml/Xml.ts";
 import { XsdSchemaError } from "./Error.ts";
 import { XS, type Model } from "./Model.ts";
 import { maybe } from "../internal/optional.ts";
+import { traced } from "../internal/span.ts";
 
 /**
  * Where {@link compile} finds the documents a schema includes and imports.
@@ -273,5 +274,5 @@ export const compile = <E = never, R = never>(
   };
   return Effect.flatMap(gather([entry], [], HashSet.empty()), (docs) =>
     Effect.fromResult(read(docs)),
-  );
+  ).pipe(traced("Xsd.compile"));
 };

@@ -41,6 +41,7 @@ A new entry is added to `pack.entry` in `vite.config.ts`, `exports` in `package.
 - **`Html.parseDocument` drives lexer and tree builder in lockstep**, one token at a time, so foreign content can set `suppressRawText` before the next token.
 - **Hot paths are plain code.** The per-token lexer → SAX path and the tree builders use loops, `switch` on `_tag` and native `Map`s where Effect combinators measurably cost throughput; each lint override in `vite.config.ts` gives the measurement. `vp run bench` should not regress.
 - **Settings with a sensible default are `Context.Reference`s, read once per call.** `Limits.CurrentLimits` is read when a parse starts (`internal/limits.ts`), never per token, and a call's own options override it.
+- **Spans only at the public entry points.** Each opens one, through `internal/span.ts` (no stack trace captured per call); never per token, node or match.
 - **`dist/` mirrors `src/`** (`unbundle`) and every module is side-effect free, so bundlers drop what a program never reaches. `vp run size` holds `Sax.forEach`-only and `Xml.parse`-only bundles to their budgets and keeps XQuery and XSD out of them.
 
 ## Conformance gates

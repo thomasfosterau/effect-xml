@@ -31,6 +31,7 @@ import { resolveLimits, type Limits } from "./Limits.ts";
 import * as Encoding from "./Encoding.ts";
 import { maybe } from "./internal/optional.ts";
 import { withCurrentLimits, withCurrentLimitsStream } from "./internal/limits.ts";
+import { traced, tracedStream } from "./internal/span.ts";
 
 // -----------------------------------------------------------------------------
 // Public event model
@@ -320,7 +321,7 @@ export const tokenize =
     withCurrentLimitsStream(
       (limits) => tokenizeUnder({ ...options, limits }, input),
       options?.limits,
-    );
+    ).pipe(tracedStream("Sax.tokenize"));
 
 /** {@link tokenize}, under the limits `options` give. */
 const tokenizeUnder = <E, R>(
@@ -442,7 +443,7 @@ export const tokenizeBytes =
     withCurrentLimitsStream((limits) => {
       const under = { ...options, limits };
       return input.pipe(Encoding.decode(decodeOptions(under)), tokenize(under));
-    }, options?.limits);
+    }, options?.limits).pipe(tracedStream("Sax.tokenizeBytes"));
 
 /**
  * @internal Tokenize a complete byte array, as {@link tokenizeBytes} does a
@@ -531,7 +532,7 @@ export const forEach = (
           return null;
         });
     return failure === null ? Effect.void : Effect.fail(failure);
-  }, options?.limits);
+  }, options?.limits).pipe(traced("Sax.forEach"));
 
 /**
  * Options for {@link forEach}: the SAX options for bytes, and whether to read
