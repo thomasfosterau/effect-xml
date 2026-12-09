@@ -43,6 +43,7 @@ import {
 import { compile, type CompileOptions, type Query } from "./Compile.ts";
 import { ImplementationNamespace, XQueryError } from "./Error.ts";
 import { Resolver, type EvaluateOptions, type ResourceResolver } from "./Evaluate.ts";
+import { tracedStream } from "../internal/span.ts";
 
 /**
  * The code of the error a query that can't be streamed fails with:
@@ -319,7 +320,7 @@ export const stream =
         const dynamic = yield* dynamicContext(options, undefined, Option.isSome(resolver));
         return over(compiled.success, { ...dynamic, globals: [] }, resolver, events);
       }),
-    );
+    ).pipe(tracedStream("XQuery.stream"));
 
 /** A streamed query's plan (compiled again for a `StreamQuery` that {@link compileStream} did not make). */
 const planFor = (query: StreamQuery): Result.Result<Plan, XQueryError> => {

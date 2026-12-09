@@ -18,6 +18,7 @@ import {
 import { tokenize, tokenizeString, type HtmlOptions } from "./Tokenizer.ts";
 import type { SaxEvent } from "../Sax.ts";
 import { withCurrentLimits } from "../internal/limits.ts";
+import { traced } from "../internal/span.ts";
 
 /**
  * Parse an HTML string into a lenient DOM fragment (forest of top-level nodes).
@@ -41,7 +42,7 @@ export const parseFragment = (
   withCurrentLimits((limits) => {
     const under = { ...options, limits };
     return buildFragment(tokenizeString(input, under), under);
-  }, options?.limits);
+  }, options?.limits).pipe(traced("Html.parseFragment"));
 
 /**
  * Parse a stream of HTML chunks into a lenient DOM fragment.
@@ -57,7 +58,7 @@ export const parseFragmentStream =
     withCurrentLimits((limits) => {
       const under = { ...options, limits };
       return buildFragment(input.pipe(tokenize(under)), under);
-    }, options?.limits);
+    }, options?.limits).pipe(traced("Html.parseFragmentStream"));
 
 /**
  * Parse an HTML string into a full document, applying WHATWG tree construction:
@@ -93,7 +94,7 @@ export const parseDocument = (
   withCurrentLimits(
     (limits) => buildDocumentString(input, { ...options, limits }),
     options?.limits,
-  );
+  ).pipe(traced("Html.parseDocument"));
 
 /**
  * Options for {@link parseDocumentFragment}: the HTML options plus the
@@ -151,7 +152,7 @@ export const parseDocumentFragment = (
         limits,
       }),
     options?.limits,
-  );
+  ).pipe(traced("Html.parseDocumentFragment"));
 
 /**
  * Parse a stream of HTML chunks into a full document.
@@ -169,7 +170,7 @@ export const parseDocumentStream =
     withCurrentLimits((limits) => {
       const under = { ...options, limits };
       return buildDocument(input.pipe(tokenize(under)), under);
-    }, options?.limits);
+    }, options?.limits).pipe(traced("Html.parseDocumentStream"));
 
 /**
  * Options for HTML byte input: the HTML options plus a transport-layer encoding hint.
@@ -202,7 +203,7 @@ export const parseDocumentBytes = (
     return Encoding.decodeBytes(input, htmlDecodeOptions(under)).pipe(
       Effect.flatMap((text) => buildDocumentString(text, under)),
     );
-  }, options?.limits);
+  }, options?.limits).pipe(traced("Html.parseDocumentBytes"));
 
 /**
  * Parse a stream of HTML bytes into a full document, detecting the encoding.
@@ -219,7 +220,7 @@ export const parseDocumentBytesStream =
         input.pipe(Encoding.decode(htmlDecodeOptions(under)), tokenize(under)),
         under,
       );
-    }, options?.limits);
+    }, options?.limits).pipe(traced("Html.parseDocumentBytesStream"));
 
 /**
  * The streaming SAX event view of an HTML string.

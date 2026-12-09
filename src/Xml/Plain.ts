@@ -45,6 +45,7 @@ import {
   type SaxEvent,
 } from "../Sax.ts";
 import { withCurrentLimits } from "../internal/limits.ts";
+import { traced } from "../internal/span.ts";
 
 const isDuplicateAttribute = Schema.is(DuplicateAttribute);
 
@@ -376,4 +377,4 @@ export const parsePlain = (
     return Result.isSuccess(lean)
       ? Effect.succeed(lean.success)
       : Effect.fromResult(plainPass(chunks, true, under));
-  }, options?.limits);
+  }, options?.limits).pipe(traced("Xml.parsePlain"));

@@ -29,6 +29,7 @@ import { compile, type CompileOptions, type ModuleSource, type Query } from "./C
 import { importsOf, type UnresolvedImport } from "../internal/xquery/parser/modules.ts";
 import { parseXQuery } from "../internal/xquery/parser/parse.ts";
 import { type XQueryError, xqueryError } from "./Error.ts";
+import { traced } from "../internal/span.ts";
 
 /**
  * How queries reach documents, collections and text resources: `fn:doc`,
@@ -284,7 +285,7 @@ export const evaluate = (
       Option.isSome(resolver),
     );
     return yield* run(program, dynamic, resolver);
-  });
+  }).pipe(traced("XQuery.evaluate"));
 
 /** The sources of the modules `imports` name and the modules they import, fetched through the resolver. */
 const fetchModules = (

@@ -12,6 +12,7 @@ import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as Exit from "effect/Exit";
 import * as P from "effect/Predicate";
 import * as Stream from "effect/Stream";
@@ -38,11 +39,18 @@ const grammars = (doc: string, options: Sax.SaxOptions, size: number) =>
 const located = <E>(exit: Exit.Exit<Iterable<Sax.SaxEvent>, E>) =>
   Exit.map(exit, (events) => plain(Arr.fromIterable(events)));
 
+/** How `effect` ends: its value or its error (without the trace its entry point's span adds). */
+const outcome = <A, E>(effect: Effect.Effect<A, E>) =>
+  Effect.map(
+    Effect.result(effect),
+    Result.match({ onSuccess: Exit.succeed, onFailure: Exit.fail }),
+  );
+
 /** The events `Sax.forEach` hands over (or its failure). */
 const each = (doc: string | Uint8Array, options: Sax.SaxBytesOptions) =>
   Effect.gen(function* () {
     const events: Array<Sax.SaxEvent> = [];
-    const exit = yield* Effect.exit(Sax.forEach(doc, (event) => events.push(event), options));
+    const exit = yield* outcome(Sax.forEach(doc, (event) => events.push(event), options));
     return Exit.map(exit, () => events);
   });
 
@@ -261,8 +269,8 @@ describe("the XML scanner", () => {
       docs,
       (doc) =>
         Effect.gen(function* () {
-          return expect(yield* Effect.exit(Xml.parse(doc)), doc).toStrictEqual(
-            yield* Effect.exit(Stream.make(doc).pipe(Xml.parseStream())),
+          return expect(yield* outcome(Xml.parse(doc)), doc).toStrictEqual(
+            yield* outcome(Stream.make(doc).pipe(Xml.parseStream())),
           );
         }),
       { concurrency: 1, discard: true },
