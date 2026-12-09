@@ -1,18 +1,31 @@
 import { assert, expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
+import * as TestClock from "effect/testing/TestClock";
 import * as Command from "effect/cli/Command";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { Xsd } from "@thomasfosterau/effect-xml";
 import { xsd } from "../src/Cli.ts";
-import { generate, RemoteLocationRefused, StaleOutput } from "../src/Generate.ts";
+import {
+  generate,
+  RemoteFetchTimedOut,
+  RemoteLocationRefused,
+  StaleOutput,
+} from "../src/Generate.ts";
 
 const XS = `xmlns:xs="http://www.w3.org/2001/XMLSchema"`;
 const REMOTE = "https://schemas.example/common.xsd";
+/** Fails with 503 the first time it is asked for, then serves the document. */
+const FLAKY = "https://schemas.example/flaky.xsd";
+/** Never answers. */
+const SLOW = "https://schemas.example/slow.xsd";
 const common = `<xs:schema ${XS}><xs:simpleType name="Code"><xs:restriction base="xs:token"/></xs:simpleType></xs:schema>`;
 
 /** A `fetch` that serves the one remote document, counting the requests. */
@@ -20,8 +33,15 @@ const requests: Array<string> = [];
 const fetchStub: typeof globalThis.fetch = (input) => {
   const url = input instanceof Request ? input.url : String(input);
   requests.push(url);
+  if (url === SLOW)
+    // Never settles: the client gives up on it (and aborts it) when it times out.
+    return Promise.withResolvers<Response>().promise;
+  if (url === FLAKY && requests.filter((r) => r === FLAKY).length === 1)
+    return Promise.resolve(new Response("busy", { status: 503 }));
   return Promise.resolve(
-    url === REMOTE ? new Response(common) : new Response("not found", { status: 404 }),
+    url === REMOTE || url === FLAKY
+      ? new Response(common)
+      : new Response("not found", { status: 404 }),
   );
 };
 
@@ -159,6 +179,84 @@ layer(services)("generate", (it) => {
       expect(fetched).toContain("export const Code = Schema.String;");
       expect(fetched).toContain("export const local = ");
       expect(requests).toContain(REMOTE);
+    }),
+  );
+});
+
+/** A schema in `dir` that includes `location`, with the path to it. */
+const including = (dir: string, location: string) =>
+  Effect.as(
+    write(
+      `${dir}/main.xsd`,
+      `<xs:schema ${XS}><xs:include schemaLocation="${location}"/>` +
+        `<xs:element name="code" type="Code"/></xs:schema>`,
+    ),
+    `${dir}/main.xsd`,
+  );
+
+/**
+ * Run `effect` on the test clock, moving it on by `step` (and letting real
+ * I/O, such as the stubbed `fetch`, run) until it is done.
+ */
+const driven = <A, E, R>(effect: Effect.Effect<A, E, R>, step: Duration.Input) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(effect);
+    const tick: Effect.Effect<void> = Effect.suspend(() =>
+      P.isUndefined(fiber.pollUnsafe())
+        ? TestClock.adjust(step).pipe(
+            Effect.andThen(TestClock.withLive(Effect.sleep("1 millis"))),
+            Effect.andThen(tick),
+          )
+        : Effect.void,
+    );
+    yield* tick;
+    return yield* Fiber.join(fiber);
+  });
+
+layer(services)("generate: remote documents", (it) => {
+  it.effect("a transient failure is retried", () =>
+    Effect.gen(function* () {
+      const written = yield* driven(
+        inTemp((dir) =>
+          Effect.gen(function* () {
+            const main = yield* including(dir, FLAKY);
+            yield* generate({ schema: main, out: `${dir}/a.ts`, remote: true });
+            return yield* read(`${dir}/a.ts`);
+          }),
+        ),
+        "100 millis",
+      );
+      expect(written).toContain("export const Code = Schema.String;");
+      expect(requests.filter((r) => r === FLAKY)).toHaveLength(2);
+    }),
+  );
+
+  it.effect("a status that isn't transient fails at once", () =>
+    Effect.gen(function* () {
+      const missing = "https://schemas.example/missing.xsd";
+      const failure = yield* inTemp((dir) =>
+        Effect.flatMap(including(dir, missing), (main) =>
+          Effect.flip(generate({ schema: main, out: `${dir}/a.ts`, remote: true })),
+        ),
+      );
+      expect(failure._tag).toBe("HttpClientError");
+      expect(requests.filter((r) => r === missing)).toHaveLength(1);
+    }),
+  );
+
+  it.effect("a document that never arrives times out", () =>
+    Effect.gen(function* () {
+      const failure = yield* driven(
+        inTemp((dir) =>
+          Effect.flatMap(including(dir, SLOW), (main) =>
+            Effect.flip(generate({ schema: main, out: `${dir}/a.ts`, remote: true })),
+          ),
+        ),
+        "1 second",
+      );
+      assert.instanceOf(failure, RemoteFetchTimedOut);
+      expect(failure.message).toContain(SLOW);
+      expect(requests.filter((r) => r === SLOW).length).toBeGreaterThan(1);
     }),
   );
 });

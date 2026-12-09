@@ -15,7 +15,7 @@ effect-xml-xsd generate <schema.xsd> -o <out.ts> [options]
 | `-o`, `--out <file>` | The module to write. Its header names the schema relative to it. |
 | `--import-from <module>` | The module the generated code imports the library from (default `@thomasfosterau/effect-xml`). |
 | `--root <expanded name>` | Write a parser only for this global element (`{namespace}local`); repeat for several. All of them by default. |
-| `--remote` | Fetch `xs:include` / `xs:import` locations that are `http:` or `https:` URLs. Without it a remote location is an error. Relative locations are always read from disk, relative to the schema that names them. |
+| `--remote` | Fetch `xs:include` / `xs:import` locations that are `http:` or `https:` URLs. Without it a remote location is an error. Each request times out after 20 seconds, and timeouts, network errors and 408, 429 and 5xx responses are retried three times with backoff; a document that takes more than 60 seconds in all fails with `RemoteFetchTimedOut`. Relative locations are always read from disk, relative to the schema that names them. |
 | `--check` | Write nothing: exit non-zero when the file at `--out` differs from what would be written (or is missing). For keeping a committed module fresh in CI. |
 
 ```sh
