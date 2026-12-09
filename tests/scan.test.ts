@@ -183,23 +183,43 @@ describe("the XML scanner", () => {
     }),
   );
 
-  it.effect("Sax.forEach hands over the events Sax.tokenize streams, and its failure", () =>
-    Effect.forEach(
-      docs,
-      (doc) =>
-        Effect.gen(function* () {
-          expect(located(yield* each(doc, {})), doc).toStrictEqual(
-            located(yield* tokenize(doc, {}, doc.length)),
-          );
-          // (Encoding replaces a lone surrogate: compare with the text the bytes are.)
-          const bytes = new TextEncoder().encode(doc);
-          const text = new TextDecoder().decode(bytes);
-          expect(yield* each(bytes, { positions: false }), doc).toStrictEqual(
-            yield* tokenize(text, { positions: false }, text.length),
-          );
-        }),
-      { concurrency: 1, discard: true },
-    ),
+  it.effect(
+    "Sax.forEach hands over the events Sax.tokenize streams, and its failure, also recovering",
+    () =>
+      Effect.forEach(
+        docs,
+        (doc) =>
+          Effect.gen(function* () {
+            expect(located(yield* each(doc, {})), doc).toStrictEqual(
+              located(yield* tokenize(doc, {}, doc.length)),
+            );
+            expect(located(yield* each(doc, { recover: true })), doc).toStrictEqual(
+              located(yield* tokenize(doc, { recover: true }, doc.length)),
+            );
+            // (Encoding replaces a lone surrogate: compare with the text the bytes are.)
+            const bytes = new TextEncoder().encode(doc);
+            const text = new TextDecoder().decode(bytes);
+            expect(yield* each(bytes, { positions: false }), doc).toStrictEqual(
+              yield* tokenize(text, { positions: false }, text.length),
+            );
+          }),
+        { concurrency: 1, discard: true },
+      ),
+  );
+
+  it.effect(
+    "Sax.forEach, recovering, reads a stray `<` outside the root as Sax.tokenize does",
+    () =>
+      Effect.forEach(
+        ["x < y<r/>", "<r/>x < y", "<r/> <", "<!--c--> < <r/>"],
+        (doc) =>
+          Effect.gen(function* () {
+            expect(located(yield* each(doc, { recover: true })), doc).toStrictEqual(
+              located(yield* tokenize(doc, { recover: true }, doc.length)),
+            );
+          }),
+        { concurrency: 1, discard: true },
+      ),
   );
 
   it.effect("Sax.forEach's position is each event's span.start", () =>

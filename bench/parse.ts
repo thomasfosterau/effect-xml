@@ -5,7 +5,7 @@
  * The input is a generated SpreadsheetML worksheet (the shape of a large
  * XLSX `sheet1.xml`, about 8 MB by default). effect-xml is measured as a SAX
  * stream (whole string and 64 KiB chunks), as bytes, as a DOM (strictly and
- * with `recover: true`, which reads it with the lexer, not directly), with
+ * with `recover: true`), with
  * `dtd: "internal"` (as SAX and DOM, and as a DOM with a DOCTYPE that
  * declares entities the worksheet references), with
  * streaming selection of rows, and validated against a schema for the

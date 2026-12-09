@@ -494,6 +494,11 @@ export class Builder {
    * names (the root itself stays open), and is ignored when none matches.
    */
   private recoverEndTag(rawName: string): void {
+    // Most end tags close the innermost element.
+    if (this.stack.length > 1 && this.stack[this.stack.length - 1]?.rawName === rawName) {
+      this.closeTop();
+      return;
+    }
     Option.map(
       Arr.findLastIndex(this.stack, (frame) => frame.rawName === rawName),
       (index) => {
@@ -568,16 +573,21 @@ const synthesizedRoot = (): XmlElement =>
 const recoverAttributes = (
   attributes: ReadonlyArray<Attribute>,
   resolve: (name: string, at: Span) => QName,
-): Array<XmlAttribute> => {
+): ReadonlyArray<XmlAttribute> => {
+  if (!Arr.isReadonlyArrayNonEmpty(attributes)) return NO_NODES;
   const seen = new Set<string>();
   const list: Array<XmlAttribute> = [];
   for (const a of attributes) {
     const name = resolve(a.name, a.span);
+    if (seen.has(a.name)) continue;
     // An expanded-name key has a space, which no raw name has, so the two never collide.
     const namespace = name.namespace;
-    const keys = Option.isNone(namespace) ? [a.name] : [a.name, `${namespace.value} ${name.local}`];
-    if (keys.some((key) => seen.has(key))) continue;
-    for (const key of keys) seen.add(key);
+    const expanded = Option.isNone(namespace) ? undefined : `${namespace.value} ${name.local}`;
+    if (expanded !== undefined) {
+      if (seen.has(expanded)) continue;
+      seen.add(expanded);
+    }
+    seen.add(a.name);
     list.push(Nodes.attribute(name, a.value));
   }
   return list;

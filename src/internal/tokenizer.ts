@@ -177,15 +177,14 @@ export const runChunks = (
   reuse = false,
 ): SaxError | null => {
   // XML, all of it here: read it directly, and with the lexer only from
-  // where that stops (the events up to there are the same). Not when
-  // recovering: the direct read's checks are strict XML's. With `dtd:
+  // where that stops (the events up to there are the same: recovering, the
+  // direct read stops at anything strict XML would not read). With `dtd:
   // "internal"`, as the lexer reads it until a DOCTYPE declares something
   // (see `Lexer.afterDoctype`): the direct read stops at an internal subset.
   let skip = 0;
   if (
     last === undefined &&
     opts.mode === "xml" &&
-    !opts.recover &&
     (opts.dtd === "ignore" || hasAsciiNames(opts.entities))
   ) {
     const direct = readDirectly(chunks.join(""), opts, f, reuse);

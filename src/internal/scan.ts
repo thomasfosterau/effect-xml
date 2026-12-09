@@ -276,7 +276,7 @@ const skipName = (buf: string, i: number, end: number): number => {
 const startsName = (c: number): boolean => c >= 128 || is(c, NAME_START);
 
 /** Does a `<` followed by `c` open markup: a name, `/`, `!` or `?`? */
-const opensMarkup = (c: number): boolean =>
+export const opensMarkup = (c: number): boolean =>
   startsName(c) || c === SLASH || c === BANG || c === QUESTION;
 
 /**
