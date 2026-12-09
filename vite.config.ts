@@ -473,6 +473,12 @@ export default defineConfig({
         ],
         cache: false,
       },
+      // The `latest` CI leg: only what runs on Node, so the Node-independent
+      // gates run once (create's docs/testing.md).
+      "ci:node": {
+        command: "vp run test:unit && vp run build",
+        cache: false,
+      },
       // The CI type gate: `src` under the native, Effect-patched `tsc`, then
       // the tests and the example under tsconfig.test.json.
       check: {
