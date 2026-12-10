@@ -1,5 +1,33 @@
 # @thomasfosterau/effect-xml
 
+## 0.6.0
+
+### Minor Changes
+
+- [#272](https://github.com/thomasfosterau/effect-xml/pull/272) [`3838cf6`](https://github.com/thomasfosterau/effect-xml/commit/3838cf69356ed2ff12183c72267dcc72676aaf48) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** `Encoding.sniffXml` and `Encoding.sniffHtml` return a `Result<Option<Detected>, UnsupportedEncoding>` (the new `Encoding.Sniffed`). Before, they returned `Detected | NeedMore | UnsupportedEncoding`. `Option.none()` means the sniffer needs more bytes, and an unsupported encoding is the failure. `Encoding.NeedMore` is removed.
+
+  Migrating:
+
+  ```ts
+  // Before
+  const found = Encoding.sniffXml(head, final);
+  if (found === Encoding.NeedMore) return waitForMore();
+  if (found._tag === "UnsupportedEncoding") return fail(found);
+  use(found.encoding);
+
+  // After
+  Result.match(Encoding.sniffXml(head, final), {
+    onFailure: fail,
+    onSuccess: Option.match({ onNone: waitForMore, onSome: (found) => use(found.encoding) }),
+  });
+  ```
+
+### Patch Changes
+
+- [#268](https://github.com/thomasfosterau/effect-xml/pull/268) [`a441352`](https://github.com/thomasfosterau/effect-xml/commit/a4413523707ed5512d9ab3ba916a2292a7200a11) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The public entry points open a tracing span named after themselves (`Xml.parse`, `Html.parseDocument`, `Sax.tokenize`, `Xsd.compile`, `Xsd.validate`, `XQuery.evaluate`, `XQuery.stream` and the rest), so a trace shows which document or query failed.
+
+- [#271](https://github.com/thomasfosterau/effect-xml/pull/271) [`8b10528`](https://github.com/thomasfosterau/effect-xml/commit/8b10528cb5af71a89043b3192efb485c200b5e57) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `recover: true` reads complete input as fast as a strict parse: `Xml.parse` and `Sax.forEach` read it directly up to the first thing that needs repair, rather than always through the lexer. The events and trees are unchanged.
+
 ## 0.5.0
 
 ### Minor Changes
