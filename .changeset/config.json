@@ -8,7 +8,7 @@
   ],
   "format": false,
   "commit": false,
-  "fixed": [],
+  "fixed": [["@thomasfosterau/*"]],
   "linked": [],
   "access": "public",
   "baseBranch": "trunk",
