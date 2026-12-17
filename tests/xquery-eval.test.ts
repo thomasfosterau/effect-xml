@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import { Xml, XQuery } from "../src/index.ts";
+import { attempt } from "../src/internal/xquery/eval/raise.ts";
 import { some, success } from "./support/narrow.ts";
 
 const docFx = Xml.parse(
@@ -52,6 +53,9 @@ const error = (query: string, options?: XQuery.EvaluateOptions) =>
     assert(Exit.isFailure(exit), `${query} should fail`);
     return some(Exit.findErrorOption(exit));
   });
+
+const nestedCall = (n: number) =>
+  `declare function local:f($n) { if ($n = 0) then 0 else local:f($n - 1) + 1 }; local:f(${n})`;
 
 const code = (query: string) =>
   Effect.gen(function* () {
@@ -737,6 +741,42 @@ describe("evaluate", () => {
       );
     }),
   );
+
+  it.effect("maxCallDepth bounds user-function recursion deterministically", () =>
+    Effect.gen(function* () {
+      // n + 1 active calls: 101 calls fit a limit of 101, 102 do not.
+      expect(yield* values(nestedCall(100), { maxCallDepth: 101 })).toEqual(["100"]);
+      expect((yield* error(nestedCall(101), { maxCallDepth: 101 })).code.local).toBe("XPDY0130");
+      // Sequential calls release their depth when they return.
+      expect(yield* values(nestedCall(5), { maxCallDepth: 6 })).toEqual(["5"]);
+      // An inline function call counts too.
+      expect(
+        (yield* error("let $f := function($n) { $n } return $f(1)", { maxCallDepth: 0 })).code
+          .local,
+      ).toBe("XPDY0130");
+      expect(
+        yield* values("let $f := function($n) { $n } return $f(1)", { maxCallDepth: 1 }),
+      ).toEqual(["1"]);
+    }),
+  );
+
+  it("treats SpiderMonkey's InternalError: too much recursion as XPDY0130", () => {
+    const internal = Object.assign(new RangeError("too much recursion"), { name: "InternalError" });
+    const outcome = attempt(() => {
+      throw internal;
+    });
+    assert(Result.isFailure(outcome));
+    expect(
+      Result.isFailure(outcome) && "code" in outcome.failure ? outcome.failure.code.local : "ok",
+    ).toBe("XPDY0130");
+    const v8 = attempt(() => {
+      throw new RangeError("Maximum call stack size exceeded");
+    });
+    assert(Result.isFailure(v8));
+    expect(Result.isFailure(v8) && "code" in v8.failure ? v8.failure.code.local : "ok").toBe(
+      "XPDY0130",
+    );
+  });
 });
 
 describe("review findings", () => {

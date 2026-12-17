@@ -223,6 +223,10 @@ export interface Dynamic {
   readonly defaultLanguage: string;
   /** The environment variables `fn:environment-variable` reads, by name. */
   readonly environment: Readonly<Record<string, string>>;
+  /** The deepest a query may nest user function calls before `err:XPDY0130`. */
+  readonly maxCallDepth: number;
+  /** How many user function calls are active now. */
+  callDepth: number;
 }
 
 /** A resource from the cache; otherwise evaluation stops to have the host fetch it, or fails if it can't. */
