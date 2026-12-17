@@ -90,7 +90,7 @@ import {
   type LazyCode,
 } from "./lazy.ts";
 import { axisStepCode, filterCode, pathCode } from "./path.ts";
-import { catching, notImplemented, orElse, raise, raiseError, unwrap } from "./raise.ts";
+import { catching, notImplemented, orElse, raise, raiseError, unwrap, withCall } from "./raise.ts";
 import {
   anySequence,
   arityOf,
@@ -524,11 +524,13 @@ const callUser = (
     );
   });
   const body = f.body ?? raise("XPST0017", `${f.name.qualified} has no body`, offset);
-  return coerce(
-    f.signature.result,
-    body(new Ctx(undefined, 0, 0, frame, dyn)),
-    `the result of ${f.name.qualified}`,
-    offset,
+  return withCall(dyn, offset, () =>
+    coerce(
+      f.signature.result,
+      body(new Ctx(undefined, 0, 0, frame, dyn)),
+      `the result of ${f.name.qualified}`,
+      offset,
+    ),
   );
 };
 
@@ -955,11 +957,8 @@ const inlineFunction = (
             e.offset,
           );
         });
-        return coerce(
-          sig.result,
-          body(new Ctx(undefined, 0, 0, frame, dyn)),
-          "the result",
-          e.offset,
+        return withCall(dyn, e.offset, () =>
+          coerce(sig.result, body(new Ctx(undefined, 0, 0, frame, dyn)), "the result", e.offset),
         );
       }),
     ];

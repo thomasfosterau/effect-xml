@@ -20,7 +20,11 @@ export interface DynamicOptions {
   readonly environment?: Readonly<Record<string, string>>;
   readonly currentDateTime?: Date;
   readonly defaultLanguage?: string;
+  readonly maxCallDepth?: number;
 }
+
+/** Default maximum depth of active user function calls. */
+export const defaultMaxCallDepth = 1000;
 
 const clarkKey = (name: string): string => (name.startsWith("{") ? name : `{}${name}`);
 
@@ -58,6 +62,8 @@ export const dynamicContext = (
         implicitTimezone: tz,
         defaultLanguage: options.defaultLanguage ?? "en",
         environment: options.environment ?? {},
+        maxCallDepth: options.maxCallDepth ?? defaultMaxCallDepth,
+        callDepth: 0,
       };
     },
   );
