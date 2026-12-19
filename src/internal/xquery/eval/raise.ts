@@ -17,6 +17,7 @@
  * point and finds the resource.
  */
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { QName } from "../../../Name.ts";
@@ -98,10 +99,35 @@ export const attempt = <A>(run: () => A): Result.Result<A, XQueryError | Suspend
     return Result.succeed(run());
   } catch (e) {
     if (isXQueryError(e) || e instanceof Suspend) return Result.fail(e);
-    // The engine's own call stack ran out.
-    if (e instanceof RangeError && e.message.includes("call stack"))
-      return Result.fail(xqueryError("XPDY0130", "the query recursed too deeply"));
+    // The engine's own call stack ran out: V8/JSC throw RangeError,
+    // SpiderMonkey throws a non-standard InternalError.
+    const overflow = (): boolean => {
+      if (e instanceof RangeError && e.message.includes("call stack")) return true;
+      if (!P.isObject(e)) return false;
+      const name = e.name;
+      const message = e.message;
+      return name === "InternalError" && P.isString(message) && /too much recursion/i.test(message);
+    };
+    if (overflow()) return Result.fail(xqueryError("XPDY0130", "the query recursed too deeply"));
     throw e;
+  }
+};
+
+/** The call-depth fields of the dynamic context. */
+export interface CallDepth {
+  readonly maxCallDepth: number;
+  callDepth: number;
+}
+
+/** Run a user function body inside the call-depth limit, failing with `err:XPDY0130` past it. */
+export const withCall = <A>(dyn: CallDepth, offset: number | undefined, run: () => A): A => {
+  if (dyn.callDepth >= dyn.maxCallDepth)
+    raise("XPDY0130", `the query recursed deeper than ${dyn.maxCallDepth} calls`, offset);
+  dyn.callDepth += 1;
+  try {
+    return run();
+  } finally {
+    dyn.callDepth -= 1;
   }
 };
 

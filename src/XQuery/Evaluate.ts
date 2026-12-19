@@ -169,6 +169,16 @@ export interface EvaluateOptions {
    * @category evaluating
    */
   readonly defaultLanguage?: string;
+  /**
+   * The deepest a query may nest user function calls (declared or inline)
+   * before it fails with `err:XPDY0130` (default 1000). An explicit limit is
+   * deterministic on every JavaScript engine, unlike waiting for the host's
+   * call stack to run out.
+   *
+   * @since 0.6.1
+   * @category evaluating
+   */
+  readonly maxCallDepth?: number;
   /** How to compile query text: the static context's options. */
   readonly compile?: CompileOptions;
 }
