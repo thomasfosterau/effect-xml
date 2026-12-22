@@ -4,7 +4,8 @@ import * as Effect from "effect/Effect";
 import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-import { Encoding, Html, Limits, Sax, Xml, type SaxError } from "../src/index.ts";
+import { Encoding, Html, Limits, Sax, Xml } from "../src/index.ts";
+import type { SaxError } from "../src/Error.ts";
 import { splitEvery } from "./support/chunks.ts";
 import { some } from "./support/narrow.ts";
 

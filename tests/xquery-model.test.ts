@@ -11,7 +11,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { QName, Xml, XQuery } from "../src/index.ts";
+import { Xml, XQuery } from "../src/index.ts";
+import { QName } from "../src/Name.ts";
 import { at, failure, some, success } from "./support/narrow.ts";
 
 const T = XQuery.AtomicTypes;

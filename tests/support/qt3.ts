@@ -32,7 +32,8 @@ import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { Encoding, Namespaces, Xml, XQuery } from "../../src/index.ts";
+import { Encoding, Xml, XQuery } from "../../src/index.ts";
+import { Namespaces } from "../../src/Name.ts";
 import * as Fixtures from "./fixtures.ts";
 import { maybe } from "./maybe.ts";
 

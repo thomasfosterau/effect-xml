@@ -5,15 +5,9 @@ import * as Eq from "effect/Equal";
 import * as Hash from "effect/Hash";
 import * as R from "effect/Record";
 import * as Schema from "effect/Schema";
-import {
-  advance,
-  makePosition,
-  MismatchedEndTag,
-  origin,
-  Sax,
-  showPosition,
-  Xml,
-} from "../src/index.ts";
+import { Sax, Xml } from "../src/index.ts";
+import { MismatchedEndTag } from "../src/Error.ts";
+import { advance, makePosition, origin, showPosition } from "../src/Position.ts";
 import { at } from "./support/narrow.ts";
 import { plain } from "./support/plain.ts";
 

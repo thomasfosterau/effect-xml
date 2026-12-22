@@ -10,7 +10,7 @@ Spans are lazy, so events cost little when nobody reads them: an event's `span` 
 
 ## Names
 
-Names are branded (`TagName`, `AttrName`, `QName`). They are in the `Name` namespace, and positions in the `Position` namespace, both importable from the root entry `@thomasfosterau/effect-xml` or from their own subpaths (`@thomasfosterau/effect-xml/Name`, `@thomasfosterau/effect-xml/Position`). The flat re-exports from the root (`QName`, `origin`, …) still work in 0.4 but are deprecated.
+Names are branded (`TagName`, `AttrName`, `QName`). They are in the `Name` namespace, and positions in the `Position` namespace, both importable from the root entry `@thomasfosterau/effect-xml` or from their own subpaths (`@thomasfosterau/effect-xml/Name`, `@thomasfosterau/effect-xml/Position`).
 
 ```ts
 import { Name } from "@thomasfosterau/effect-xml";

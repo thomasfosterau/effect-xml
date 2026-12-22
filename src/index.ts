@@ -101,34 +101,3 @@ export * as Name from "./Name.ts";
  * @category modules
  */
 export * as Position from "./Position.ts";
-
-/**
- * The tagged parse errors and the `SaxError` union, flat.
- *
- * @deprecated Use the `XmlError` namespace (or the `./XmlError` subpath).
- * These flat re-exports go in the next minor release.
- * @since 0.1.0
- * @category errors
- */
-export * from "./Error.ts";
-
-/**
- * Branded names, qualified names and the reserved namespace URIs, flat.
- *
- * @deprecated Use the `Name` namespace (or the `./Name` subpath). These flat
- * re-exports go in the next minor release.
- * @since 0.1.0
- * @category names
- */
-export * from "./Name.ts";
-
-/**
- * Source positions and spans, flat. The `Position` type is now
- * `Position.Position`: the namespace takes its name.
- *
- * @deprecated Use the `Position` namespace (or the `./Position` subpath).
- * These flat re-exports go in the next minor release.
- * @since 0.1.0
- * @category positions
- */
-export * from "./Position.ts";
