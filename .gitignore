@@ -154,3 +154,6 @@ docs/api/
 # QT3's shared source documents (vendored fixtures, see tests/fixtures/qt3/README.md).
 !tests/fixtures/qt3/docs/
 .vitest/
+
+# Alchemy's local cache (alchemy.run.ts).
+.alchemy/
