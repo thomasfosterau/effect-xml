@@ -15,7 +15,7 @@ import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
-import { htmlLegacyEntities, htmlNamedEntities } from "./htmlEntities.generated.ts";
+import { htmlLegacyEntities } from "./htmlEntities.generated.ts";
 
 /** A named-entity table: replacement text keyed by name, without the `&` and `;`. */
 export interface EntityTable {
@@ -29,15 +29,6 @@ export const xmlEntities: EntityTable = {
   gt: ">",
   quot: '"',
   apos: "'",
-};
-
-/**
- * XML predefined entities plus the complete WHATWG named character reference set
- * (~2,125 entries), keyed by name without the trailing `;`.
- */
-export const htmlEntities: EntityTable = {
-  ...htmlNamedEntities,
-  ...xmlEntities,
 };
 
 /** The legacy subset of names that may appear without a trailing semicolon. */

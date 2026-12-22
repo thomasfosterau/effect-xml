@@ -41,7 +41,7 @@ import {
   type Attribute,
   decodeOptions,
   type ResolvedOptions,
-  resolveSaxOptions,
+  resolveXmlOptions,
   type SaxEvent,
 } from "../Sax.ts";
 import { withCurrentLimits } from "../internal/limits.ts";
@@ -324,7 +324,7 @@ const plainPass = (
   let last: Position = origin;
   const failure = runChunks(
     chunks,
-    resolveSaxOptions({ ...options, mode: "xml", positions }),
+    resolveXmlOptions({ ...options, positions }),
     (ev) => {
       last = ev.span.end;
       return builder.accept(ev);
@@ -361,7 +361,7 @@ export const parsePlain = (
     const chunks: Chunks = P.isString(input)
       ? { chunks: [input] }
       : decodeChunks(input, decodeOptions({ ...under, mode: "xml" }));
-    const opts = resolveSaxOptions({ ...under, mode: "xml" });
+    const opts = resolveXmlOptions(under);
     if (options?.strict === false && opts.dtd === "ignore") {
       if (chunks.failure !== undefined) return Effect.fail(chunks.failure);
       const text = chunks.chunks.join("");

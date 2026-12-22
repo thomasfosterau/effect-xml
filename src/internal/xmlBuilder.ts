@@ -29,7 +29,7 @@ import { NO_SPAN } from "./scan.ts";
 import {
   type Attribute,
   type ResolvedOptions,
-  resolveSaxOptions,
+  resolveXmlOptions,
   type SaxEvent,
   type SaxOptions,
 } from "../Sax.ts";
@@ -613,7 +613,7 @@ export const buildChunks = (
     // `strict: false`: build from a lenient pass; if it fails at all, the
     // strict passes below report the failure exactly. Not when recovering,
     // which the lenient reader does not.
-    const opts = resolveSaxOptions(saxOptions);
+    const opts = resolveXmlOptions(saxOptions);
     if (
       !strict &&
       !opts.recover &&
@@ -654,7 +654,7 @@ const buildPass = (
   let last: Span = NO_SPAN;
   const error = runChunks(
     chunks,
-    resolveSaxOptions(lean ? { ...saxOptions, positions: false } : saxOptions),
+    resolveXmlOptions(lean ? { ...saxOptions, positions: false } : saxOptions),
     (ev) => {
       last = ev.span;
       return builder.accept(ev);

@@ -10,7 +10,8 @@
  * `@thomasfosterau/effect-parse` are peers and stay external, so a budget
  * measures this package's code alone. A case fails when its minified size
  * goes over the budget, or when the output contains a marker of code it
- * should never pull in: XQuery's error codes or the XSD datatype table.
+ * should never pull in: XQuery's error codes, the XSD datatype table, or the
+ * HTML named entity table.
  *
  * A budget may come down when a change shrinks a case; raise one only with
  * the reason in the PR.
@@ -29,6 +30,7 @@ const root = `${import.meta.dirname}/..`;
 const markers = {
   XQuery: "XPST0003",
   XSD: "gYearMonth",
+  HTML: "CounterClockwiseContourIntegral",
 } as const;
 
 type Marker = keyof typeof markers;
@@ -54,8 +56,8 @@ export const run = (s) => Sax.forEach(s, () => {});`,
     name: "Xml.parse",
     source: `import * as Xml from "./dist/Xml.js";
 export const run = (s) => Xml.parse(s);`,
-    budget: 123_000,
-    excludes: ["XQuery", "XSD"],
+    budget: 87_000,
+    excludes: ["XQuery", "XSD", "HTML"],
   },
 ];
 
