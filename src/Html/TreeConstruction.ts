@@ -1385,10 +1385,10 @@ class HtmlTreeBuilder {
     }
   }
 
-  private ensureHead(): void {
+  private ensureHead(attrs: Array<HtmlAttribute> = []): void {
     this.ensureHtml();
     if (Option.isNone(this.headEl)) {
-      this.headEl = Option.some(this.insertElement("head", []));
+      this.headEl = Option.some(this.insertElement("head", attrs));
       this.mode = "inHead";
     }
   }
@@ -1592,7 +1592,7 @@ class HtmlTreeBuilder {
       return;
     }
     if (name === "head") {
-      this.ensureHead();
+      this.ensureHead(attrs);
       return;
     }
     if (name === "body") {
