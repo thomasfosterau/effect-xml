@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-import { Html, Limits, Sax, Xml, type SaxError } from "../src/index.ts";
+import { Encoding, Html, Limits, Sax, Xml, type SaxError } from "../src/index.ts";
 import { splitEvery } from "./support/chunks.ts";
 import { some } from "./support/narrow.ts";
 
@@ -198,11 +198,46 @@ describe("Limits.CurrentLimits", () => {
     ["Html.parseFragment", Html.parseFragment(divs)],
     ["Html.parseDocumentBytes", Html.parseDocumentBytes(new TextEncoder().encode(divs))],
     ["Html.parseDocumentStream", Stream.make(divs).pipe(Html.parseDocumentStream())],
+    ["Html.buildDocument", Html.buildDocument(Sax.tokenizeString(divs, { mode: "html" }))],
+    ["Html.buildDocumentString", Html.buildDocumentString(divs)],
+    ["Html.buildFragmentString", Html.buildFragmentString(divs, Html.parseFragmentContext("body"))],
+    ["Html.buildFragment", Html.buildFragment(Sax.tokenizeString(divs, { mode: "html" }))],
   ] as const)("%s reads the limits an application provides", ([, effect]) =>
     Effect.gen(function* () {
       const e = yield* limitFailure(effect.pipe(shallow));
       expect(e.limit).toBe("maxDepth");
       expect(e.max).toBe(3);
+    }),
+  );
+
+  it.effect("Encoding.decode and Encoding.decodeBytes read the current maxTotalBytes", () =>
+    Effect.gen(function* () {
+      const tiny = Effect.provideService(Limits.CurrentLimits, {
+        ...Limits.defaultLimits,
+        maxTotalBytes: 8,
+      });
+      const bytes = new TextEncoder().encode("<a>hello</a>");
+      const streamed = yield* limitFailure(
+        Stream.make(bytes).pipe(Encoding.decode(), Stream.runDrain).pipe(tiny),
+      );
+      expect(streamed.limit).toBe("maxTotalBytes");
+      expect(streamed.max).toBe(8);
+      const whole = yield* limitFailure(Encoding.decodeBytes(bytes).pipe(tiny));
+      expect(whole.limit).toBe("maxTotalBytes");
+      expect(whole.max).toBe(8);
+    }),
+  );
+
+  it.effect("decodeBytes's own maxTotalBytes wins over the current one", () =>
+    Effect.gen(function* () {
+      const tiny = Effect.provideService(Limits.CurrentLimits, {
+        ...Limits.defaultLimits,
+        maxTotalBytes: 8,
+      });
+      const text = yield* Encoding.decodeBytes(new TextEncoder().encode("<a>hello</a>"), {
+        maxTotalBytes: 1024,
+      }).pipe(tiny);
+      expect(text).toBe("<a>hello</a>");
     }),
   );
 

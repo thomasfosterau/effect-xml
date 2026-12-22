@@ -23,6 +23,7 @@ import type * as Stream from "effect/Stream";
 import type { SaxError } from "../Error.ts";
 import { resolveLimits, type Limits } from "../Limits.ts";
 import { depthExceeded } from "../internal/guard.ts";
+import { withCurrentLimits } from "../internal/limits.ts";
 import * as Nodes from "../internal/nodes.ts";
 import { acceptAll } from "../internal/unwind.ts";
 import type { SaxEvent } from "../Sax.ts";
@@ -145,8 +146,12 @@ export const buildFragment = <E, R>(
   events: Stream.Stream<SaxEvent, E, R>,
   options?: { readonly limits?: Partial<Limits> },
 ): Effect.Effect<ReadonlyArray<HtmlNode>, SaxError | E, R> =>
-  Effect.gen(function* () {
-    const builder = new FragmentBuilder(resolveLimits(options?.limits));
-    yield* acceptAll(events, (ev) => builder.accept(ev));
-    return builder.finish();
-  });
+  withCurrentLimits(
+    (limits) =>
+      Effect.gen(function* () {
+        const builder = new FragmentBuilder(resolveLimits(limits));
+        yield* acceptAll(events, (ev) => builder.accept(ev));
+        return builder.finish();
+      }),
+    options?.limits,
+  );

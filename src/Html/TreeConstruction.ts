@@ -27,6 +27,7 @@ import { origin, type Span } from "../Position.ts";
 import { resolveSaxOptions, type SaxEvent } from "../Sax.ts";
 import { convert as convertLexEvent } from "../internal/convert.ts";
 import { depthExceeded, Guard } from "../internal/guard.ts";
+import { withCurrentLimits } from "../internal/limits.ts";
 import * as Nodes from "../internal/nodes.ts";
 import { acceptAll, tryDrive } from "../internal/unwind.ts";
 import { isFault, type LexEvent, Lexer } from "../internal/lexer.ts";
@@ -3013,14 +3014,18 @@ export const buildDocument = <E, R>(
     readonly scripting?: boolean;
   },
 ): Effect.Effect<HtmlDocument, SaxError | E, R> =>
-  Effect.gen(function* () {
-    const builder = new HtmlTreeBuilder({
-      limits: resolveLimits(options?.limits),
-      scripting: options?.scripting ?? false,
-    });
-    yield* acceptAll(events, (ev) => builder.accept(ev));
-    return builder.finish();
-  });
+  withCurrentLimits(
+    (limits) =>
+      Effect.gen(function* () {
+        const builder = new HtmlTreeBuilder({
+          limits: resolveLimits(limits),
+          scripting: options?.scripting ?? false,
+        });
+        yield* acceptAll(events, (ev) => builder.accept(ev));
+        return builder.finish();
+      }),
+    options?.limits,
+  );
 
 /** Options for the coupled string drivers. */
 interface StringBuildOptions {
@@ -3041,8 +3046,8 @@ const runCoupled = <A>(
   context: FragmentContext | undefined,
   result: (builder: HtmlTreeBuilder) => A,
 ): Effect.Effect<A, SaxError> =>
-  Effect.suspend(() => {
-    const opts = resolveSaxOptions({ ...options, mode: "html" });
+  withCurrentLimits((limits) => {
+    const opts = resolveSaxOptions({ ...options, limits, mode: "html" });
     const lexer = new Lexer({
       mode: "html",
       entities: opts.entities,
@@ -3079,7 +3084,7 @@ const runCoupled = <A>(
       return null;
     });
     return failed === null ? Effect.succeed(result(builder)) : Effect.fail(failed);
-  });
+  }, options?.limits);
 
 /**
  * Build an HTML document from a string with the tokenizer and tree builder
