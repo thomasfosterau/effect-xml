@@ -329,7 +329,10 @@ export class Dtd implements EntityResolver {
   /** Internal general entities: the literal value, with character references expanded. */
   private readonly entities = MutableHashMap.empty<string, string>();
   private readonly external = MutableHashSet.empty<string>();
-  private readonly attlists = MutableHashMap.empty<string, Array<AttributeDecl>>();
+  private readonly attlists = MutableHashMap.empty<
+    string,
+    MutableHashMap.MutableHashMap<string, AttributeDecl>
+  >();
   private readonly markup = MutableHashMap.empty<string, boolean>();
   /** Replacement text added so far. */
   private expanded = 0;
@@ -393,16 +396,17 @@ export class Dtd implements EntityResolver {
 
   private declareAttlist(decl: Extract<Decl, { _tag: "Attlist" }>): DeclarationError | null {
     const list = Option.getOrElse(MutableHashMap.get(this.attlists, decl.element), () => {
-      const fresh: Array<AttributeDecl> = [];
+      const fresh = MutableHashMap.empty<string, AttributeDecl>();
       MutableHashMap.set(this.attlists, decl.element, fresh);
       return fresh;
     });
     return Option.getOrNull(
       Arr.findFirst(decl.attributes, (a) => {
-        // The first declaration of an attribute wins too.
-        if (list.some((x) => x.name === a.name)) return Option.none();
+        // The first declaration of an attribute wins too, so a name already
+        // declared is skipped before its default is expanded.
+        if (MutableHashMap.has(list, a.name)) return Option.none();
         if (a.value === null) {
-          list.push({ name: a.name, tokenized: a.tokenized, value: null });
+          MutableHashMap.set(list, a.name, { name: a.name, tokenized: a.tokenized, value: null });
           return Option.none();
         }
         const expanded = this.expand(a.value, true, []);
@@ -411,7 +415,7 @@ export class Dtd implements EntityResolver {
             offset: 0,
             expected: `a valid default for attribute "${a.name}" (${expanded.reason})`,
           });
-        list.push({
+        MutableHashMap.set(list, a.name, {
           name: a.name,
           tokenized: a.tokenized,
           value: a.tokenized ? collapse(expanded) : expanded,
@@ -571,8 +575,8 @@ export class Dtd implements EntityResolver {
     return P.isString(inner) ? out + inner : inner;
   }
 
-  /** The attributes declared for an element. */
-  attributes(element: string): ReadonlyArray<AttributeDecl> | undefined {
+  /** The attributes declared for an element, by name, in declaration order. */
+  attributes(element: string): MutableHashMap.MutableHashMap<string, AttributeDecl> | undefined {
     return Option.getOrUndefined(MutableHashMap.get(this.attlists, element));
   }
 }

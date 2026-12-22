@@ -15,6 +15,7 @@ import { collapse, type Dtd } from "./dtd.ts";
 import type { ExpansionFailure } from "./entities.ts";
 import * as Arr from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
+import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import {
@@ -174,16 +175,18 @@ export const applyDefaults = (
 ): LexEvent => {
   const decls = dtd.attributes(ev.name);
   if (decls === undefined) return ev;
+  const present = Arr.reduce(ev.attributes, MutableHashSet.empty<string>(), (names, a) =>
+    MutableHashSet.add(names, a.name),
+  );
   const attributes = ev.attributes.map((a) => {
-    const decl = decls.find((d) => d.name === a.name);
-    return decl?.tokenized === true ? { ...a, value: collapse(a.value) } : a;
+    const decl = MutableHashMap.get(decls, a.name);
+    return Option.isSome(decl) && decl.value.tokenized ? { ...a, value: collapse(a.value) } : a;
   });
   // Each declared default the element lacks, in declaration order (the first
   // declaration of a name wins).
-  const withDefaults = Arr.reduce(decls, attributes, (present, d) =>
-    d.value === null || present.some((a) => a.name === d.name)
-      ? present
-      : [...present, { name: unsafeAttrName(d.name), value: d.value, span: ev.span }],
-  );
-  return { ...ev, attributes: withDefaults };
+  MutableHashMap.forEach(decls, (d) => {
+    if (d.value !== null && !MutableHashSet.has(present, d.name))
+      attributes.push({ name: unsafeAttrName(d.name), value: d.value, span: ev.span });
+  });
+  return { ...ev, attributes };
 };
