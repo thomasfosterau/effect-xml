@@ -33,6 +33,8 @@ import {
   UnsupportedEncoding,
   type DecodeError,
 } from "./Error.ts";
+import { withCurrentLimits, withCurrentLimitsStream } from "./internal/limits.ts";
+import { defaultLimits, type Limits } from "./Limits.ts";
 
 /** `f(0) … f(n - 1)`; unlike `Arr.makeBy`, which clamps `n` to at least 1, empty for `n = 0`. */
 const times = <A>(n: number, f: (i: number) => A): Array<A> =>
@@ -532,9 +534,19 @@ const concat = (a: Uint8Array, b: Uint8Array): Uint8Array => {
 export interface DecodeOptions extends SniffOptions {
   /** `"xml"` (default) sniffs per XML 1.0 Appendix F and decodes strictly; `"html"` per WHATWG, leniently. */
   readonly mode?: "xml" | "html";
-  /** Fail with {@link LimitExceeded} once the input is longer than this many bytes. */
+  /**
+   * Fail with {@link LimitExceeded} once the input is longer than this many
+   * bytes. Defaults to the current {@link Limits.CurrentLimits}' `maxTotalBytes`
+   * (1 GiB with the default limits); pass `Infinity` for no limit.
+   */
   readonly maxTotalBytes?: number;
 }
+
+/** The options with the size limit in effect: the call's own, or the current one. */
+const withLimit = (limits: Partial<Limits>, options?: DecodeOptions): DecodeOptions => ({
+  maxTotalBytes: limits.maxTotalBytes ?? defaultLimits.maxTotalBytes,
+  ...options,
+});
 
 /** @internal The decoding state machine behind {@link decode}. */
 export class ByteDecoder {
@@ -623,12 +635,14 @@ export const decode =
   <E, R>(
     input: Stream.Stream<Uint8Array, E, R>,
   ): Stream.Stream<string, E | DecodeError | LimitExceeded, R> =>
-    Stream.suspend(() => {
-      const decoder = new ByteDecoder(options);
-      const body = input.pipe(Stream.mapEffect((chunk) => lift(decoder.write(chunk))));
-      const tail = Stream.fromEffect(Effect.suspend(() => lift(decoder.end())));
-      return Stream.concat(body, tail).pipe(Stream.filter(Str.isNonEmpty));
-    });
+    withCurrentLimitsStream((limits) =>
+      Stream.suspend(() => {
+        const decoder = new ByteDecoder(withLimit(limits, options));
+        const body = input.pipe(Stream.mapEffect((chunk) => lift(decoder.write(chunk))));
+        const tail = Stream.fromEffect(Effect.suspend(() => lift(decoder.end())));
+        return Stream.concat(body, tail).pipe(Stream.filter(Str.isNonEmpty));
+      }),
+    );
 
 /**
  * Decode a complete byte array into text, detecting the encoding.
@@ -640,10 +654,12 @@ export const decodeBytes = (
   bytes: Uint8Array,
   options?: DecodeOptions,
 ): Effect.Effect<string, DecodeError | LimitExceeded> =>
-  Effect.suspend(() => {
-    const decoder = new ByteDecoder(options);
-    const first = decoder.write(bytes);
-    if (!P.isString(first)) return Effect.fail(first);
-    const rest = decoder.end();
-    return P.isString(rest) ? Effect.succeed(first + rest) : Effect.fail(rest);
-  });
+  withCurrentLimits((limits) =>
+    Effect.suspend(() => {
+      const decoder = new ByteDecoder(withLimit(limits, options));
+      const first = decoder.write(bytes);
+      if (!P.isString(first)) return Effect.fail(first);
+      const rest = decoder.end();
+      return P.isString(rest) ? Effect.succeed(first + rest) : Effect.fail(rest);
+    }),
+  );
