@@ -2,8 +2,8 @@
 
 Releases use [Changesets](https://github.com/changesets/changesets) and npm [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC); there is no `NPM_TOKEN`.
 
-1. Add a changeset with your change (`pnpm changeset`).
-2. On merge to `trunk`, the [Release](../.github/workflows/release.yml) workflow opens or updates a "chore: version packages" PR (`pnpm run version`: `changeset version`, then `vp fmt` since `.changeset/config.json` sets `"format": false`).
+1. Add a changeset with your change (`vp exec changeset`).
+2. On merge to `trunk`, the [Release](../.github/workflows/release.yml) workflow opens or updates a "chore: version packages" PR (`vp run changeset:version`: `changeset version`, then `vp fmt` since `.changeset/config.json` sets `"format": false`, then `vp install --lockfile-only`).
 3. Merging that PR runs `vp run release` (a `vite.config.ts` task; there is no publish script) in the protected `release` environment: the build, then `vp pm publish -r --access public --no-git-checks -- --ignore-scripts` (pnpm skips a version npm already has and the private `packages/cli`, and does the OIDC exchange itself), then `changeset git-tag`, which tags each new version and reports the tags to the Changesets action; the action pushes them and creates the GitHub releases. A failed publish stops before tagging. pnpm attaches provenance only once the repository is public.
 
 `vp run release:dry-run` builds and lists what would be published, without publishing or tagging.
