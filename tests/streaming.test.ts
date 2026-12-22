@@ -1,9 +1,10 @@
-import { describe, expect } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as P from "effect/Predicate";
 import * as Stream from "effect/Stream";
-import { Sax } from "../src/index.ts";
+import { Sax, Xml } from "../src/index.ts";
 import { narrowAt } from "./support/narrow.ts";
 import { plain } from "./support/plain.ts";
 
@@ -130,6 +131,73 @@ describe("Sax — true incremental streaming", () => {
     Effect.gen(function* () {
       const evs = yield* collectChunks(["<a>x &a", "mp; y</a>"]);
       expect(narrowAt(evs, 1, Sax.isText).data).toBe("x & y");
+    }),
+  );
+
+  it.effect("a lone surrogate fails the same way however the input is chunked", () =>
+    Effect.gen(function* () {
+      // Each document with the offset of the surrogate that XML does not allow.
+      const cases: ReadonlyArray<readonly [doc: string, offset: number]> = [
+        ["<a>\uD800</a>", 3],
+        ["<a>\uDC00</a>", 3],
+        ['<a b="\uD800"/>', 6],
+        ['<a b="\uDC00"/>', 6],
+        ["<a><!--\uD800--></a>", 7],
+        ["<a><![CDATA[\uDC00]]></a>", 12],
+        ["<a>\uD800\uD800\uDC00</a>", 3],
+        ["<a>ok\uD800", 5],
+      ];
+      yield* Effect.forEach(
+        cases,
+        ([doc, offset]) =>
+          Effect.gen(function* () {
+            const whole = yield* Effect.flip(tokenizeChunks([doc]));
+            assert(
+              P.isTagged(whole, "UnexpectedCharacter"),
+              `expected UnexpectedCharacter: ${doc}`,
+            );
+            expect(whole.position.offset).toBe(offset);
+            const viaDom = yield* Effect.flip(Xml.parse(doc));
+            assert(P.isTagged(viaDom, "UnexpectedCharacter"), `Xml.parse: ${doc}`);
+            expect(viaDom.position.offset).toBe(offset);
+            // Split in two at every position, and one code unit at a time.
+            const chunkings: ReadonlyArray<ReadonlyArray<string>> = [
+              ...Arr.map(Arr.range(1, doc.length - 1), (i) => [doc.slice(0, i), doc.slice(i)]),
+              splitEvery(doc, 1),
+            ];
+            yield* Effect.forEach(
+              chunkings,
+              (chunks) =>
+                Effect.map(Effect.flip(tokenizeChunks(chunks)), (error) => {
+                  expect(error).toStrictEqual(whole);
+                  expect(error.message).toBe(whole.message);
+                }),
+              { concurrency: 1, discard: true },
+            );
+          }),
+        { concurrency: 1, discard: true },
+      );
+    }),
+  );
+
+  it.effect("a surrogate pair split across chunks parses, even with an empty chunk between", () =>
+    Effect.gen(function* () {
+      const doc = "<a>\u{1F600}</a>";
+      const whole = yield* collectChunks([doc]);
+      const chunkings: ReadonlyArray<ReadonlyArray<string>> = [
+        ...Arr.map(Arr.range(1, doc.length), (size) => splitEvery(doc, size)),
+        ...Arr.map(Arr.range(1, doc.length - 1), (i) => [doc.slice(0, i), doc.slice(i)]),
+        ["<a>\uD83D", "", "\uDE00</a>"],
+      ];
+      yield* Effect.forEach(
+        chunkings,
+        (chunks) =>
+          Effect.map(collectChunks(chunks), (events) => {
+            expect(events).toStrictEqual(whole);
+            expect(plain(events)).toStrictEqual(plain(whole));
+          }),
+        { concurrency: 1, discard: true },
+      );
     }),
   );
 });
