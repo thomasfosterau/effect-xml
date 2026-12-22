@@ -21,6 +21,7 @@ import * as Exit from "effect/Exit";
 import * as Order from "effect/Order";
 import * as P from "effect/Predicate";
 import * as R from "effect/Record";
+import * as Result from "effect/Result";
 import { Html } from "../src/index.ts";
 import * as Option from "effect/Option";
 import type { SaxError } from "../src/Error.ts";
@@ -149,11 +150,13 @@ describe("html5lib tree-construction conformance", () => {
   );
 
   it.effect("never throws on any supported case", () =>
-    Effect.forEach(
-      Arr.flatMap(FILES, ({ content }) => runnableTests(content)),
-      // Should always produce a tree, even for malformed input.
-      (t) => Effect.asVoid(parseCase(t)),
-      { concurrency: 1, discard: true },
-    ),
+    Effect.gen(function* () {
+      const failed = yield* Effect.filter(
+        Arr.flatMap(FILES, ({ content }) => runnableTests(content)),
+        // Should always produce a tree, even for malformed input.
+        (t) => Effect.map(Effect.result(parseCase(t)), Result.isFailure),
+      );
+      expect(Arr.map(failed, (t) => t.data)).toEqual([]);
+    }),
   );
 });
