@@ -74,11 +74,18 @@ describe("escaping and well-formedness", () => {
     }),
   );
 
-  it.effect("a CDATA section containing ]]> is split", () =>
+  it.effect("a CDATA section containing ]]> or a carriage return is split", () =>
     Effect.gen(function* () {
       const out = yield* ok(el("a", [], [new Xml.XmlCData({ data: "x]]>y]]>" })]));
       expect(out).toBe("<a><![CDATA[x]]]]><![CDATA[>y]]]]><![CDATA[>]]></a>");
-      expect((yield* parse(out)).root.textContent).toBe("x]]>y]]>");
+      const originals = ["x]]>y]]>", "x\ry", "\r", "]]\r>", "]]>\r]]>"];
+      const written = yield* Effect.forEach(
+        originals,
+        (data) => ok(el("a", [], [new Xml.XmlCData({ data })])),
+        { concurrency: 1 },
+      );
+      const reparsed = yield* Effect.forEach(written, parse, { concurrency: 1 });
+      expect(reparsed.map((doc) => doc.root.textContent)).toEqual(originals);
     }),
   );
 
@@ -400,6 +407,22 @@ describe("Exclusive C14N", () => {
       ).toBe(
         `<e xmlns:a="urn:z" xmlns:b="urn:b" a=">" z="&quot;&lt;&amp;&#x9;&#xA;&#xD;" b:y="1" a:y="2"></e>`,
       );
+    }),
+  );
+
+  it.effect("sorts attributes by Unicode code point, not UTF-16 code unit", () =>
+    Effect.gen(function* () {
+      expect(yield* c14n(`<r><a \u{10000}="1" \uFFFD="2"/></r>`)).toBe(
+        `<a \uFFFD="2" \u{10000}="1"></a>`,
+      );
+    }),
+  );
+
+  it.effect("sorts namespaced attributes by namespace URI code point", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* c14n(`<r xmlns:p="urn:\uFFFD" xmlns:q="urn:\u{10000}"><a p:x="1" q:y="2"/></r>`),
+      ).toBe(`<a xmlns:p="urn:\uFFFD" xmlns:q="urn:\u{10000}" p:x="1" q:y="2"></a>`);
     }),
   );
 
