@@ -79,10 +79,12 @@ describe("escaping and well-formedness", () => {
       const out = yield* ok(el("a", [], [new Xml.XmlCData({ data: "x]]>y]]>" })]));
       expect(out).toBe("<a><![CDATA[x]]]]><![CDATA[>y]]]]><![CDATA[>]]></a>");
       const originals = ["x]]>y]]>", "x\ry", "\r", "]]\r>", "]]>\r]]>"];
-      const written = yield* Effect.forEach(originals, (data) =>
-        ok(el("a", [], [new Xml.XmlCData({ data })])),
+      const written = yield* Effect.forEach(
+        originals,
+        (data) => ok(el("a", [], [new Xml.XmlCData({ data })])),
+        { concurrency: 1 },
       );
-      const reparsed = yield* Effect.forEach(written, parse);
+      const reparsed = yield* Effect.forEach(written, parse, { concurrency: 1 });
       expect(reparsed.map((doc) => doc.root.textContent)).toEqual(originals);
     }),
   );
