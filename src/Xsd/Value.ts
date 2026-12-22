@@ -88,6 +88,7 @@ export interface Validated<A = XsdValue> {
  */
 export const SimpleValue: Schema.Codec<SimpleValue> = Schema.Union([
   Schema.String,
+  // oxlint-disable-next-line effecttsgo/schema-number — xs:double and xs:float admit NaN and the infinities
   Schema.Number,
   Schema.BigInt,
   Schema.Boolean,

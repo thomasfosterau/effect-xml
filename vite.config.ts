@@ -457,6 +457,7 @@ export default defineConfig({
     options: {
       typeAware: true,
       typeCheck: true,
+      denyWarnings: true,
     },
     jsPlugins: [
       {
@@ -537,6 +538,14 @@ export default defineConfig({
       size: {
         command: "vpx bench/size.ts",
         dependsOn: ["build"],
+        cache: false,
+      },
+      // The Release workflow's version step (.github/workflows/release.yml):
+      // `changeset version` consumes the changesets, `vp fmt` formats what it
+      // writes (`.changeset/config.json` sets `"format": false`), and
+      // `vp install --lockfile-only` refreshes the lockfile.
+      "changeset:version": {
+        command: ["changeset version", "vp fmt", "vp install --lockfile-only"],
         cache: false,
       },
       // The release job's publish script (.github/workflows/release.yml),

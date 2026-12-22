@@ -53,7 +53,7 @@ A change to a hot path also reports `vp run bench` before and after. CI ([ci.yml
 
 ## Changesets
 
-Every change to the published package's behaviour or its emitted `.d.ts` (doc comments included, as a `patch`) carries a changeset: `pnpm changeset`. README, guides, CI and tooling need none. Never version or publish by hand: the Release workflow opens a "chore: version packages" PR and publishes once the owner merges it ([PUBLISHING.md](PUBLISHING.md)).
+Every change to the published package's behaviour or its emitted `.d.ts` (doc comments included, as a `patch`) carries a changeset: `vp exec changeset`. README, guides, CI and tooling need none. Never version or publish by hand: the Release workflow opens a "chore: version packages" PR and publishes once the owner merges it ([PUBLISHING.md](PUBLISHING.md)).
 
 All packages version together: `.changeset/config.json` puts every `@thomasfosterau/*` package in one `fixed` group, so each release gives them all the same version. A package marked `private` is left out until it is made public, then joins at the group's version.
 
