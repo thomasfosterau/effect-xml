@@ -295,6 +295,74 @@ describe("options", () => {
   );
 });
 
+describe("names", () => {
+  it.effect("markup in a name fails instead of being written", () =>
+    Effect.gen(function* () {
+      const w1 = new Writer.XmlWriter();
+      const start = w1.write(Writer.start("a><evil/"));
+      expect(start).toBeInstanceOf(Writer.SerializationError);
+      expect((start as Xml.Writer.SerializationError).reason).toContain("a><evil/");
+
+      const w2 = new Writer.XmlWriter();
+      const pi = w2.write(Writer.processingInstruction("x?><evil/><?y", "z"));
+      expect(pi).toBeInstanceOf(Writer.SerializationError);
+      expect((pi as Xml.Writer.SerializationError).reason).toContain("x?><evil/><?y");
+
+      // A DOCTYPE system identifier holding a double quote round-trips in single quotes.
+      const src = `<!DOCTYPE r SYSTEM 'x" ['><r/>`;
+      const doc = yield* parse(src);
+      expect(yield* ok(doc)).toBe(src);
+      expect(yield* ok(yield* parse(yield* ok(doc)))).toBe(src);
+
+      // HTML tag and attribute names can carry quotes; toXml + serialize rejects them.
+      const h = yield* Html.parseDocument(`<p a"b='1'>`);
+      const r = Writer.serializeSync(Html.toXml(h));
+      expect(Result.isFailure(r)).toBe(true);
+      expect(failure(r)._tag).toBe("SerializationError");
+    }),
+  );
+
+  it("an invalid attribute name fails in both namespace modes, and under strip/replace", () => {
+    const tree = el("a", [Xml.attr(`a"b`, "1")]);
+    expect(err(tree).reason).toContain("the attribute name");
+    expect(err(tree).reason).toContain('a\\"b'); // quoted for the message, JSON-escaped
+    expect(err(tree, { namespaces: "asIs" })._tag).toBe("SerializationError");
+    expect(err(tree, { invalid: "strip" })._tag).toBe("SerializationError");
+    expect(err(tree, { invalid: "replace" })._tag).toBe("SerializationError");
+  });
+
+  it("an invalid namespace prefix fails, from the prefixes option or an xmlns attribute", () => {
+    expect(err(el("a"), { prefixes: { "p><x": "urn:x" } })._tag).toBe("SerializationError");
+    expect(err(el("a", [Xml.attr("xmlns:p><x", "urn:x")]))._tag).toBe("SerializationError");
+  });
+
+  it("a DOCTYPE identifier containing both kinds of quote fails", () => {
+    // No parsed document can have one, so build the node by hand.
+    const doc = new Xml.XmlDocument({
+      declaration: Option.none(),
+      doctype: Option.some(
+        new Xml.XmlDoctype({
+          name: "r",
+          publicId: Option.some(`x"y'z`),
+          systemId: Option.some("s"),
+          internalSubset: Option.none(),
+        }),
+      ),
+      children: [el("r")],
+    });
+    expect(err(doc).reason).toContain("cannot be quoted");
+  });
+
+  it.effect("names outside ASCII, and colons with namespaces off, still work", () =>
+    Effect.gen(function* () {
+      expect(yield* ok(el("é"))).toBe("<é/>");
+      expect(yield* ok(el("\u{10000}x"))).toBe("<\u{10000}x/>");
+      const doc = yield* Xml.parse("<a:b:c/>", { namespaces: false });
+      expect(yield* ok(doc, { namespaces: "asIs" })).toBe("<a:b:c/>");
+    }),
+  );
+});
+
 describe("streaming", () => {
   const SML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   const x = (local: string) => q(SML, local);

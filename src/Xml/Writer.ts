@@ -12,11 +12,14 @@
  * - **escapes correctly**: `&`, `<`, `>` in text; `&`, `<`, `"` and tab, CR,
  *   LF (as character references, so they survive attribute normalization) in
  *   attribute values; a CDATA section containing `]]>` is split in two;
- * - **checks what can't be escaped**: characters XML 1.0 forbids, a comment
- *   containing `--` or ending in `-`, a PI containing `?>` or targeting `xml`.
- *   The `invalid` policy decides: fail with a {@link SerializationError}
- *   (the default), strip, or replace (with U+FFFD, or spaces in comments and
- *   PIs). An `escape` hook can encode forbidden characters first, e.g. as
+ * - **checks what can't be escaped**: names (element, attribute, namespace
+ *   prefix, PI target, DOCTYPE name) must be valid XML names, as well as
+ *   characters XML 1.0 forbids, a comment containing `--` or ending in `-`, a PI
+ *   containing `?>` or targeting `xml`. The `invalid` policy decides what to
+ *   do with the rest: fail with a {@link SerializationError} (the default),
+ *   strip, or replace (with U+FFFD, or spaces in comments and PIs). Names are
+ *   never repaired — a repaired name is a different name — so they always
+ *   fail. An `escape` hook can encode forbidden characters first, e.g. as
  *   OOXML's `_xHHHH_`.
  *
  * {@link serialize} does the same for a DOM node or document, declaring the
@@ -35,7 +38,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { Namespaces, QName } from "../Name.ts";
+import { isValidNCName, Namespaces, QName } from "../Name.ts";
+import { invalidNameAt } from "../internal/names.ts";
 import { quote } from "../internal/quote.ts";
 import { byKey, byNamespaceThenLocal } from "../internal/order.ts";
 import { isEnter, preorder } from "../internal/tree.ts";
@@ -219,7 +223,13 @@ export interface WriterOptions {
   readonly indent?: number | string;
   /** Write empty elements as `<a/>` (default `true`), or `<a></a>`; or decide per element. */
   readonly selfClose?: boolean | ((name: QName) => boolean);
-  /** What to do with content XML can't represent (see the module docs). Default `"fail"`. */
+  /**
+   * What to do with content XML can't represent (see the module docs). Default `"fail"`.
+   * Names are not covered: an invalid element, attribute, namespace prefix,
+   * PI target or DOCTYPE name always fails with a `SerializationError` —
+   * `"strip"` and `"replace"` would produce a different name, which could
+   * collide with another one.
+   */
   readonly invalid?: "fail" | "strip" | "replace";
   /**
    * Encode a character XML 1.0 forbids, before `invalid` applies: return its
@@ -416,6 +426,17 @@ export class XmlWriter {
 
   // --- names -----------------------------------------------------------------
 
+  /**
+   * A name about to be written must be a valid XML `Name`. Unlike content,
+   * a name is never repaired: the `invalid` policy only applies to characters
+   * inside content.
+   */
+  private validName(s: string, what: string): string | SerializationError {
+    return invalidNameAt(s) === -1
+      ? s
+      : new SerializationError({ reason: `${what} ${quote(s)} is not a valid XML name` });
+  }
+
   /** Pick prefixes for an element and its attributes, adding the declarations needed. */
   private names(ev: Extract<WriterEvent, { _tag: "StartElement" }>):
     | {
@@ -427,7 +448,15 @@ export class XmlWriter {
     | SerializationError {
     let scope: Bindings = this.scope;
     let decls: Bindings = {};
+    let prefixError: Option.Option<SerializationError> = Option.none();
     const declare = (prefix: string, uri: string) => {
+      // The empty prefix is the default namespace, which is fine.
+      if (prefix !== "" && !isValidNCName(prefix) && Option.isNone(prefixError))
+        prefixError = Option.some(
+          new SerializationError({
+            reason: `the namespace prefix ${quote(prefix)} is not a valid XML NCName`,
+          }),
+        );
       if (Option.getOrUndefined(R.get(scope, prefix)) === uri) return;
       decls = R.set(decls, prefix, uri);
       scope = R.set(scope, prefix, uri);
@@ -559,6 +588,7 @@ export class XmlWriter {
       out.push([qualified, a.value]);
       return true;
     });
+    if (Option.isSome(prefixError)) return prefixError.value;
     if (Option.isSome(duplicate)) return duplicate.value;
     return { element, attributes: out, decls, scope };
   }
@@ -588,6 +618,8 @@ export class XmlWriter {
     const seen = MutableHashSet.empty<string>();
     return Arr.reduce(attributes, "", (out: string | SerializationError, a) => {
       if (!P.isString(out)) return out;
+      const name = this.validName(a.name.qualified, "the attribute name");
+      if (!P.isString(name)) return name;
       if (MutableHashSet.has(seen, a.name.qualified)) {
         return this.invalid === "fail"
           ? new SerializationError({
@@ -611,6 +643,8 @@ export class XmlWriter {
       .join("");
     return Arr.reduce(names.attributes, xmlns, (out: string | SerializationError, [q, value]) => {
       if (!P.isString(out)) return out;
+      const name = this.validName(q, "the attribute name");
+      if (!P.isString(name)) return name;
       const v = this.text(value, true);
       return P.isString(v) ? `${out} ${q}="${v}"` : v;
     });
@@ -634,6 +668,8 @@ export class XmlWriter {
       scope = names.scope;
       attrs = this.attributesManaged(names);
     }
+    const elementName = this.validName(element, "the element name");
+    if (!P.isString(elementName)) return elementName;
     if (!P.isString(attrs)) return attrs;
     const space = ev.attributes.find(
       (a) =>
@@ -714,6 +750,8 @@ export class XmlWriter {
   }
 
   private processingInstruction(target: string, content: string): string | SerializationError {
+    const targetName = this.validName(target, "the processing instruction target");
+    if (!P.isString(targetName)) return targetName;
     if (/^xml$/i.test(target) && this.invalid === "fail") {
       return new SerializationError({
         reason: `the processing instruction target "${target}" is reserved`,
@@ -836,14 +874,43 @@ const usedPrefixes = (node: XmlNode | XmlDocument): Bindings => {
   );
 };
 
-const doctypeOf = (doc: XmlDocument): string =>
+/**
+ * A DOCTYPE identifier (public or system) as a quoted literal: double
+ * quotes, unless the value contains one — then single quotes. A value with
+ * both cannot be quoted safely.
+ */
+const quotedIdentifier = (s: string, what: string): string | SerializationError => {
+  if (!s.includes('"')) return `"${s}"`;
+  if (!s.includes("'")) return `'${s}'`;
+  return new SerializationError({
+    reason: `${what} ${quote(s)} contains both " and ', so it cannot be quoted`,
+  });
+};
+
+const doctypeOf = (doc: XmlDocument): string | SerializationError =>
   Option.match(doc.doctype, {
     onNone: () => "",
     onSome: (d) => {
+      if (invalidNameAt(d.name) !== -1)
+        return new SerializationError({
+          reason: `the DOCTYPE name ${quote(d.name)} is not a valid XML name`,
+        });
       let out = `<!DOCTYPE ${d.name}`;
-      if (Option.isSome(d.publicId))
-        out += ` PUBLIC "${d.publicId.value}" "${Option.getOrElse(d.systemId, () => "")}"`;
-      else if (Option.isSome(d.systemId)) out += ` SYSTEM "${d.systemId.value}"`;
+      if (Option.isSome(d.publicId)) {
+        const pub = quotedIdentifier(d.publicId.value, "the DOCTYPE public identifier");
+        if (!P.isString(pub)) return pub;
+        const sys = quotedIdentifier(
+          Option.getOrElse(d.systemId, () => ""),
+          "the DOCTYPE system identifier",
+        );
+        if (!P.isString(sys)) return sys;
+        out += ` PUBLIC ${pub} ${sys}`;
+      } else if (Option.isSome(d.systemId)) {
+        const sys = quotedIdentifier(d.systemId.value, "the DOCTYPE system identifier");
+        if (!P.isString(sys)) return sys;
+        out += ` SYSTEM ${sys}`;
+      }
+      // The internal subset is markup by definition.
       if (Option.isSome(d.internalSubset)) out += ` [${d.internalSubset.value}]`;
       return out + ">";
     },
@@ -874,7 +941,9 @@ export const serializeSync = (
   );
   // A document keeps its own declaration and DOCTYPE, unless told otherwise.
   const out = isDoc && options.declaration === undefined ? declarationOf(node) : "";
-  let doctype = isDoc ? doctypeOf(node) : "";
+  const dt = isDoc ? doctypeOf(node) : "";
+  if (!P.isString(dt)) return Result.fail(dt);
+  let doctype = dt;
   if (out !== "") writer.markup("");
   const written = Iterable.reduce(events(node), out, (acc: string | SerializationError, ev) => {
     if (!P.isString(acc)) return acc;
