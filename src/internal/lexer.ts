@@ -508,7 +508,7 @@ export class Lexer {
 
   /** Look for the first forbidden character of a chunk that starts at offset `at`. */
   private findForbidden(s: string, at: number): void {
-    if (s.length === 0) return;
+    if (Str.isEmpty(s)) return;
     const pair = this.pendingHigh && /^[\uDC00-\uDFFF]/.test(s);
     if (this.pendingHigh && !pair) {
       this.forbidden = at - 1;
