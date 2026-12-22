@@ -1,5 +1,6 @@
 import * as Option from "effect/Option";
-import { describe, expect } from "vite-plus/test";
+import * as P from "effect/Predicate";
+import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -295,18 +296,24 @@ describe("options", () => {
   );
 });
 
+/** The reason of a failed write, failing the test when it wrote a string. */
+const reasonOf = (r: string | Xml.Writer.SerializationError): string => {
+  assert(!P.isString(r), `expected a SerializationError, got ${String(r)}`);
+  return r.reason;
+};
+
 describe("names", () => {
   it.effect("markup in a name fails instead of being written", () =>
     Effect.gen(function* () {
       const w1 = new Writer.XmlWriter();
       const start = w1.write(Writer.start("a><evil/"));
       expect(start).toBeInstanceOf(Writer.SerializationError);
-      expect((start as Xml.Writer.SerializationError).reason).toContain("a><evil/");
+      expect(reasonOf(start)).toContain("a><evil/");
 
       const w2 = new Writer.XmlWriter();
       const pi = w2.write(Writer.processingInstruction("x?><evil/><?y", "z"));
       expect(pi).toBeInstanceOf(Writer.SerializationError);
-      expect((pi as Xml.Writer.SerializationError).reason).toContain("x?><evil/><?y");
+      expect(reasonOf(pi)).toContain("x?><evil/><?y");
 
       // A DOCTYPE system identifier holding a double quote round-trips in single quotes.
       const src = `<!DOCTYPE r SYSTEM 'x" ['><r/>`;
