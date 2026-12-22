@@ -74,6 +74,37 @@ describe("Html.parseDocument — structure", () => {
       expect(out).toContain(`<div class="x">y</div>`);
     }),
   );
+
+  it.effect("keeps the attributes of an explicit <head> start tag, in order", () =>
+    Effect.gen(function* () {
+      const d = yield* doc(
+        `<html><head lang="en" typeof="foaf:Doc"><title>t</title></head><body></body></html>`,
+      );
+      const head = child(d.documentElement, "head");
+      expect(head.attributes.map((a) => [a.name, a.value])).toEqual([
+        ["lang", "en"],
+        ["typeof", "foaf:Doc"],
+      ]);
+    }),
+  );
+
+  it.effect("ignores the attributes of a second <head> start tag", () =>
+    Effect.gen(function* () {
+      const d = yield* doc(
+        `<html><head lang="en"><title>t</title></head><head id="second"></head><body></body></html>`,
+      );
+      const head = child(d.documentElement, "head");
+      expect(head.attributes.map((a) => [a.name, a.value])).toEqual([["lang", "en"]]);
+    }),
+  );
+
+  it.effect("gives an implied <head> no attributes", () =>
+    Effect.gen(function* () {
+      const d = yield* doc(`<p>x</p>`);
+      const head = child(d.documentElement, "head");
+      expect(head.attributes).toEqual([]);
+    }),
+  );
 });
 
 describe("Html.parseDocument — adoption agency", () => {
