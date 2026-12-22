@@ -1,0 +1,26 @@
+{
+  "totals": {
+    "not-wf": 951,
+    "valid": 601,
+    "invalid": 175,
+    "output": 261
+  },
+  "failures": [
+    "invalid: ibm-invalid-P76-ibm76i01.xml",
+    "invalid: rmt-e3e-13",
+    "output: ibm-invalid-P58-ibm58i01.xml",
+    "output: ibm-invalid-P58-ibm58i02.xml",
+    "output: ibm-valid-P29-ibm29v01.xml",
+    "output: ibm-valid-P56-ibm56v08.xml",
+    "output: ibm-valid-P57-ibm57v01.xml",
+    "output: ibm-valid-P58-ibm58v01.xml",
+    "output: ibm-valid-P58-ibm58v02.xml",
+    "output: ibm-valid-P82-ibm82v01.xml",
+    "output: sa02",
+    "output: valid-sa-069",
+    "output: valid-sa-076",
+    "output: valid-sa-090",
+    "output: valid-sa-091",
+    "valid: x-ibm-1-0.5-valid-P05-ibm05v02.xml"
+  ]
+}

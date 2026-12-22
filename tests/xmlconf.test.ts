@@ -9,9 +9,12 @@
  *   where the suite gives an expected output, the document's canonical form
  *   must match it.
  *
- * Like the html5lib gate, this asserts pass-count baselines: counts may go up
- * freely, but a regression fails the build. Raise a baseline whenever a change
- * improves it. Set `XMLCONF_REPORT=1` to list the failing tests.
+ * The gate compares against `tests/known-failures/xmlconf.json`, which names
+ * every check expected to fail, keyed by check kind and test id (such as
+ * `output: valid-sa-069`), plus how many checks of each kind run: it fails
+ * when a check outside the list fails, when a listed check passes, or when
+ * fewer checks run than the list records. Set `XMLCONF_REPORT=1` to list the
+ * failing tests.
  */
 import { expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
@@ -24,25 +27,22 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Xml } from "../src/index.ts";
 import * as Fixtures from "./support/fixtures.ts";
+import * as KnownFailures from "./support/knownFailures.ts";
 import { reportRequested } from "./support/report.ts";
 import { canonical, readManifest, type XmlconfTest } from "./support/xmlconf.ts";
 import { maybe } from "./support/maybe.ts";
 
 const FIXTURES = new URL("./fixtures/xmlconf/", import.meta.url);
+const KNOWN_FAILURES = new URL("./known-failures/", import.meta.url);
 
-// Observed pass counts; see the gate's report for what still fails.
-const BASELINE = {
-  notWf: 951, // of 951
-  valid: 600, // of 601
-  invalid: 173, // of 175
-  output: 248, // of 261
-};
-
-type Count = keyof typeof BASELINE;
+/** The kinds of check a document can produce; also the prefix of its name in the known-failure list. */
+type Count = "not-wf" | "valid" | "invalid" | "output";
 
 /** One counted outcome of a test (none when it died), and why it failed if it did. */
 interface Check {
   readonly count: Option.Option<Count>;
+  /** The list key, `"<kind>: <id>"`; `none` for a defect, which can never be listed. */
+  readonly name: Option.Option<string>;
   readonly passed: boolean;
   readonly failure: string;
 }
@@ -50,8 +50,14 @@ interface Check {
 /** A string as a JSON literal, for failure reports. */
 const quote = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
-const check = (count: Option.Option<Count>, passed: boolean, failure: string): Check => ({
+const check = (
+  t: XmlconfTest,
+  count: Option.Option<Count>,
+  passed: boolean,
+  failure: string,
+): Check => ({
   count,
+  name: Option.map(count, (c) => `${c}: ${t.id}`),
   passed,
   failure,
 });
@@ -65,29 +71,36 @@ const run = Effect.fnUntraced(function* (t: XmlconfTest) {
   // A defect (thrown, not a typed failure) never counts as a pass.
   if (Exit.isFailure(exit) && !Cause.hasFails(exit.cause))
     return [
-      check(Option.none(), false, `${t.id} (${t.type}): threw ${String(Cause.squash(exit.cause))}`),
+      check(
+        t,
+        Option.none(),
+        false,
+        `${t.id} (${t.type}): threw ${String(Cause.squash(exit.cause))}`,
+      ),
     ];
   if (t.type === "not-wf")
     return [
       check(
-        Option.some("notWf"),
+        t,
+        Option.some("not-wf"),
         Exit.isFailure(exit),
         `${t.id} (not-wf): parsed — ${t.description}`,
       ),
     ];
-  const key = t.type === "valid" ? "valid" : "invalid";
+  const key: Count = t.type === "valid" ? "valid" : "invalid";
   if (Exit.isFailure(exit)) {
     const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
     return [
-      check(Option.some(key), false, `${t.id} (${t.type}): ${error?.message ?? String(error)}`),
+      check(t, Option.some(key), false, `${t.id} (${t.type}): ${error?.message ?? String(error)}`),
     ];
   }
-  if (t.output === undefined) return [check(Option.some(key), true, "")];
+  if (t.output === undefined) return [check(t, Option.some(key), true, "")];
   const expected = yield* Fixtures.readText(FIXTURES, t.output);
   const got = canonical(exit.value);
   return [
-    check(Option.some(key), true, ""),
+    check(t, Option.some(key), true, ""),
     check(
+      t,
       Option.some("output"),
       got === expected,
       `${t.id} (output): ${quote(got)} ≠ ${quote(expected)}`,
@@ -99,7 +112,7 @@ const tally = (checks: ReadonlyArray<Check>, passing: boolean): Record<Count, nu
   const counted = (key: Count) =>
     checks.filter((c) => Option.contains(c.count, key) && (!passing || c.passed)).length;
   return {
-    notWf: counted("notWf"),
+    "not-wf": counted("not-wf"),
     valid: counted("valid"),
     invalid: counted("invalid"),
     output: counted("output"),
@@ -112,9 +125,12 @@ const tally = (checks: ReadonlyArray<Check>, passing: boolean): Record<Count, nu
  */
 layer(Fixtures.layer, { excludeTestServices: true })("W3C XML conformance", (it) => {
   it.effect(
-    "meets the pass-count baselines",
+    "matches the known-failure list",
     () =>
       Effect.gen(function* () {
+        const known = yield* Fixtures.readText(KNOWN_FAILURES, "xmlconf.json").pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(KnownFailures.KnownFailures)),
+        );
         const checks = yield* readManifest(FIXTURES).pipe(
           Effect.flatMap((tests) => Effect.forEach(tests, run, { concurrency: 8 })),
           Effect.map(Arr.flatten),
@@ -124,13 +140,17 @@ layer(Fixtures.layer, { excludeTestServices: true })("W3C XML conformance", (it)
         const failures = checks.filter((c) => !c.passed).map((c) => c.failure);
         if (yield* reportRequested("XMLCONF_REPORT")) yield* Console.log(failures.join("\n"));
         yield* Console.log(
-          `xmlconf: not-wf ${passed.notWf}/${totals.notWf}, valid ${passed.valid}/${totals.valid}, ` +
+          `xmlconf: not-wf ${passed["not-wf"]}/${totals["not-wf"]}, valid ${passed.valid}/${totals.valid}, ` +
             `invalid ${passed.invalid}/${totals.invalid}, output ${passed.output}/${totals.output}`,
         );
-        expect(passed.notWf).toBeGreaterThanOrEqual(BASELINE.notWf);
-        expect(passed.valid).toBeGreaterThanOrEqual(BASELINE.valid);
-        expect(passed.invalid).toBeGreaterThanOrEqual(BASELINE.invalid);
-        expect(passed.output).toBeGreaterThanOrEqual(BASELINE.output);
+        const problems = KnownFailures.diff(
+          known,
+          totals,
+          checks.map((c) =>
+            KnownFailures.outcome(c.name, c.passed ? Option.none() : Option.some(c.failure)),
+          ),
+        );
+        expect(problems).toEqual([]);
       }),
     120_000,
   );
