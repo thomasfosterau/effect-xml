@@ -694,9 +694,12 @@ export class XmlWriter {
     if (parent !== undefined) parent.inline = true;
     const data = this.chars(content, "a CDATA section");
     if (!P.isString(data)) return data;
-    // `]]>` can't occur inside a section: end it after `]]` and start another.
+    // `]]>` can't occur inside a section, and a CR would be normalised to LF on
+    // reparse: close the section before each and write the character as text.
     return (
-      this.prolog() + this.flush() + `<![CDATA[${data.replaceAll("]]>", "]]]]><![CDATA[>")}]]>`
+      this.prolog() +
+      this.flush() +
+      `<![CDATA[${data.replaceAll("]]>", "]]]]><![CDATA[>").replaceAll("\r", "]]>&#xD;<![CDATA[")}]]>`
     );
   }
 
