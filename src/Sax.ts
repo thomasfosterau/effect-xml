@@ -24,7 +24,8 @@ import * as Stream from "effect/Stream";
 import type { SaxError } from "./Error.ts";
 import { forEachLeniently } from "./internal/lenient.ts";
 import { decodeChunks, runChunks, Tokenizer } from "./internal/tokenizer.ts";
-import { xmlEntities, htmlEntities } from "./internal/entities.ts";
+import { type EntityTable, xmlEntities } from "./internal/entities.ts";
+import { htmlEntities } from "./internal/htmlEntities.ts";
 import type { AttrName, TagName } from "./Name.ts";
 import type { Position, Span } from "./Position.ts";
 import { resolveLimits, type Limits } from "./Limits.ts";
@@ -276,21 +277,29 @@ export interface ResolvedOptions {
   readonly recover: boolean;
 }
 
-/** @internal */
-export const resolveSaxOptions = (options?: SaxOptions): ResolvedOptions => {
-  const mode = options?.mode ?? "xml";
+/** The shared option resolution; `defaultEntities` is the mode's default entity table. */
+const resolveWith = (defaultEntities: EntityTable, options: SaxOptions = {}): ResolvedOptions => {
+  const mode = options.mode ?? "xml";
   return {
     mode,
-    entities: options?.entities ?? (mode === "html" ? htmlEntities : xmlEntities),
-    whitespace: options?.whitespace ?? "preserve",
-    dropWhitespaceOnlyText: options?.dropWhitespaceOnlyText ?? false,
-    limits: resolveLimits(options?.limits),
-    dtd: options?.dtd ?? "ignore",
-    scripting: options?.scripting ?? false,
-    positions: options?.positions ?? true,
-    recover: mode === "xml" && options?.recover === true,
+    entities: options.entities ?? defaultEntities,
+    whitespace: options.whitespace ?? "preserve",
+    dropWhitespaceOnlyText: options.dropWhitespaceOnlyText ?? false,
+    limits: resolveLimits(options.limits),
+    dtd: options.dtd ?? "ignore",
+    scripting: options.scripting ?? false,
+    positions: options.positions ?? true,
+    recover: mode === "xml" && options.recover === true,
   };
 };
+
+/** @internal */
+export const resolveSaxOptions = (options?: SaxOptions): ResolvedOptions =>
+  resolveWith(options?.mode === "html" ? htmlEntities : xmlEntities, options);
+
+/** @internal XML always: mode is `"xml"` and the default entity table is {@link xmlEntities}. */
+export const resolveXmlOptions = (options: SaxOptions = {}): ResolvedOptions =>
+  resolveWith(xmlEntities, { ...options, mode: "xml" });
 
 // -----------------------------------------------------------------------------
 // Streaming API
