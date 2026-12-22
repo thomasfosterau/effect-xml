@@ -14,6 +14,7 @@
  */
 import * as Arr from "effect/Array";
 import * as HashMap from "effect/HashMap";
+import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import { AtomicValue, atomicString } from "../atomic.ts";
@@ -318,7 +319,8 @@ const windowStage = (
     };
     /** The window starting at `s`: up to where its end condition first holds, or to the last item. */
     const fromStart = (s: number): number => {
-      const e = items.findIndex((_, j) => j >= s && endsAt(s, j));
+      const found = Iterable.findFirst(Iterable.range(s, last), (j) => endsAt(s, j));
+      const e = Option.getOrElse(found, () => -1);
       if (e >= 0) emit(s, e);
       else if (!w.onlyEnd) emit(s, last);
       return e >= 0 ? e + 1 : items.length;

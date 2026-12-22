@@ -167,6 +167,25 @@ describe("windows", () => {
       ).toBe("1,2,3 2,3 3");
     }),
   );
+
+  it.effect("a window whose end condition never holds runs to the last item", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* w(`tumbling window $w in 1 to 4 start at $s when true() end at $e when false()`),
+      ).toBe("1,2,3,4");
+      expect(
+        yield* w(
+          `tumbling window $w in 1 to 4 start at $s when true() only end at $e when false()`,
+        ),
+      ).toBe("");
+      expect(
+        yield* w(`sliding window $w in 1 to 4 start at $s when true() end at $e when false()`),
+      ).toBe("1,2,3,4 2,3,4 3,4 4");
+      expect(
+        yield* w(`sliding window $w in 1 to 4 start at $s when true() only end at $e when false()`),
+      ).toBe("");
+    }),
+  );
 });
 
 describe("FLWOR evaluation", () => {
