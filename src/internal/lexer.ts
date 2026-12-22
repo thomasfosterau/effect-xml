@@ -223,9 +223,11 @@ const matchState = LexState.$match;
 /**
  * A character XML 1.0 does not allow anywhere in a document (§2.2 `Char`):
  * the C0 controls other than tab, LF and CR (a CR never reaches the buffer),
- * and U+FFFE / U+FFFF. Surrogates come in pairs in decoded input.
+ * U+FFFE / U+FFFF, and a surrogate code unit without its pair. Decoded bytes
+ * never contain a lone surrogate; string input may.
  */
-export const FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
+export const FORBIDDEN =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const DATA: LexState = LexState.Data();
 const PLAINTEXT: LexState = LexState.Plaintext();
 const RCDATA_TO_END: LexState = LexState.RcdataToEnd();
@@ -345,6 +347,8 @@ export class Lexer {
    * The token that takes it in fails, wherever the chunks were split.
    */
   private forbidden = -1;
+  /** The input so far ends in a high surrogate, whose pair may start the next chunk. */
+  private pendingHigh = false;
   private state: LexState = DATA;
   /** XML: the number of elements open, for the checks outside the root element. */
   private depth = 0;
@@ -449,6 +453,7 @@ export class Lexer {
   /** Signal end of input and flush any pending output. */
   end(): ReadonlyArray<LexOutput> {
     this.ended = true;
+    this.endOfInput();
     return this.drain();
   }
 
@@ -481,8 +486,7 @@ export class Lexer {
     if (this.cursor > 0) this.trimTo(this.cursor);
     if (s.indexOf("\r") !== -1) s = this.normalize(s);
     if (this.forbidden === -1 && this.options.mode === "xml") {
-      const i = s.search(FORBIDDEN);
-      if (i !== -1) this.forbidden = this.base + this.buf.length + i;
+      this.findForbidden(s, this.base + this.buf.length);
     }
     this.positions.lines.record(s, this.base + this.buf.length);
     this.buf += s;
@@ -492,6 +496,29 @@ export class Lexer {
   /** Signal end of input (see {@link pull}). */
   close(): void {
     this.ended = true;
+    this.endOfInput();
+  }
+
+  /** At the end of the input, a high surrogate still waiting for its pair is a lone one. */
+  private endOfInput(): void {
+    if (this.pendingHigh && this.forbidden === -1) {
+      this.forbidden = this.base + this.buf.length - 1;
+    }
+  }
+
+  /** Look for the first forbidden character of a chunk that starts at offset `at`. */
+  private findForbidden(s: string, at: number): void {
+    if (s.length === 0) return;
+    const pair = this.pendingHigh && /^[\uDC00-\uDFFF]/.test(s);
+    if (this.pendingHigh && !pair) {
+      this.forbidden = at - 1;
+      return;
+    }
+    const last = s.charCodeAt(s.length - 1);
+    this.pendingHigh = last >= 0xd800 && last <= 0xdbff;
+    const from = pair ? 1 : 0;
+    const i = s.slice(from, this.pendingHigh ? -1 : undefined).search(FORBIDDEN);
+    if (i !== -1) this.forbidden = at + from + i;
   }
 
   /**
