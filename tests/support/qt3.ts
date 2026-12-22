@@ -886,6 +886,7 @@ export const xqueryEngine: Engine = {
           variables: R.fromEntries(
             request.variables.map((v) => [clarkOf(request, v.name), v.value] as const),
           ),
+          dtd: "internal",
         }),
       ),
       Effect.provideService(XQuery.Resolver, resolverOf(request)),

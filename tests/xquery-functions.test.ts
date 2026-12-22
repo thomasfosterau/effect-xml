@@ -29,9 +29,9 @@ const values = (query: string, options?: XQuery.EvaluateOptions) =>
   });
 
 /** The one value of a query, as a string. */
-const value = (query: string) =>
+const value = (query: string, options?: XQuery.EvaluateOptions) =>
   Effect.gen(function* () {
-    return (yield* values(query)).join(" ");
+    return (yield* values(query, options)).join(" ");
   });
 
 /** The code of the error a query fails with. */
@@ -753,9 +753,12 @@ describe("documents, serialization and the environment", () => {
   it.effect("parse-xml and parse-xml-fragment", () =>
     Effect.gen(function* () {
       expect(yield* value("parse-xml('<a><b>x</b></a>')/a/b/string()")).toBe("x");
-      expect(
-        yield* value("parse-xml('<!DOCTYPE a [<!ENTITY e \"y\">]><a>&amp;e;</a>')/a/string()"),
-      ).toBe("y");
+      const entity = "parse-xml('<!DOCTYPE a [<!ENTITY e \"y\">]><a>&amp;e;</a>')/a/string()";
+      expect(yield* value(entity, { dtd: "internal" })).toBe("y");
+      expect(yield* error(entity)).toBe("FODC0006");
+      const attlist = "parse-xml('<!DOCTYPE a [<!ATTLIST a x CDATA \"d\">]><a/>')/a/@x/string()";
+      expect(yield* value(attlist)).toBe("");
+      expect(yield* value(attlist, { dtd: "internal" })).toBe("d");
       expect(yield* value("count(parse-xml-fragment('<a/>text<b/>')/node())")).toBe("3");
       expect(
         yield* value('parse-xml-fragment(\'<?xml version="1.0" encoding="utf-8"?>abc\')'),

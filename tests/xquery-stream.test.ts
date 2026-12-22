@@ -227,6 +227,15 @@ describe("XQuery.stream", () => {
     }),
   );
 
+  it.effect("parse-xml in a streamed query obeys the dtd option", () =>
+    Effect.gen(function* () {
+      const query = `//b ! parse-xml("<!DOCTYPE a [<!ENTITY e 'y'>]><a>&amp;e;</a>")/a/string()`;
+      const ignored = yield* Effect.result(streamed(["<r><b/></r>"], query));
+      expect(codeOf(failure(ignored))).toBe("FODC0006");
+      expect(yield* streamed(["<r><b/></r>"], query, { dtd: "internal" })).toEqual(['"y"']);
+    }),
+  );
+
   it.each([
     "//x:row[last()]",
     "count(//x:row)",

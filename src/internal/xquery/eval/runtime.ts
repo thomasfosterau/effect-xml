@@ -171,9 +171,12 @@ export class Resources {
   private cache: HashMap.HashMap<string, Result.Result<Sequence | string, XQueryError>> =
     HashMap.empty();
   readonly canFetch: boolean;
+  /** How `fn:parse-xml` treats the text's internal DTD subset. */
+  readonly dtd: "ignore" | "internal";
 
-  constructor(canFetch: boolean) {
+  constructor(canFetch: boolean, dtd: "ignore" | "internal") {
     this.canFetch = canFetch;
+    this.dtd = dtd;
   }
 
   /** A fetched resource (or why it couldn't be fetched). */

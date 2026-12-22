@@ -173,6 +173,16 @@ export interface EvaluateOptions {
    * @category evaluating
    */
   readonly defaultLanguage?: string;
+  /**
+   * What `fn:parse-xml` does with the DOCTYPE internal subset of the text it
+   * parses (see `Sax.SaxOptions.dtd`): `"ignore"` (the default) reads past it,
+   * and `"internal"` expands the entities it declares and applies its
+   * `<!ATTLIST>` defaults. Leave it out for text you don't trust.
+   *
+   * @since 0.7.0
+   * @category evaluating
+   */
+  readonly dtd?: "ignore" | "internal";
   /** How to compile query text: the static context's options. */
   readonly compile?: CompileOptions;
 }

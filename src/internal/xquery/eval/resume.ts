@@ -33,7 +33,7 @@ export const fetchFor = (
 ): Effect.Effect<void, XQueryError> => {
   const { request } = suspended;
   if (request.kind === "xml" || request.kind === "xml-fragment")
-    return parseXmlRequest(request).pipe(
+    return parseXmlRequest(request, resources.dtd).pipe(
       Effect.result,
       Effect.map((parsed) => resources.set(resourceKey(request), parsed)),
     );

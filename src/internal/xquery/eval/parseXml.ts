@@ -1,7 +1,8 @@
 /**
  * `fn:parse-xml` and `fn:parse-xml-fragment` (F&O 3.1 §14.6): text parsed
  * with the library's own XML parser (`Xml.parse`, the DOCTYPE's internal
- * subset interpreted), as a document node with the static base URI as its
+ * subset read past unless the evaluation's `dtd` option is `"internal"`),
+ * as a document node with the static base URI as its
  * base URI and no document URI. Text that is not well-formed (or, for a
  * fragment, not a well-formed external parsed entity) is `err:FODC0006`.
  *
@@ -42,10 +43,13 @@ const fragmentContent = (text: string): Effect.Effect<string, XQueryError> => {
 };
 
 /** The document node a `fn:parse-xml` or `fn:parse-xml-fragment` request asks for. */
-export const parseXmlRequest = (request: ResourceRequest): Effect.Effect<Sequence, XQueryError> => {
+export const parseXmlRequest = (
+  request: ResourceRequest,
+  dtd: "ignore" | "internal",
+): Effect.Effect<Sequence, XQueryError> => {
   const options = maybe("baseUri", request.base);
   if (request.kind === "xml")
-    return parse(request.uri, { dtd: "internal" }).pipe(
+    return parse(request.uri, { dtd }).pipe(
       Effect.mapError((e) => notWellFormed(e.message)),
       Effect.map((doc): Sequence => [XdmNode.fromDocument(doc, options)]),
     );
