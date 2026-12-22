@@ -1,5 +1,50 @@
 # @thomasfosterau/effect-xml
 
+## 0.7.0
+
+### Minor Changes
+
+- [#319](https://github.com/thomasfosterau/effect-xml/pull/319) [`ad6cb04`](https://github.com/thomasfosterau/effect-xml/commit/ad6cb04441a73e6aeed1269c2cadf0140b0435b3) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `fn:parse-xml` ignores the text's internal DTD subset by default, like every other parser here. Pass `dtd: "internal"` to `XQuery.evaluate` or `XQuery.stream` to expand its entities and apply its attribute defaults.
+
+- [#318](https://github.com/thomasfosterau/effect-xml/pull/318) [`19b7bb3`](https://github.com/thomasfosterau/effect-xml/commit/19b7bb3e602490fa080687e11fbc7c9fe3ab9613) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Breaking: the main entry no longer re-exports the errors, names and positions flat. Import them from the `XmlError`, `Name` and `Position` namespaces or subpaths.
+
+  Before:
+
+  ```ts
+  import { QName, SaxError, origin } from "@thomasfosterau/effect-xml";
+  ```
+
+  After:
+
+  ```ts
+  import { Name, Position, XmlError } from "@thomasfosterau/effect-xml";
+  // or: import { QName } from "@thomasfosterau/effect-xml/Name";
+
+  const { QName } = Name;
+  type SaxError = XmlError.SaxError;
+  const origin = Position.origin;
+  ```
+
+### Patch Changes
+
+- [#306](https://github.com/thomasfosterau/effect-xml/pull/306) [`2f6132d`](https://github.com/thomasfosterau/effect-xml/commit/2f6132d205be769eefee0965edf64756e3bdaaea) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Keep carriage returns in CDATA sections when writing XML, and order canonical XML attributes and namespaces by Unicode code point.
+
+- [#315](https://github.com/thomasfosterau/effect-xml/pull/315) [`7a7d697`](https://github.com/thomasfosterau/effect-xml/commit/7a7d69732d86abf4c3c8f131f5f1aa0df9122d85) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The HTML tree builders, `Encoding.decode` and `Encoding.decodeBytes` read `Limits.CurrentLimits`. The decoders were unlimited by default and now stop at `maxTotalBytes`; pass `Infinity` for no limit.
+
+- [#309](https://github.com/thomasfosterau/effect-xml/pull/309) [`14a3aa2`](https://github.com/thomasfosterau/effect-xml/commit/14a3aa20b4ef4907e6ab35f5716127f3cc19a944) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Declaring and applying DTD attribute defaults takes time in proportion to their number.
+
+- [#304](https://github.com/thomasfosterau/effect-xml/pull/304) [`20fc097`](https://github.com/thomasfosterau/effect-xml/commit/20fc097bd570436b9216b71f03c47eea57b14a5b) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Keep the attributes of an explicit `<head>` start tag when parsing HTML.
+
+- [#313](https://github.com/thomasfosterau/effect-xml/pull/313) [`466864f`](https://github.com/thomasfosterau/effect-xml/commit/466864f29b4374fd59de49068855bbc6fd1e11ae) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The XML writer fails with a `SerializationError` for an element, attribute, prefix, processing instruction or DOCTYPE name that is not a valid XML name, and quotes DOCTYPE identifiers correctly.
+
+- [#314](https://github.com/thomasfosterau/effect-xml/pull/314) [`2af6b14`](https://github.com/thomasfosterau/effect-xml/commit/2af6b1489555448e7274762926f678c451909072) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Reject a surrogate code unit without its pair in XML string input, as XML requires.
+
+- [#305](https://github.com/thomasfosterau/effect-xml/pull/305) [`ceef94e`](https://github.com/thomasfosterau/effect-xml/commit/ceef94efa83e830139b7b1b738fc882339dae8c8) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Find the end of an XQuery window from its start instead of rescanning from the first item.
+
+- [#312](https://github.com/thomasfosterau/effect-xml/pull/312) [`fa27203`](https://github.com/thomasfosterau/effect-xml/commit/fa27203f3e10e7fb52dd059e9a4829110669ab34) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - A bundle that only parses XML no longer includes the HTML named entity table, which makes it about 35 kB smaller before compression.
+
+- [#316](https://github.com/thomasfosterau/effect-xml/pull/316) [`d209d2b`](https://github.com/thomasfosterau/effect-xml/commit/d209d2b02d074bd5d178c4d8ccf262fdf960f96d) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Evaluating XPath from many cursors of one document is no longer quadratic: the tree over a document is built once and kept with it. `generate-id()` is now stable across evaluations.
+
 ## 0.6.0
 
 ### Minor Changes
