@@ -96,40 +96,71 @@ describe("Xml.parse — namespaces", () => {
 
   const XML = "http://www.w3.org/XML/1998/namespace";
   const XMLNS = "http://www.w3.org/2000/xmlns/";
-  const violations: ReadonlyArray<readonly [string, string, string]> = [
-    ["a colon at the end of a name", `<foo:/>`, "InvalidNamespace"],
-    ["a colon at the start of a name", `<:foo/>`, "InvalidNamespace"],
-    ["two colons in a name", `<a:b:c xmlns:a="urn:a"/>`, "InvalidNamespace"],
-    ["a local name that isn't an NCName", `<a:-b xmlns:a="urn:a"/>`, "InvalidNamespace"],
-    ["xmlns: with no prefix", `<foo xmlns:="urn:a"/>`, "InvalidNamespace"],
+  // Each row: what is violated, the input, the error tag namespace processing
+  // rejects it with, and the name that must survive verbatim with processing off.
+  const violations: ReadonlyArray<readonly [string, string, string, string]> = [
+    ["a colon at the end of a name", `<foo:/>`, "InvalidNamespace", "foo:"],
+    ["a colon at the start of a name", `<:foo/>`, "InvalidNamespace", ":foo"],
+    ["two colons in a name", `<a:b:c xmlns:a="urn:a"/>`, "InvalidNamespace", "a:b:c"],
+    ["a local name that isn't an NCName", `<a:-b xmlns:a="urn:a"/>`, "InvalidNamespace", "a:-b"],
+    ["xmlns: with no prefix", `<foo xmlns:="urn:a"/>`, "InvalidNamespace", `xmlns:="urn:a"`],
     [
       "undeclaring a prefix in XML 1.0",
       `<a xmlns:p="urn:p"><b xmlns:p=""/></a>`,
       "InvalidNamespace",
+      `xmlns:p=""`,
     ],
-    ["binding xml elsewhere", `<foo xmlns:xml="urn:x"/>`, "InvalidNamespace"],
-    ["binding another prefix to xml's namespace", `<foo xmlns:yml="${XML}"/>`, "InvalidNamespace"],
-    ["declaring xmlns", `<foo xmlns:xmlns="${XMLNS}"/>`, "InvalidNamespace"],
-    ["binding a prefix to xmlns's namespace", `<foo xmlns:p="${XMLNS}"/>`, "InvalidNamespace"],
-    ["xml's namespace as the default", `<foo xmlns="${XML}"/>`, "InvalidNamespace"],
-    ["xmlns's namespace as the default", `<foo xmlns="${XMLNS}"/>`, "InvalidNamespace"],
-    ["an element with the xmlns prefix", `<xmlns:foo/>`, "InvalidNamespace"],
-    ["a colon in a PI target", `<?a:b data?><foo/>`, "InvalidNamespace"],
+    ["binding xml elsewhere", `<foo xmlns:xml="urn:x"/>`, "InvalidNamespace", "xmlns:xml"],
+    [
+      "binding another prefix to xml's namespace",
+      `<foo xmlns:yml="${XML}"/>`,
+      "InvalidNamespace",
+      "xmlns:yml",
+    ],
+    ["declaring xmlns", `<foo xmlns:xmlns="${XMLNS}"/>`, "InvalidNamespace", "xmlns:xmlns"],
+    [
+      "binding a prefix to xmlns's namespace",
+      `<foo xmlns:p="${XMLNS}"/>`,
+      "InvalidNamespace",
+      `xmlns:p="${XMLNS}"`,
+    ],
+    [
+      "xml's namespace as the default",
+      `<foo xmlns="${XML}"/>`,
+      "InvalidNamespace",
+      `xmlns="${XML}"`,
+    ],
+    [
+      "xmlns's namespace as the default",
+      `<foo xmlns="${XMLNS}"/>`,
+      "InvalidNamespace",
+      `xmlns="${XMLNS}"`,
+    ],
+    ["an element with the xmlns prefix", `<xmlns:foo/>`, "InvalidNamespace", "xmlns:foo"],
+    ["a colon in a PI target", `<?a:b data?><foo/>`, "InvalidNamespace", "<?a:b data?>"],
     [
       "a colon in a notation name",
       `<!DOCTYPE foo [<!NOTATION a:b SYSTEM "n">]><foo/>`,
       "InvalidNamespace",
+      `NOTATION a:b SYSTEM "n"`,
     ],
-    ["a colon in an entity name", `<!DOCTYPE foo [<!ENTITY a:b "x">]><foo/>`, "InvalidNamespace"],
+    [
+      "a colon in an entity name",
+      `<!DOCTYPE foo [<!ENTITY a:b "x">]><foo/>`,
+      "InvalidNamespace",
+      `ENTITY a:b "x"`,
+    ],
     [
       "attributes with the same expanded name",
       `<foo xmlns:a="urn:x" xmlns:b="urn:x"><bar a:attr="1" b:attr="2"/></foo>`,
       "DuplicateAttribute",
+      `a:attr="1"`,
     ],
     [
       "the same expanded name through a character reference",
       `<foo xmlns:a="urn:x" xmlns:b="urn:&#x78;"><bar a:attr="1" b:attr="2"/></foo>`,
       "DuplicateAttribute",
+      `a:attr="1"`,
     ],
   ];
 
@@ -141,10 +172,15 @@ describe("Xml.parse — namespaces", () => {
     }),
   );
 
-  it.effect.each(violations)("accepts %s without namespace processing", ([_what, input]) =>
-    Effect.gen(function* () {
-      expect(yield* parse(input, { namespaces: false })).toBeDefined();
-    }),
+  it.effect.each(violations)(
+    "accepts %s without namespace processing",
+    ([_what, input, _tag, name]) =>
+      Effect.gen(function* () {
+        // With namespace processing off, names are kept exactly as written,
+        // colons included.
+        const doc = yield* parse(input, { namespaces: false });
+        expect(Xml.serializeDocument(doc)).toContain(name);
+      }),
   );
 
   it.effect(

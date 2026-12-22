@@ -122,7 +122,14 @@ export default defineConfig({
       // (tests/support/narrow.ts, and per-file `expect…` / `rejects` helpers).
       "vitest/expect-expect": [
         "error",
-        { assertFunctionNames: ["expect", "expect*", "assert", "assert*", "rejects"] },
+        {
+          assertFunctionNames: ["expect", "expect*", "assert", "assert*", "rejects"],
+          // `@effect/vitest`'s `it.effect` / `it.live` are test blocks too. The
+          // `.each` and `.prop` variants stay off on purpose: the rule reads
+          // the first call in `it.effect.each(cases)("name", body)` and never
+          // reaches the body, so it would flag tests that do assert.
+          additionalTestBlockFunctions: ["it.effect", "it.live"],
+        },
       ],
       // `@effect/vitest`'s `it.effect` / `it.live` are test blocks (also on the
       // `it` a `layer(...)` block hands its callback); the rule only knows
