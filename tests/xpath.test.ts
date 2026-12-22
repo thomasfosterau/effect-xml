@@ -11,6 +11,8 @@ const isXmlAttribute = Schema.is(Xml.XmlAttribute);
 
 const parse = (s: string) => Xml.parse(s);
 
+const bOf = (doc: Xml.XmlDocument) => at(at(doc.root.elements, 0).elements, 0);
+
 const docFx = parse(
   `<r xmlns:a="urn:a" xml:lang="en">` +
     `<a:x id="1">one<b/></a:x><a:x id="2" xml:lang="fr">two</a:x>` +
@@ -289,10 +291,8 @@ describe("XDM trees kept across evaluations", () => {
 
   it.effect("a cursor in one document never returns nodes of another identical document", () =>
     Effect.gen(function* () {
-      const make = () => parse(`<r><a><b>x</b></a></r>`);
-      const docA = yield* make();
-      const docB = yield* make();
-      const bOf = (doc: Xml.XmlDocument) => at(at(doc.root.elements, 0).elements, 0);
+      const docA = yield* parse(`<r><a><b>x</b></a></r>`);
+      const docB = yield* parse(`<r><a><b>x</b></a></r>`);
       const cursorA = at(Xml.XPath.cursors(compile("//a"), docA), 0);
       const cursorB = at(Xml.XPath.cursors(compile("//a"), docB), 0);
       const fromA = Xml.XPath.select(compile("//b"), cursorA);
