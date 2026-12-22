@@ -142,7 +142,11 @@ export const staticResolver = (resources: StaticResources): ResourceResolver => 
  * @category evaluating
  */
 export interface EvaluateOptions {
-  /** The context item: an item, or a parsed document or element (made a node). */
+  /**
+   * The context item: an item, or a parsed document or element (made a node).
+   * To run many queries over one document, build an {@link XdmNode} once and
+   * pass that as the context.
+   */
   readonly context?: Item | XmlDocument | XmlElement;
   /**
    * External variables' values, by Clark name (`{uri}local`, or a bare
