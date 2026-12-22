@@ -124,6 +124,41 @@ describe("dtd: internal", () => {
     }),
   );
 
+  it.effect("defaults appear in declaration order, after the attributes written in the tag", () =>
+    Effect.gen(function* () {
+      const n = 48;
+      const decls = Array.from({ length: n }, (_, i) => `a${i} CDATA "v${i}"`).join(" ");
+      const doc = yield* parseOk(`<!DOCTYPE r [<!ATTLIST r ${decls}>]><r written="w"/>`);
+      expect(doc.root.attributes.map((a) => [a.name.qualified, a.value])).toEqual([
+        ["written", "w"],
+        ...Array.from({ length: n }, (_, i) => [`a${i}`, `v${i}`]),
+      ]);
+    }),
+  );
+
+  it.effect("the first declaration of an attribute wins, in one ATTLIST or two", () =>
+    Effect.gen(function* () {
+      const doc = yield* parseOk(
+        `<!DOCTYPE r [<!ATTLIST r a CDATA "one" b CDATA "two" a CDATA "ignored">` +
+          `<!ATTLIST r b CDATA "also ignored" c CDATA "three">]><r/>`,
+      );
+      expect(doc.root.attributes.map((a) => [a.name.qualified, a.value])).toEqual([
+        ["a", "one"],
+        ["b", "two"],
+        ["c", "three"],
+      ]);
+    }),
+  );
+
+  it.effect("an attribute written in the tag is not overridden by its default", () =>
+    Effect.gen(function* () {
+      const doc = yield* parseOk(
+        `<!DOCTYPE r [<!ATTLIST r a CDATA "default" b NMTOKENS " x  y ">]><r a="given" b=" p  q "/>`,
+      );
+      expect(attributesOf(doc.root)).toEqual({ a: "given", b: "p q" });
+    }),
+  );
+
   it.effect("ATTLIST names may contain colons anywhere (XML 1.0 Name)", () =>
     Effect.gen(function* () {
       const doc = yield* parseOk(`<!DOCTYPE a [<!ATTLIST a : CDATA "x" p:q CDATA "y">]><a/>`, {
