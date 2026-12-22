@@ -6,7 +6,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describe } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import { QName, Xml } from "../src/index.ts";
+import { Xml } from "../src/index.ts";
+import { QName } from "../src/Name.ts";
 
 const oneOf = <const A extends ReadonlyArray<string>>(values: A) =>
   Arbitrary.schema(Schema.Literals(values));

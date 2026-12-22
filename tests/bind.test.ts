@@ -4,7 +4,8 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Namespaces, Sax, Xml } from "../src/index.ts";
+import { Sax, Xml } from "../src/index.ts";
+import { Namespaces } from "../src/Name.ts";
 import { at, failure, success } from "./support/narrow.ts";
 
 const { Bind } = Xml;

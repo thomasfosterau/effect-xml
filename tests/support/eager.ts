@@ -7,7 +7,8 @@
  */
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
-import type { Sax, SaxError } from "../../src/index.ts";
+import type { Sax } from "../../src/index.ts";
+import type { SaxError } from "../../src/Error.ts";
 import { tokenizeEagerly as eagerly } from "../../src/Sax.ts";
 
 /** The events of `chunks` (or the failure), as `Sax.tokenize(options)` streams them, read eagerly. */

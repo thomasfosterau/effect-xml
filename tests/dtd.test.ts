@@ -8,7 +8,8 @@ import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-import { Sax, Xml, type SaxError } from "../src/index.ts";
+import { Sax, Xml } from "../src/index.ts";
+import type { SaxError } from "../src/Error.ts";
 import { splitEvery } from "./support/chunks.ts";
 import { at } from "./support/narrow.ts";
 

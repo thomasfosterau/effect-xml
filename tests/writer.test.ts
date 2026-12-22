@@ -6,7 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { Html, QName, Xml } from "../src/index.ts";
+import { Html, Xml } from "../src/index.ts";
+import { QName } from "../src/Name.ts";
 import { concatBytes } from "./support/chunks.ts";
 import { at, failure } from "./support/narrow.ts";
 

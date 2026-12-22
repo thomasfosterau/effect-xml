@@ -3,7 +3,8 @@ import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
-import { isValidName, isValidNCName, Sax } from "../src/index.ts";
+import { Sax } from "../src/index.ts";
+import { isValidName, isValidNCName } from "../src/Name.ts";
 
 const html = (input: string) => Sax.collect(input, { mode: "html" });
 const xmlError = (input: string) =>
