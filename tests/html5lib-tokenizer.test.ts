@@ -5,14 +5,18 @@
  *
  * Only tests that start in the data state are run: the SAX stream always
  * starts there. Parse errors aren't compared; a DOCTYPE's force-quirks flag
- * is (html5lib's `correctness`, its negation). As with the other
- * gates, this asserts a pass-count baseline: raise it when a change improves
- * the count. Set `HTML5LIB_REPORT=1` to list the failing tests.
+ * is (html5lib's `correctness`, its negation).
+ *
+ * The gate compares against `tests/known-failures/html5lib.json`, which names
+ * every test expected to fail — by fixture file, the test's position in that
+ * file and its description — plus how many tests run: it fails when a test
+ * outside the list fails, when a listed test passes, or when fewer tests run
+ * than the list records. Set `HTML5LIB_REPORT=1` to list the failing tests.
  */
 /// <reference types="vite-plus/client" />
 import * as Option from "effect/Option";
-import { describe, expect } from "vite-plus/test";
-import { it } from "@effect/vitest";
+import { expect } from "vite-plus/test";
+import { layer } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -24,6 +28,8 @@ import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Schema from "effect/Schema";
 import { Sax, type SaxError } from "../src/index.ts";
+import * as Fixtures from "./support/fixtures.ts";
+import * as KnownFailures from "./support/knownFailures.ts";
 import { reportRequested } from "./support/report.ts";
 
 /** Every `.test` fixture's text, keyed by its path relative to this file. */
@@ -33,7 +39,7 @@ const SOURCES = import.meta.glob<string>("./fixtures/html5lib-tokenizer/*.test",
   eager: true,
 });
 
-const BASELINE = 2349;
+const KNOWN_FAILURES = new URL("./known-failures/", import.meta.url);
 
 type Token = ReadonlyArray<Schema.Json>;
 
@@ -135,43 +141,67 @@ const tokens = (input: string): Effect.Effect<Array<Token>, SaxError> =>
 /** html5lib's expected tokens, merged. */
 const expected = (output: ReadonlyArray<Token>): Array<Token> => mergeCharacters(output);
 
-/** The tests of each fixture file, in file-name order, that start in the data state. */
-const runnable: ReadonlyArray<readonly [file: string, test: TokenizerTest]> = Arr.sort(
-  R.toEntries(SOURCES),
-  Order.mapInput(Order.String, ([path]: readonly [string, string]) => path),
-).flatMap(([path, content]) => {
-  const file = path.slice(path.lastIndexOf("/") + 1);
-  const suite: Suite = decodeSuite(content);
-  return (suite.tests ?? suite.xmlViolationTests ?? [])
-    .filter((t) => t.initialStates === undefined || t.initialStates.includes("Data state"))
-    .map((t) => [file, t.doubleEscaped === true ? unescapeTest(t) : t] as const);
-});
+/**
+ * The tests of each fixture file, in file-name order, that start in the data
+ * state — each with its position in the file before filtering, so the name
+ * matches the fixture.
+ */
+const runnable: ReadonlyArray<readonly [file: string, index: number, test: TokenizerTest]> =
+  Arr.sort(
+    R.toEntries(SOURCES),
+    Order.mapInput(Order.String, ([path]: readonly [string, string]) => path),
+  ).flatMap(([path, content]) => {
+    const file = path.slice(path.lastIndexOf("/") + 1);
+    const suite: Suite = decodeSuite(content);
+    return (suite.tests ?? suite.xmlViolationTests ?? [])
+      .map((t, index) => [file, index, t] as const)
+      .filter(([, , t]) => t.initialStates === undefined || t.initialStates.includes("Data state"))
+      .map(([f, index, t]) => [f, index, t.doubleEscaped === true ? unescapeTest(t) : t] as const);
+  });
 
-/** Why a test fails, if it does. */
-const failure = (file: string, t: TokenizerTest): Effect.Effect<Option.Option<string>> =>
+/** The test's outcome: its name in the known-failure list, and why it fails, if it does. */
+const failure = (
+  file: string,
+  index: number,
+  t: TokenizerTest,
+): Effect.Effect<KnownFailures.Outcome> =>
   Effect.map(Effect.exit(tokens(t.input)), (got) => {
+    const name = `${file}#${index}: ${t.description}`;
     const want = expected(t.output);
     if (Exit.isFailure(got))
-      return Option.some(`${file}: ${t.description}: threw ${String(got.cause)}`);
+      return KnownFailures.outcome(
+        Option.some(name),
+        Option.some(`${name}: threw ${String(got.cause)}`),
+      );
     return Eq.equals(got.value, want)
-      ? Option.none()
-      : Option.some(
-          `${file}: ${t.description}: ${encodeTokens(got.value)} ≠ ${encodeTokens(want)}`,
+      ? KnownFailures.outcome(Option.some(name), Option.none())
+      : KnownFailures.outcome(
+          Option.some(name),
+          Option.some(`${name}: ${encodeTokens(got.value)} ≠ ${encodeTokens(want)}`),
         );
   });
 
-describe("html5lib tokenizer conformance", () => {
-  // The report goes to the real console, which `it.effect` replaces.
-  it.live("meets the pass-count baseline", () =>
+/**
+ * The file's fixture services (the file system), built once for the block.
+ * The report prints to the real console, so the test services are left out.
+ */
+layer(Fixtures.layer, { excludeTestServices: true })("html5lib tokenizer conformance", (it) => {
+  it.effect("matches the known-failure list", () =>
     Effect.gen(function* () {
-      const results = yield* Effect.forEach(runnable, ([file, t]) => failure(file, t), {
-        concurrency: 1,
-      });
-      const failures = Arr.getSomes(results);
-      const passed = runnable.length - failures.length;
+      const known = yield* Fixtures.readText(KNOWN_FAILURES, "html5lib.json").pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(KnownFailures.KnownFailures)),
+      );
+      const results = yield* Effect.forEach(
+        runnable,
+        ([file, index, t]) => failure(file, index, t),
+        { concurrency: 1 },
+      );
+      const failures = results.flatMap((r) => Option.toArray(r.failure));
+      const passed = results.length - failures.length;
       if (yield* reportRequested("HTML5LIB_REPORT")) yield* Console.log(failures.join("\n"));
-      yield* Console.log(`html5lib tokenizer: ${passed}/${runnable.length}`);
-      expect(passed).toBeGreaterThanOrEqual(BASELINE);
+      yield* Console.log(`html5lib tokenizer: ${passed}/${results.length}`);
+      const problems = KnownFailures.diff(known, { runnable: results.length }, results);
+      expect(problems).toEqual([]);
     }),
   );
 });

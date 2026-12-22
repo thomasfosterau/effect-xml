@@ -46,11 +46,8 @@ A new entry is added to `pack.entry` in `vite.config.ts`, `exports` in `package.
 
 ## Conformance gates
 
-Pass counts may only go up; raise the baseline when a change improves it.
-
-- `tests/conformance.test.ts`: the vendored html5lib tree-construction suite, exact count.
-- `tests/html5lib-tokenizer.test.ts`: html5lib tokenizer tests (`HTML5LIB_REPORT=1` lists failures).
-- `tests/xmlconf.test.ts`: the W3C XML Conformance Test Suite (`XMLCONF_REPORT=1`).
-- `tests/qt3.test.ts` and `tests/qt3-parse.test.ts`: the W3C QT3 suite as XQuery 3.1 and XPath 3.1, with per-test-set baselines in `tests/qt3*.baseline.json` (`QT3_REPORT=1` prints a new baseline). What counts as supported is decided at the top of `tests/support/qt3.ts`.
+- `tests/conformance.test.ts`: the vendored html5lib tree-construction suite, exact count — every case must pass.
+- `tests/html5lib-tokenizer.test.ts` and `tests/xmlconf.test.ts` track their known failures by name in `tests/known-failures/*.json`, compared by `tests/support/knownFailures.ts`: the gate fails when a test outside the list fails (a regression, named in the failure), when a listed test passes (remove it from the list), or when fewer tests run than the list records, so a fixture that silently stops loading is caught. `HTML5LIB_REPORT=1` / `XMLCONF_REPORT=1` list the failing tests.
+- `tests/qt3.test.ts` and `tests/qt3-parse.test.ts`: the W3C QT3 suite as XQuery 3.1 and XPath 3.1, with per-test-set pass-count baselines in `tests/qt3*.baseline.json` (`QT3_REPORT=1` prints a new baseline). Pass counts may only go up; raise a baseline when a change improves it. What counts as supported is decided at the top of `tests/support/qt3.ts`.
 
 Fixtures under `tests/fixtures/` are upstream files: never reformat them.
