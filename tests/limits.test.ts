@@ -216,13 +216,13 @@ describe("Limits.CurrentLimits", () => {
         ...Limits.defaultLimits,
         maxTotalBytes: 8,
       });
-      const bytes = new TextEncoder().encode("<a>hello</a>");
+      const input = new TextEncoder().encode("<a>hello</a>");
       const streamed = yield* limitFailure(
-        Stream.make(bytes).pipe(Encoding.decode(), Stream.runDrain).pipe(tiny),
+        Stream.make(input).pipe(Encoding.decode(), Stream.runDrain, tiny),
       );
       expect(streamed.limit).toBe("maxTotalBytes");
       expect(streamed.max).toBe(8);
-      const whole = yield* limitFailure(Encoding.decodeBytes(bytes).pipe(tiny));
+      const whole = yield* limitFailure(Encoding.decodeBytes(input).pipe(tiny));
       expect(whole.limit).toBe("maxTotalBytes");
       expect(whole.max).toBe(8);
     }),
