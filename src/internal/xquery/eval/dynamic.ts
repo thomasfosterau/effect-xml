@@ -20,6 +20,7 @@ export interface DynamicOptions {
   readonly environment?: Readonly<Record<string, string>>;
   readonly currentDateTime?: Date;
   readonly defaultLanguage?: string;
+  readonly dtd?: "ignore" | "internal";
 }
 
 const clarkKey = (name: string): string => (name.startsWith("{") ? name : `{}${name}`);
@@ -53,7 +54,7 @@ export const dynamicContext = (
           ]),
         ),
         initialContext,
-        resources: new Resources(canFetch),
+        resources: new Resources(canFetch, options.dtd ?? "ignore"),
         currentDateTime: nowIn(millis, tz),
         implicitTimezone: tz,
         defaultLanguage: options.defaultLanguage ?? "en",

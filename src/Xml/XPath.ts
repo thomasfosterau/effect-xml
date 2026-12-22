@@ -752,7 +752,7 @@ const clarkKey = (name: string): string => (name.startsWith("{") ? name : `{}${n
 /** The dynamic context of one evaluation; the current dateTime is read only if the expression asks for it. */
 class XPathDynamic implements Dynamic {
   readonly globals: Dynamic["globals"] = [];
-  readonly resources = new Resources(false);
+  readonly resources = new Resources(false, "ignore");
   readonly implicitTimezone = 0;
   readonly defaultLanguage = "en";
   readonly environment: Readonly<Record<string, string>> = {};
