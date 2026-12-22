@@ -5,11 +5,13 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import { Sax, Xml } from "../src/index.ts";
-import { at, failure, success } from "./support/narrow.ts";
+import { at, failure, some, success } from "./support/narrow.ts";
 
 const isXmlAttribute = Schema.is(Xml.XmlAttribute);
 
 const parse = (s: string) => Xml.parse(s);
+
+const bOf = (doc: Xml.XmlDocument) => at(at(doc.root.elements, 0).elements, 0);
 
 const docFx = parse(
   `<r xmlns:a="urn:a" xml:lang="en">` +
@@ -261,6 +263,44 @@ describe("XPath 1.0 expressions", () => {
     );
     expect(failure(Xml.XPath.compile("nosuch(1)")).reason).toContain("XPST0017");
   });
+});
+
+describe("XDM trees kept across evaluations", () => {
+  it.effect("generate-id() from the same cursor is the same string twice", () =>
+    Effect.gen(function* () {
+      const doc = yield* docFx;
+      const cursor = at(Xml.cursor(doc.root).childElements(), 0);
+      const id = compile("generate-id()");
+      const first = some(Xml.XPath.string(id, cursor));
+      expect(some(Xml.XPath.string(id, cursor))).toBe(first);
+    }),
+  );
+
+  it.effect(
+    "a query from the first, middle and last child finds the right node among text, comments and PIs",
+    () =>
+      Effect.gen(function* () {
+        const doc = yield* parse(`<r>lead<a>1</a>mid<!--c--><?pi d?><b>2</b>tail<c>3</c></r>`);
+        const children = Xml.cursor(doc.root).childElements();
+        const name = compile("string(name())");
+        const siblings = compile("count(../*)");
+        expect(children.map((c) => some(Xml.XPath.string(name, c)))).toEqual(["a", "b", "c"]);
+        expect(children.map((c) => Xml.XPath.number(siblings, c))).toEqual([3, 3, 3]);
+      }),
+  );
+
+  it.effect("a cursor in one document never returns nodes of another identical document", () =>
+    Effect.gen(function* () {
+      const docA = yield* parse(`<r><a><b>x</b></a></r>`);
+      const docB = yield* parse(`<r><a><b>x</b></a></r>`);
+      const cursorA = at(Xml.XPath.cursors(compile("//a"), docA), 0);
+      const cursorB = at(Xml.XPath.cursors(compile("//a"), docB), 0);
+      const fromA = Xml.XPath.select(compile("//b"), cursorA);
+      const fromB = Xml.XPath.select(compile("//b"), cursorB);
+      expect(at(fromA, 0)).toBe(bOf(docA));
+      expect(at(fromB, 0)).toBe(bOf(docB));
+    }),
+  );
 });
 
 const streamSelect = (path: string) =>

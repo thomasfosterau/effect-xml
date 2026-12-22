@@ -670,31 +670,32 @@ export interface EvaluateOptions {
   readonly variables?: Readonly<Record<string, Value | ReadonlyArray<Value>>>;
 }
 
-/** The XDM trees of one evaluation, by the DOM element at their top: one tree per DOM tree. */
-class Trees {
-  // Keyed by identity (DOM nodes are equal by value), so weak maps.
-  private readonly tops = new WeakMap<XmlElement, XdmNode>();
-  private readonly documents = new WeakMap<XmlDocument, XdmNode>();
+// The XDM trees over DOM trees, by identity (DOM nodes are equal by value) and
+// kept across evaluations: DOM nodes are immutable, so a tree is never stale.
+const tops = /*#__PURE__*/ new WeakMap<XmlElement, XdmNode>();
+const documents = /*#__PURE__*/ new WeakMap<XmlDocument, XdmNode>();
 
+/** The XDM trees of the DOM trees, by the DOM node at their top: one tree per DOM tree. */
+class Trees {
   /** The document node over a parsed document. */
   document(doc: XmlDocument): XdmNode {
-    const known = this.documents.get(doc);
+    const known = documents.get(doc);
     if (known !== undefined) return known;
     const node = XdmNode.fromDocument(doc);
-    this.documents.set(doc, node);
+    documents.set(doc, node);
     return node;
   }
 
   /** The element node at the top of a tree, under a document node of its own (as XPath 1.0's root node). */
   top(element: XmlElement): XdmNode {
-    const known = this.tops.get(element);
+    const known = tops.get(element);
     if (known !== undefined) return known;
     const [node] = XdmNode.fromDocument(
       makeDocument(Option.none(), Option.none(), [element]),
     ).children;
     // The document's one child is the element.
     const top = node ?? XdmNode.fromElement(element);
-    this.tops.set(element, top);
+    tops.set(element, top);
     return top;
   }
 
@@ -710,12 +711,27 @@ class Trees {
   }
 }
 
+/** The position of the first child in `[low, high)` that ends after `index`: children are ascending and disjoint. */
+const childPosition = (
+  children: ReadonlyArray<XdmNode>,
+  index: number,
+  low: number,
+  high: number,
+): number => {
+  if (low >= high) return low;
+  const mid = (low + high) >>> 1;
+  const child = children[mid];
+  return child !== undefined && child.domEnd <= index
+    ? childPosition(children, index, mid + 1, high)
+    : childPosition(children, index, low, mid);
+};
+
 /** The child of an XDM node that stands for the DOM child at `index`; a cursor only stands on elements, which are always children. */
-const childAt = (node: XdmNode, index: number): XdmNode =>
-  Option.getOrElse(
-    Arr.findFirst(node.children, (c) => c.domStart <= index && index < c.domEnd),
-    () => node,
-  );
+const childAt = (node: XdmNode, index: number): XdmNode => {
+  const { children } = node;
+  const found = children[childPosition(children, index, 0, children.length)];
+  return found !== undefined && found.domStart <= index ? found : node;
+};
 
 /** An item for a variable's value; an attribute, text, comment or PI on its own is a parentless node. */
 const itemOf = (trees: Trees, v: Value): Item => {
