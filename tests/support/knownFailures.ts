@@ -42,6 +42,24 @@ export const outcome = (name: Option.Option<string>, failure: Option.Option<stri
   failure,
 });
 
+/** The names of the tests that failed, but for defects. */
+const failed = (outcomes: ReadonlyArray<Outcome>): ReadonlyArray<string> =>
+  Arr.filterMap(outcomes, (o) =>
+    Option.isSome(o.failure) && Option.isSome(o.name)
+      ? Result.succeed(o.name.value)
+      : Result.failVoid,
+  );
+
+/** The list that would accept this run as it is, as the file's JSON: for a gate's report. */
+export const encode = (
+  totals: Readonly<Record<string, number>>,
+  outcomes: ReadonlyArray<Outcome>,
+): string =>
+  Schema.encodeSync(KnownFailures)({
+    totals,
+    failures: Arr.sort(failed(outcomes), Order.String),
+  });
+
 /**
  * Compare a run against the checked-in list. Returns the problems, empty when
  * the gate holds: a test that failed but is not listed, a listed test that
@@ -61,11 +79,7 @@ export const diff = (
     const got = totals[key] ?? 0;
     return got === want ? [] : [`${key}: ${got} tests ran, the list expects ${want}`];
   });
-  const failing = Arr.filterMap(outcomes, (o) =>
-    Option.isSome(o.failure) && Option.isSome(o.name)
-      ? Result.succeed(o.name.value)
-      : Result.failVoid,
-  );
+  const failing = failed(outcomes);
   const unexpected = Arr.filterMap(outcomes, (o) => {
     if (Option.isNone(o.failure)) return Result.failVoid;
     if (Option.isNone(o.name))

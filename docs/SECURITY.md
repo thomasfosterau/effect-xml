@@ -10,6 +10,8 @@ The parsers read untrusted markup. We especially want reports of input that make
 
 Every parser enforces resource limits (depth, attribute count, name and text lengths, total input) and fails with a typed `LimitExceeded`. The exception is reading with `strict: false`, which applies only `maxTotalBytes` and `maxDepth`. The XML parser expands only the predefined entities and character references by default; internal DTD entities only with `dtd: "internal"`, bounded by `maxEntityExpansion` (each use of an attribute default counts the entity text in it) and `maxEntityDepth`. That rule covers the text `fn:parse-xml` parses too: `XQuery.evaluate` and `XQuery.stream` ignore the internal subset unless their `dtd` option is `"internal"`. External and parameter entities are never fetched. A way past any of these bounds is a vulnerability.
 
+XSD `pattern` facets match in time linear in the value, whatever the pattern. `fn:matches`, `fn:replace`, `fn:tokenize` and `fn:analyze-string` in XQuery run on the platform's backtracking `RegExp`: a query that applies a pattern with nested quantifiers to untrusted text can take exponential time.
+
 ## Supply chain
 
 - No runtime dependencies: `effect` and `@thomasfosterau/effect-parse` are peers.

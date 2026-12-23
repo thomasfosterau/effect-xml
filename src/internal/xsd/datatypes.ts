@@ -21,7 +21,7 @@ import { isValidName, isValidNCName } from "../../Name.ts";
 import { builtin, clark, type Facets } from "../../Xsd/Model.ts";
 import { Name as NameGrammar, Nmtoken } from "../names.ts";
 import { quote } from "../quote.ts";
-import { translate } from "./regex.ts";
+import { compilePattern } from "./regex.ts";
 import type { SimpleValue } from "../../Xsd/Value.ts";
 import { maybe } from "../optional.ts";
 
@@ -704,11 +704,11 @@ const patternTest = (
 ): Result.Result<ReadonlyArray<FacetTest>, string> => {
   if (patterns === undefined || Arr.isReadonlyArrayEmpty(patterns)) return Result.succeed([]);
   return Result.map(
-    Result.all(Arr.map(patterns, translate)),
-    (regexes): ReadonlyArray<FacetTest> => [
+    Result.all(Arr.map(patterns, compilePattern)),
+    (matchers): ReadonlyArray<FacetTest> => [
       (normalized) =>
         failsWhen(
-          !regexes.some((r) => r.test(normalized)),
+          !matchers.some((accepts) => accepts(normalized)),
           () => `${quote(normalized)} does not match the pattern ${patterns.join(" | ")}`,
         ),
     ],

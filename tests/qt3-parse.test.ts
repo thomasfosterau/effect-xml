@@ -4,8 +4,10 @@
  * for XPath 3.1) in its environment's static context, without evaluating it,
  * and the result is compared with what the test expects.
  *
- * Two counts per language and test set, recorded in
- * `tests/qt3-parse.baseline.json`, may only go up:
+ * Two checks of each test, `syntax` and `static`. Those expected to fail are
+ * named in `tests/known-failures/qt3-parse.json`, keyed by language, check,
+ * test set and test (such as `XQ31 static: fn-abs/fn-absint1args-1`): the gate
+ * fails when a check outside the list fails, or a listed one passes.
  *
  * - `syntax`: the parser agrees with the test about `XPST0003`. A test that
  *   expects only `XPST0003` must fail with it, and every other test must not
@@ -14,8 +16,8 @@
  *   accepts, and a query that compiles is one that can succeed or fail only
  *   when evaluated.
  *
- * `QT3_REPORT=1` lists the disagreements and prints the counts as a new
- * baseline.
+ * `QT3_REPORT=1` prints the disagreements with their reasons, and the run as a
+ * new list.
  */
 import { expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
@@ -37,28 +39,14 @@ import {
   type Spec,
   type TestCase,
 } from "./support/qt3.ts";
+import * as KnownFailures from "./support/knownFailures.ts";
 import { reportRequested } from "./support/report.ts";
 import { maybe } from "./support/maybe.ts";
 
-const Counts = Schema.Struct({
-  runnable: Schema.Finite,
-  syntax: Schema.Finite,
-  static: Schema.Finite,
-});
-type Counts = typeof Counts.Type;
-const Baseline = Schema.fromJsonString(
-  Schema.Struct({
-    XQ31: Schema.Record(Schema.String, Counts),
-    XP31: Schema.Record(Schema.String, Counts),
-  }),
-);
-const encodeCounts = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Record(Schema.String, Counts))),
-);
-const readBaseline = Fixtures.readText(
-  new URL("./", import.meta.url),
-  "qt3-parse.baseline.json",
-).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Baseline)));
+const readKnownFailures = Fixtures.readText(
+  new URL("./known-failures/", import.meta.url),
+  "qt3-parse.json",
+).pipe(Effect.flatMap(Schema.decodeUnknownEffect(KnownFailures.KnownFailures)));
 
 /** What a test's expected result allows: the error codes it accepts, and whether a value is one of its outcomes. */
 interface Expected {
@@ -66,10 +54,10 @@ interface Expected {
   readonly value: boolean;
 }
 
-/** No accepted outcome: the start of a union. */
 /** No module sources yet: the fold over a query's modules starts here. */
 const noModules: Record<string, ReadonlyArray<XQuery.ModuleSource>> = {};
 
+/** No accepted outcome: the start of a union. */
 const nothing: Expected = { codes: [], value: false };
 
 /** The outcomes an assertion tree accepts: `any-of` is a union; anything but an error is a value. */
@@ -246,38 +234,14 @@ const runSpec = (spec: Spec, tests: ReadonlyArray<TestCase>) =>
     { concurrency: 1 },
   );
 
-const countsBySet = (verdicts: ReadonlyArray<Verdict>): Record<string, Counts> =>
-  Arr.reduce(verdicts, R.empty<string, Counts>(), (counts, v) => {
-    const c = counts[v.set] ?? { runnable: 0, syntax: 0, static: 0 };
-    return {
-      ...counts,
-      [v.set]: {
-        runnable: c.runnable + 1,
-        syntax: c.syntax + (Option.isNone(v.syntax) ? 1 : 0),
-        static: c.static + (Option.isNone(v.static) ? 1 : 0),
-      },
-    };
-  });
+/** The two checks of a test, as the gate lists them. */
+const outcomesOf = (spec: Spec, v: Verdict): ReadonlyArray<KnownFailures.Outcome> => [
+  KnownFailures.outcome(Option.some(`${spec} syntax: ${v.set}/${v.name}`), v.syntax),
+  KnownFailures.outcome(Option.some(`${spec} static: ${v.set}/${v.name}`), v.static),
+];
 
-/** Every way a run falls short of its baseline. */
-const shortfalls = (
-  spec: Spec,
-  baseline: Readonly<Record<string, Counts>>,
-  counts: Readonly<Record<string, Counts>>,
-): ReadonlyArray<string> =>
-  R.toEntries(baseline).flatMap(([set, want]) => {
-    const got = counts[set] ?? { runnable: 0, syntax: 0, static: 0 };
-    return (["runnable", "syntax", "static"] as const).flatMap((k) =>
-      got[k] < want[k] ? [`${spec} ${set}: ${k} ${got[k]}, baseline ${want[k]}`] : [],
-    );
-  });
-
-const sum = (counts: Record<string, Counts>): Counts =>
-  Arr.reduce(R.values(counts), { runnable: 0, syntax: 0, static: 0 }, (a, c) => ({
-    runnable: a.runnable + c.runnable,
-    syntax: a.syntax + c.syntax,
-    static: a.static + c.static,
-  }));
+const agreeing = (verdicts: ReadonlyArray<Verdict>, check: "syntax" | "static"): string =>
+  `${check} ${verdicts.filter((v) => Option.isNone(v[check])).length}/${verdicts.length}`;
 
 /**
  * The file's fixture services (the file system), built once for the block.
@@ -285,11 +249,11 @@ const sum = (counts: Record<string, Counts>): Counts =>
  */
 layer(Fixtures.layer, { excludeTestServices: true })("W3C QT3 parse-only pass", (it) => {
   it.effect(
-    "meets the per-test-set parse baselines",
+    "matches the known-failure list",
     () =>
       Effect.gen(function* () {
         const started = performance.now();
-        const baseline = yield* readBaseline;
+        const known = yield* readKnownFailures;
         const sets = yield* readCatalog();
         const tests = sets.flatMap((s) => s.cases);
         const results = yield* Effect.forEach(
@@ -298,43 +262,33 @@ layer(Fixtures.layer, { excludeTestServices: true })("W3C QT3 parse-only pass", 
           { concurrency: 1 },
         );
         const seconds = ((performance.now() - started) / 1000).toFixed(1);
-        const counts = R.fromEntries(
-          results.map(([spec, verdicts]) => [spec, countsBySet(verdicts)] as const),
+        const totals = {
+          sets: sets.length,
+          ...R.fromEntries(results.map(([spec, verdicts]) => [spec, verdicts.length] as const)),
+        };
+        const outcomes = results.flatMap(([spec, verdicts]) =>
+          verdicts.flatMap((v) => outcomesOf(spec, v)),
         );
-        const report = yield* reportRequested("QT3_REPORT");
-        yield* Effect.all(
-          [
-            report
-              ? Console.log(
-                  results
-                    .flatMap(([spec, verdicts]) =>
-                      verdicts.flatMap((v) =>
-                        Option.toArray(
-                          Option.map(
-                            Option.orElse(v.syntax, () => v.static),
-                            (why) => `${spec} ${v.set}/${v.name}: ${why}`,
-                          ),
-                        ),
-                      ),
-                    )
-                    .join("\n"),
-                )
-              : Effect.void,
-            report ? Console.log(encodeCounts(counts)) : Effect.void,
-            Console.log(
-              `qt3 parse: ${seconds}s; ` +
-                SPECS.map((spec) => {
-                  const t = sum(counts[spec] ?? {});
-                  return `${spec} syntax ${t.syntax}/${t.runnable}, static ${t.static}/${t.runnable}`;
-                }).join("; "),
-            ),
-          ],
-          { concurrency: 1 },
+        if (yield* reportRequested("QT3_REPORT")) {
+          yield* Console.log(
+            outcomes
+              .flatMap(({ name, failure }) =>
+                Option.toArray(Option.zipWith(name, failure, (n, why) => `${n}: ${why}`)),
+              )
+              .join("\n"),
+          );
+          yield* Console.log(KnownFailures.encode(totals, outcomes));
+        }
+        yield* Console.log(
+          `qt3 parse: ${seconds}s; ` +
+            results
+              .map(
+                ([spec, verdicts]) =>
+                  `${spec} ${agreeing(verdicts, "syntax")}, ${agreeing(verdicts, "static")}`,
+              )
+              .join("; "),
         );
-        expect([
-          ...shortfalls("XQ31", baseline.XQ31, counts["XQ31"] ?? {}),
-          ...shortfalls("XP31", baseline.XP31, counts["XP31"] ?? {}),
-        ]).toEqual([]);
+        expect(KnownFailures.diff(known, totals, outcomes)).toEqual([]);
       }),
     300_000,
   );
