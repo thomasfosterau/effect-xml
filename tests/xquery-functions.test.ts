@@ -635,6 +635,17 @@ describe("JSON", () => {
       expect(
         yield* value(`parse-json('{"a": 1, "a": 2}', map { 'duplicates': 'use-last' })?a`),
       ).toBe("2");
+      // `__proto__` is a key like any other.
+      const proto = `parse-json('{"__proto__": 1, "__proto__": 2}'`;
+      expect(yield* value(`${proto})?__proto__`)).toBe("1");
+      expect(yield* value(`${proto}, map { 'duplicates': 'use-last' })?__proto__`)).toBe("2");
+      expect(yield* code(`${proto}, map { 'duplicates': 'reject' })`)).toBe("FOJS0003");
+      // Equal duplicates are duplicates too.
+      expect(
+        yield* value(
+          `count(json-to-xml('{"a": 1, "a": 1}', map { 'duplicates': 'use-first' })/*/*)`,
+        ),
+      ).toBe("1");
       expect(yield* code(`parse-json('{"a": 1, "a": 2}', map { 'duplicates': 'reject' })`)).toBe(
         "FOJS0003",
       );
@@ -766,6 +777,9 @@ describe("documents, serialization and the environment", () => {
       expect(yield* values("parse-xml(())")).toEqual([]);
       expect(yield* code("parse-xml('<a>')")).toBe("FODC0006");
       expect(yield* code("parse-xml-fragment('<?xml version=\"1.0\"?><a/>')")).toBe("FODC0006");
+      // The same text is the same document within an evaluation.
+      expect(yield* value("parse-xml('<a/>') is parse-xml('<a/>')")).toBe("true");
+      expect(yield* value("parse-xml('<a/>') is parse-xml-fragment('<a/>')")).toBe("false");
     }),
   );
 

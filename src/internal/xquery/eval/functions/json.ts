@@ -11,7 +11,6 @@
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as HashMap from "effect/HashMap";
-import * as R from "effect/Record";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import type { XmlAttribute, XmlElement } from "../../../../Xml/Node.ts";
@@ -338,14 +337,16 @@ const deduplicate = (
   call: Call,
 ): ReadonlyArray<readonly [string, string, Json]> => {
   if (options.duplicates === "retain") return entries;
-  const byKey = Arr.groupBy(entries, ([k]) => k);
-  if (options.duplicates === "reject" && R.values(byKey).some((g) => g.length > 1))
+  // A `HashMap`, not a record: `__proto__` is a key like any other.
+  const kept = HashMap.fromIterable(
+    (options.duplicates === "use-last" ? entries : Arr.reverse(entries)).map(
+      (entry) => [entry[0], entry] as const,
+    ),
+  );
+  if (options.duplicates === "reject" && HashMap.size(kept) < entries.length)
     return raise("FOJS0003", "a JSON object has duplicate keys", call.offset);
-  return entries.filter(([k], i) => {
-    const group = byKey[k] ?? [];
-    const keep = options.duplicates === "use-last" ? group.at(-1) : group[0];
-    return keep === entries[i];
-  });
+  // By identity: `Option.contains` would also keep an equal duplicate.
+  return entries.filter((entry) => Option.getOrUndefined(HashMap.get(kept, entry[0])) === entry);
 };
 
 const toXdm = (json: Json, options: Options, call: Call): Sequence =>

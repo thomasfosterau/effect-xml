@@ -12,9 +12,9 @@
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
-import type * as Result from "effect/Result";
+import * as Result from "effect/Result";
 import type { QName } from "../../../Name.ts";
-import type { XQueryError } from "../../../XQuery/Error.ts";
+import { type XQueryError, xqueryError } from "../../../XQuery/Error.ts";
 import { AtomicValue } from "../atomic.ts";
 import { ArrayItem, atomize, FunctionItem, MapItem, type Item, type Sequence } from "../item.ts";
 import type { NodeKind, XdmNode } from "../node.ts";
@@ -166,17 +166,31 @@ export const callFunction = (
 // The dynamic context
 // -----------------------------------------------------------------------------
 
+/**
+ * How `fn:parse-xml` (`"document"`) and `fn:parse-xml-fragment`
+ * (`"fragment"`) parse text: the document node, with the given base URI. The
+ * host passes the parser in, so that XPath over a tree, which `Sax` uses to
+ * select, doesn't depend on the parser that `Sax` is part of.
+ */
+export type ParseXml = (
+  kind: "document" | "fragment",
+  text: string,
+  baseUri: Option.Option<string>,
+) => Result.Result<Sequence, XQueryError>;
+
+const noParser: ParseXml = () =>
+  Result.fail(xqueryError("FODC0002", "XML can't be parsed in this evaluation"));
+
 /** Resources fetched so far, by {@link resourceKey}, and whether the host can fetch more. */
 export class Resources {
   private cache: HashMap.HashMap<string, Result.Result<Sequence | string, XQueryError>> =
     HashMap.empty();
   readonly canFetch: boolean;
-  /** How `fn:parse-xml` treats the text's internal DTD subset. */
-  readonly dtd: "ignore" | "internal";
+  readonly parseXml: ParseXml;
 
-  constructor(canFetch: boolean, dtd: "ignore" | "internal") {
+  constructor(canFetch: boolean, parseXml: ParseXml = noParser) {
     this.canFetch = canFetch;
-    this.dtd = dtd;
+    this.parseXml = parseXml;
   }
 
   /** A fetched resource (or why it couldn't be fetched). */
@@ -192,7 +206,7 @@ export class Resources {
 
 /** Where a resource is cached. */
 export const resourceKey = (request: ResourceRequest): string =>
-  `${request.kind} ${request.encoding ?? ""} ${request.base ?? ""} ${request.uri}`;
+  `${request.kind} ${request.encoding ?? ""} ${request.uri}`;
 
 /** The dynamic context of one evaluation. */
 export interface Dynamic {
@@ -221,9 +235,7 @@ export const fetchResource = (
 ): Sequence | string => {
   const cached = dyn.resources.get(resourceKey(request));
   if (Option.isSome(cached)) return unwrap(cached.value, offset);
-  // Parsing needs no resolver: evaluation always stops for it.
-  if (dyn.resources.canFetch || request.kind === "xml" || request.kind === "xml-fragment")
-    throw new Suspend(request);
+  if (dyn.resources.canFetch) throw new Suspend(request);
   return request.kind === "text"
     ? raise("FOUT1170", `the resource ${request.uri} is not available`, offset)
     : raise(

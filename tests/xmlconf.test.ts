@@ -3,13 +3,18 @@
  * selection: XML 1.0 5th edition and Namespaces in XML 1.0, no external
  * entities; see `tests/fixtures/xmlconf/README.md`).
  *
- * Each document is parsed from its bytes, with `dtd: "internal"`:
+ * Each document is parsed from its bytes, once with `dtd: "internal"` and once
+ * with the default options:
  * - `not-wf` documents must fail;
  * - `valid` and `invalid` ones must parse (the parser doesn't validate), and
  *   where the suite gives an expected output, the document's canonical form
  *   must match it.
  *
- * The gate compares against `tests/known-failures/xmlconf.json`, which names
+ * By default entities are not expanded and attributes take no defaults, so
+ * that run fails the `valid` and `invalid` documents that need either.
+ *
+ * The gate compares against `tests/known-failures/xmlconf.json` (and
+ * `xmlconf-default.json`), which names
  * every check expected to fail, keyed by check kind and test id (such as
  * `output: valid-sa-069`), plus how many checks of each kind run: it fails
  * when a check outside the list fails, when a listed check passes, or when
@@ -63,10 +68,10 @@ const check = (
 });
 
 /** Parse one test's document and check the outcome against its type. */
-const run = Effect.fnUntraced(function* (t: XmlconfTest) {
+const run = Effect.fnUntraced(function* (t: XmlconfTest, options: Xml.ParseOptions) {
   const bytes = yield* Fixtures.readBytes(FIXTURES, t.uri);
   const exit = yield* Effect.exit(
-    Xml.parseBytes(bytes, { dtd: "internal", ...maybe("namespaces", t.namespaces) }),
+    Xml.parseBytes(bytes, { ...options, ...maybe("namespaces", t.namespaces) }),
   );
   // A defect (thrown, not a typed failure) never counts as a pass.
   if (Exit.isFailure(exit) && !Cause.hasFails(exit.cause))
@@ -124,15 +129,20 @@ const tally = (checks: ReadonlyArray<Check>, passing: boolean): Record<Count, nu
  * The report prints to the real console, so the test services are left out.
  */
 layer(Fixtures.layer, { excludeTestServices: true })("W3C XML conformance", (it) => {
-  it.effect(
-    "matches the known-failure list",
-    () =>
+  it.effect.each([
+    { name: 'dtd: "internal"', list: "xmlconf.json", options: { dtd: "internal" } },
+    { name: "the default options", list: "xmlconf-default.json", options: {} },
+  ] as const)(
+    "matches the known-failure list with $name",
+    ({ name, list, options }) =>
       Effect.gen(function* () {
-        const known = yield* Fixtures.readText(KNOWN_FAILURES, "xmlconf.json").pipe(
+        const known = yield* Fixtures.readText(KNOWN_FAILURES, list).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(KnownFailures.KnownFailures)),
         );
         const checks = yield* readManifest(FIXTURES).pipe(
-          Effect.flatMap((tests) => Effect.forEach(tests, run, { concurrency: 8 })),
+          Effect.flatMap((tests) =>
+            Effect.forEach(tests, (t) => run(t, options), { concurrency: 8 }),
+          ),
           Effect.map(Arr.flatten),
         );
         const passed = tally(checks, true);
@@ -140,7 +150,7 @@ layer(Fixtures.layer, { excludeTestServices: true })("W3C XML conformance", (it)
         const failures = checks.filter((c) => !c.passed).map((c) => c.failure);
         if (yield* reportRequested("XMLCONF_REPORT")) yield* Console.log(failures.join("\n"));
         yield* Console.log(
-          `xmlconf: not-wf ${passed["not-wf"]}/${totals["not-wf"]}, valid ${passed.valid}/${totals.valid}, ` +
+          `xmlconf (${name}): not-wf ${passed["not-wf"]}/${totals["not-wf"]}, valid ${passed.valid}/${totals.valid}, ` +
             `invalid ${passed.invalid}/${totals.invalid}, output ${passed.output}/${totals.output}`,
         );
         const problems = KnownFailures.diff(

@@ -3,7 +3,9 @@ import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Eq from "effect/Equal";
+import * as Stream from "effect/Stream";
 import { Html, Sax, Xml } from "../src/index.ts";
+import { splitEvery } from "./support/chunks.ts";
 import {
   at,
   htmlChild as child,
@@ -593,6 +595,27 @@ describe("Html.parseDocument — <noscript> in <head>, scripting off", () => {
         `<html lang="en"><head><noscript><link rel="a"><meta charset="utf-8"><basefont><bgsound>` +
           `<style>s</style><noframes>n</noframes></noscript></head><body><p>x</p></body></html>`,
       );
+    }),
+  );
+});
+
+describe("Html.parseDocumentStream", () => {
+  it.effect.each([
+    "<math><textarea><t",
+    "<math><textarea><b>x</b>&amp;</textarea></math><textarea><b>&amp;</textarea>",
+    "<svg><title><b>x</title><style><a>&lt;</style><script><!--</script></svg><style><a></style>",
+    "<svg><foreignObject><title><b></title></foreignObject><plaintext><p></svg><plaintext></p>",
+    "<!DOCTYPE html>\r\n<p a='1\r\n2'>x\r\ny<table>z<tr><td>&notit;&copy<!-- c --></p>",
+  ])("builds the document of the whole text, however it is split: %s", (input) =>
+    Effect.gen(function* () {
+      const whole = yield* doc(input);
+      const streamed = yield* Effect.forEach(
+        [1, 2, 3, 5, 8, input.length],
+        (size) => Stream.fromIterable(splitEvery(input, size)).pipe(Html.parseDocumentStream()),
+        { concurrency: 1 },
+      );
+      expect(streamed.map(Html.serialize)).toEqual(streamed.map(() => Html.serialize(whole)));
+      expect(streamed.every((d) => Eq.equals(d, whole))).toBe(true);
     }),
   );
 });

@@ -8,8 +8,10 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as R from "effect/Record";
+import { CurrentLimits } from "../../../Limits.ts";
 import type { Item, Sequence } from "../item.ts";
 import { AtomicTypes } from "../types.ts";
+import { xmlParser } from "./parseXml.ts";
 import { Resources, type Dynamic } from "./runtime.ts";
 import { formatParts, partsAt } from "./temporal.ts";
 
@@ -40,11 +42,12 @@ export const dynamicContext = (
   initialContext: Item | undefined,
   canFetch: boolean,
 ): Effect.Effect<Omit<Dynamic, "globals">> =>
-  Effect.map(
+  Effect.zipWith(
     options.currentDateTime === undefined
       ? Clock.currentTimeMillis
       : Effect.succeed(options.currentDateTime.getTime()),
-    (millis) => {
+    CurrentLimits,
+    (millis, limits) => {
       const tz = options.implicitTimezone ?? 0;
       return {
         externals: HashMap.fromIterable(
@@ -54,7 +57,7 @@ export const dynamicContext = (
           ]),
         ),
         initialContext,
-        resources: new Resources(canFetch, options.dtd ?? "ignore"),
+        resources: new Resources(canFetch, xmlParser(limits, options.dtd ?? "ignore")),
         currentDateTime: nowIn(millis, tz),
         implicitTimezone: tz,
         defaultLanguage: options.defaultLanguage ?? "en",

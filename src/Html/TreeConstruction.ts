@@ -19,12 +19,12 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import type * as Stream from "effect/Stream";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import type { SaxError } from "../Error.ts";
+import type { LimitExceeded, SaxError } from "../Error.ts";
 import { defaultLimits, resolveLimits, type Limits } from "../Limits.ts";
 import { origin, type Span } from "../Position.ts";
-import { resolveSaxOptions, type SaxEvent } from "../Sax.ts";
+import { type ResolvedOptions, resolveSaxOptions, type SaxEvent } from "../Sax.ts";
 import { convert as convertLexEvent } from "../internal/convert.ts";
 import { depthExceeded, Guard } from "../internal/guard.ts";
 import { withCurrentLimits } from "../internal/limits.ts";
@@ -3035,40 +3035,43 @@ interface StringBuildOptions {
 }
 
 /**
- * Run the tokenizer and a tree builder over a string in lockstep: after each
- * event the builder tells the tokenizer whether it is inside foreign content,
- * so raw-text/rcdata elements (title/style/script/textarea/plaintext) inside
+ * The tokenizer and a tree builder in lockstep: after each event the builder
+ * tells the tokenizer whether it is inside foreign content, so
+ * raw-text/rcdata elements (title/style/script/textarea/plaintext) inside
  * SVG/MathML are parsed as ordinary elements.
  */
-const runCoupled = <A>(
-  input: string,
-  options: StringBuildOptions | undefined,
-  context: FragmentContext | undefined,
-  result: (builder: HtmlTreeBuilder) => A,
-): Effect.Effect<A, SaxError> =>
-  withCurrentLimits((limits) => {
-    const opts = resolveSaxOptions({ ...options, limits, mode: "html" });
-    const lexer = new Lexer({
+class Coupled {
+  readonly builder: HtmlTreeBuilder;
+  private readonly opts: ResolvedOptions;
+  private readonly lexer: Lexer;
+  private readonly guard: Guard;
+
+  constructor(options: StringBuildOptions, context?: FragmentContext) {
+    const opts = resolveSaxOptions({ ...options, mode: "html" });
+    this.opts = opts;
+    this.lexer = new Lexer({
       mode: "html",
       entities: opts.entities,
       content: false,
       scripting: opts.scripting,
     });
-    const guard = new Guard(opts.limits, false);
-    const builder = new HtmlTreeBuilder(
-      { limits: opts.limits, scripting: opts.scripting },
-      context,
-    );
-    const over = guard.input(input.length, lexer);
-    if (over !== null) return Effect.fail(over);
-    if (context !== undefined && context.ns === HTML_NS) lexer.startInContext(context.name);
-    lexer.suppressRawText = builder.currentIsForeignContent();
-    // One token at a time, so the builder can switch raw text off in between.
-    lexer.push(input);
-    lexer.close();
+    this.guard = new Guard(opts.limits, false);
+    this.builder = new HtmlTreeBuilder({ limits: opts.limits, scripting: opts.scripting }, context);
+    if (context !== undefined && context.ns === HTML_NS) this.lexer.startInContext(context.name);
+    this.lexer.suppressRawText = this.builder.currentIsForeignContent();
+  }
+
+  /** Read a chunk, as far as its tokens are complete (all of it, if it is the `last`): the limit it breaks, if any. */
+  write(chunk: string, last: boolean): LimitExceeded | null {
+    const { builder, guard, lexer, opts } = this;
+    const over = guard.input(chunk.length, lexer);
+    if (over !== null) return over;
+    lexer.push(chunk);
+    if (last) lexer.close();
     const plainText = opts.whitespace === "preserve" && !opts.dropWhitespaceOnlyText;
     // One exception boundary around the whole loop, not a closure per token.
     const failed = tryDrive(() => {
+      // One token at a time, so the builder can switch raw text off in between.
       for (let outs = lexer.pull(); outs !== null; outs = lexer.pull()) {
         for (const o of outs) {
           if (isFault(o)) continue; // HTML mode never faults
@@ -3083,8 +3086,51 @@ const runCoupled = <A>(
       }
       return null;
     });
-    return failed === null ? Effect.succeed(result(builder)) : Effect.fail(failed);
+    return failed ?? (last ? null : guard.pending(lexer));
+  }
+}
+
+/** Run a {@link Coupled} tokenizer and tree builder over a string. */
+const runCoupled = <A>(
+  input: string,
+  options: StringBuildOptions | undefined,
+  context: FragmentContext | undefined,
+  result: (builder: HtmlTreeBuilder) => A,
+): Effect.Effect<A, SaxError> =>
+  withCurrentLimits((limits) => {
+    const coupled = new Coupled({ ...options, limits }, context);
+    const failed = coupled.write(input, true);
+    return failed === null ? Effect.succeed(result(coupled.builder)) : Effect.fail(failed);
   }, options?.limits);
+
+/**
+ * Build an HTML document from a stream of text, with the tokenizer and tree
+ * builder coupled as in {@link buildDocumentString}: however the text is
+ * split, the document is the one it builds from the whole.
+ *
+ * @since 0.8.0
+ * @category parsing
+ */
+export const buildDocumentStream = <E, R>(
+  input: Stream.Stream<string, E, R>,
+  options?: StringBuildOptions,
+): Effect.Effect<HtmlDocument, SaxError | E, R> =>
+  withCurrentLimits(
+    (limits) =>
+      Effect.suspend(() => {
+        const coupled = new Coupled({ ...options, limits });
+        const write = (chunk: string, last: boolean) =>
+          Effect.suspend(() => {
+            const over = coupled.write(chunk, last);
+            return over === null ? Effect.void : Effect.fail(over);
+          });
+        return Stream.runForEachArray(input, (chunks) => write(chunks.join(""), false)).pipe(
+          Effect.andThen(write("", true)),
+          Effect.map(() => coupled.builder.finish()),
+        );
+      }),
+    options?.limits,
+  );
 
 /**
  * Build an HTML document from a string with the tokenizer and tree builder

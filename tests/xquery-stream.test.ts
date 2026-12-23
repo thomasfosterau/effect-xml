@@ -236,6 +236,14 @@ describe("XQuery.stream", () => {
     }),
   );
 
+  it.effect("parse-xml needs no resource, so a selection predicate can call it", () =>
+    Effect.gen(function* () {
+      const query = `//b[parse-xml(@x)/yes]/@n/string()`;
+      const xml = `<r><b n="1" x="&lt;no/>"/><b n="2" x="&lt;yes/>"/></r>`;
+      expect(yield* streamed([xml], query)).toEqual(['"2"']);
+    }),
+  );
+
   it.each([
     "//x:row[last()]",
     "count(//x:row)",

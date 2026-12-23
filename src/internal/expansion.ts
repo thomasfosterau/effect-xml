@@ -10,7 +10,7 @@
  */
 import { unsafeAttrName } from "../Name.ts";
 import { InvalidEntity, LimitExceeded, type LexError } from "../Error.ts";
-import type { Span } from "../Position.ts";
+import type { Position, Span } from "../Position.ts";
 import { collapse, type Dtd } from "./dtd.ts";
 import type { ExpansionFailure } from "./entities.ts";
 import * as Arr from "effect/Array";
@@ -168,11 +168,16 @@ export class Expander {
   }
 }
 
-/** Apply an element's declared attribute defaults and the normalization of tokenized types. */
+/**
+ * Apply an element's declared attribute defaults and the normalization of
+ * tokenized types. Each default counts the replacement text in it against the
+ * expansion budget again, or a short tag could stand for any amount of it.
+ */
 export const applyDefaults = (
   dtd: Dtd,
   ev: Extract<LexEvent, { _tag: "StartElement" }>,
-): LexEvent => {
+  position: () => Position,
+): LexOutput => {
   const decls = dtd.attributes(ev.name);
   if (decls === undefined) return ev;
   const present = Arr.reduce(ev.attributes, MutableHashSet.empty<string>(), (names, a) =>
@@ -184,9 +189,21 @@ export const applyDefaults = (
   });
   // Each declared default the element lacks, in declaration order (the first
   // declaration of a name wins).
+  let charge = 0;
   MutableHashMap.forEach(decls, (d) => {
-    if (d.value !== null && !MutableHashSet.has(present, d.name))
-      attributes.push({ name: unsafeAttrName(d.name), value: d.value, span: ev.span });
+    if (d.value === null || MutableHashSet.has(present, d.name)) return;
+    charge += d.charge;
+    attributes.push({ name: unsafeAttrName(d.name), value: d.value, span: ev.span });
   });
-  return { ...ev, attributes };
+  const limit = charge === 0 ? undefined : dtd.charge(charge)?.limit;
+  return limit === undefined
+    ? { ...ev, attributes }
+    : {
+        _tag: "Fault",
+        error: new LimitExceeded({
+          limit: limit.name,
+          max: limit.max,
+          position: Option.some(position()),
+        }),
+      };
 };

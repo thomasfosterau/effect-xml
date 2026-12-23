@@ -169,7 +169,7 @@ const outwardFunctions = /*#__PURE__*/ HashMap.make(
   ["function-lookup", "the function it finds can't be checked"],
 );
 
-/** Functions that fetch or parse a resource: evaluation stops for them, which a predicate can't. */
+/** Functions that fetch a resource: evaluation stops for them, which a predicate can't. */
 const resourceFunctions = /*#__PURE__*/ HashSet.make(
   "doc",
   "doc-available",
@@ -179,8 +179,6 @@ const resourceFunctions = /*#__PURE__*/ HashSet.make(
   "unparsed-text-lines",
   "unparsed-text-available",
   "json-doc",
-  "parse-xml",
-  "parse-xml-fragment",
 );
 
 /** Functions whose one-argument form reads the focus as a second, implicit argument. */
