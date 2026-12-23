@@ -5,10 +5,12 @@
  *
  * Each run is one language, as the suite's guide asks: XQuery 3.1 (`XQ31`)
  * and XPath 3.1 (`XP31`), each over the tests whose dependencies it meets.
- * `tests/qt3.baseline.json` records, per language and test set, how many
- * tests are runnable and how many pass; both may only go up. Raise a baseline
- * whenever a change improves it. `QT3_REPORT=1` prints the failures, every
- * test set's counts and the counts as a new baseline.
+ * `tests/known-failures/qt3.json` names every test expected to fail, keyed by
+ * language, test set and test (such as `XQ31 fn-abs/fn-absint1args-1`), and
+ * records how many tests of each language run: the gate fails when a test
+ * outside the list fails, or a listed one passes. `QT3_REPORT=1` prints the
+ * failures with their reasons, every test set's counts and the run as a new
+ * list.
  *
  * The engine is the library's own evaluator (`xqueryEngine`): each test's
  * query is compiled as XQuery or XPath and evaluated with `XQuery.evaluate`.
@@ -41,28 +43,24 @@ import {
   type TestSet,
   type Verdict,
 } from "./support/qt3.ts";
+import * as KnownFailures from "./support/knownFailures.ts";
 import { reportRequested } from "./support/report.ts";
 
 /** The engine under test. */
 const ENGINE: Engine = xqueryEngine;
 
-const Counts = Schema.Struct({ runnable: Schema.Int, passing: Schema.Int });
-const Baseline = Schema.fromJsonString(
-  Schema.Struct({
-    XQ31: Schema.Record(Schema.String, Counts),
-    XP31: Schema.Record(Schema.String, Counts),
-  }),
-);
-type Counts = typeof Counts.Type;
+interface Counts {
+  readonly runnable: number;
+  readonly passing: number;
+}
 
-/** The counts as a baseline file's JSON, to paste over `tests/qt3.baseline.json`. */
-const encodeCounts = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Record(Schema.String, Counts))),
-);
+const readKnownFailures = Fixtures.readText(
+  new URL("./known-failures/", import.meta.url),
+  "qt3.json",
+).pipe(Effect.flatMap(Schema.decodeUnknownEffect(KnownFailures.KnownFailures)));
 
-const readBaseline = Fixtures.readText(new URL("./", import.meta.url), "qt3.baseline.json").pipe(
-  Effect.flatMap(Schema.decodeUnknownEffect(Baseline)),
-);
+/** A test's name in the list. */
+const nameOf = (v: Verdict): string => `${v.spec} ${v.set}/${v.name}`;
 
 /** The verdicts of every runnable test of one language. */
 const runSpec = (
@@ -110,22 +108,6 @@ const total = (counts: Record<string, Counts>): Counts =>
     passing: a.passing + c.passing,
   }));
 
-/** Every way a run falls short of its baseline. */
-const shortfalls = (
-  spec: Spec,
-  baseline: Readonly<Record<string, Counts>>,
-  counts: Readonly<Record<string, Counts>>,
-): ReadonlyArray<string> =>
-  R.toEntries(baseline).flatMap(([set, want]) => {
-    const got = counts[set] ?? { runnable: 0, passing: 0 };
-    const runnable = `${spec} ${set}: ${got.runnable} runnable, baseline ${want.runnable}`;
-    const passing = `${spec} ${set}: ${got.passing} passing, baseline ${want.passing}`;
-    return Arr.appendAll(
-      Arr.filter([runnable], () => got.runnable < want.runnable),
-      Arr.filter([passing], () => got.passing < want.passing),
-    );
-  });
-
 /**
  * The report prints to the real console, so the test services are left out.
  * Reading the catalog is the block's setup, which can take a while on a loaded
@@ -135,11 +117,11 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
   "W3C QT3 conformance",
   (it) => {
     it.effect(
-      "meets the per-test-set baselines",
+      "matches the known-failure list",
       () =>
         Effect.gen(function* () {
           const started = performance.now();
-          const baseline = yield* readBaseline;
+          const known = yield* readKnownFailures;
           const sets = yield* Catalog;
           const tests = sets.flatMap((s) => s.cases);
           const documents = yield* loadDocuments(tests);
@@ -152,6 +134,13 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
           const counts = R.fromEntries(
             results.map(([spec, verdicts]) => [spec, countsBySet(sets, verdicts)] as const),
           );
+          const totals = {
+            sets: sets.length,
+            ...R.fromEntries(results.map(([spec, verdicts]) => [spec, verdicts.length] as const)),
+          };
+          const outcomes = results.flatMap(([, verdicts]) =>
+            verdicts.map((v) => KnownFailures.outcome(Option.some(nameOf(v)), v.failure)),
+          );
           const report = yield* reportRequested("QT3_REPORT");
           const cases = sets.reduce((n, s) => n + s.cases.length, 0);
           yield* Effect.all(
@@ -161,9 +150,7 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
                     results
                       .flatMap(([, verdicts]) =>
                         verdicts.flatMap((v) =>
-                          Option.toArray(
-                            Option.map(v.failure, (f) => `${v.spec} ${v.set}/${v.name}: ${f}`),
-                          ),
+                          Option.toArray(Option.map(v.failure, (f) => `${nameOf(v)}: ${f}`)),
                         ),
                       )
                       .join("\n"),
@@ -182,7 +169,7 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
                       .join("\n"),
                   )
                 : Effect.void,
-              report ? Console.log(encodeCounts(counts)) : Effect.void,
+              report ? Console.log(KnownFailures.encode(totals, outcomes)) : Effect.void,
               Console.log(
                 `qt3: ${sets.length} test sets, ${cases} test cases, ${seconds}s; ` +
                   SPECS.map((spec) => {
@@ -193,14 +180,7 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
             ],
             { concurrency: 1 },
           );
-          // Every set of the catalog is in the baseline, so a set that stops being read is noticed.
-          expect(
-            sets.map((s) => s.name).filter((name) => baseline.XQ31[name] === undefined),
-          ).toEqual([]);
-          expect([
-            ...shortfalls("XQ31", baseline.XQ31, counts["XQ31"] ?? {}),
-            ...shortfalls("XP31", baseline.XP31, counts["XP31"] ?? {}),
-          ]).toEqual([]);
+          expect(KnownFailures.diff(known, totals, outcomes)).toEqual([]);
         }),
       300_000,
     );

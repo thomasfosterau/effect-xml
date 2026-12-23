@@ -29,6 +29,9 @@
     "isolatedModules": true,
     "moduleDetection": "force",
     "noEmit": true,
+    // `@internal` exports, which other modules here need, stay out of the
+    // published declarations.
+    "stripInternal": true,
     "plugins": [
       {
         "name": "@effect/language-service",

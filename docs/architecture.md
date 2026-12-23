@@ -42,12 +42,13 @@ A new entry is added to `pack.entry` in `vite.config.ts`, `exports` in `package.
 - **Hot paths are plain code.** The per-token lexer → SAX path and the tree builders use loops, `switch` on `_tag` and native `Map`s where Effect combinators measurably cost throughput; each lint override in `vite.config.ts` gives the measurement. `vp run bench` should not regress.
 - **Settings with a sensible default are `Context.Reference`s, read once per call.** `Limits.CurrentLimits` is read when a parse starts (`internal/limits.ts`), never per token, and a call's own options override it.
 - **Spans only at the public entry points.** Each opens one, through `internal/span.ts` (no stack trace captured per call); never per token, node or match.
+- **`@internal` exports stay out of the published types.** A public module may export a helper other modules need, marked `/** @internal */`; `stripInternal` leaves it out of the declarations.
 - **`dist/` mirrors `src/`** (`unbundle`) and every module is side-effect free, so bundlers drop what a program never reaches. `vp run size` holds `Sax.forEach`-only and `Xml.parse`-only bundles to their budgets and keeps XQuery and XSD out of them.
 
 ## Conformance gates
 
 - `tests/conformance.test.ts`: the vendored html5lib tree-construction suite, exact count — every case must pass.
 - `tests/html5lib-tokenizer.test.ts` and `tests/xmlconf.test.ts` track their known failures by name in `tests/known-failures/*.json`, compared by `tests/support/knownFailures.ts`: the gate fails when a test outside the list fails (a regression, named in the failure), when a listed test passes (remove it from the list), or when fewer tests run than the list records, so a fixture that silently stops loading is caught. `HTML5LIB_REPORT=1` / `XMLCONF_REPORT=1` list the failing tests.
-- `tests/qt3.test.ts` and `tests/qt3-parse.test.ts`: the W3C QT3 suite as XQuery 3.1 and XPath 3.1, with per-test-set pass-count baselines in `tests/qt3*.baseline.json` (`QT3_REPORT=1` prints a new baseline). Pass counts may only go up; raise a baseline when a change improves it. What counts as supported is decided at the top of `tests/support/qt3.ts`.
+- `tests/qt3.test.ts` and `tests/qt3-parse.test.ts`: the W3C QT3 suite as XQuery 3.1 and XPath 3.1, with the tests expected to fail named in `tests/known-failures/qt3*.json` (`QT3_REPORT=1` prints the failures and a new list). Remove a test from the list when a change fixes it. What counts as supported is decided at the top of `tests/support/qt3.ts`.
 
 Fixtures under `tests/fixtures/` are upstream files: never reformat them.
