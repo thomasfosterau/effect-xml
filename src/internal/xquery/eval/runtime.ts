@@ -7,7 +7,8 @@
  * Variables live in frames: each function body (and the query body) has a
  * frame layout fixed at compile time, a `let` or `for` binding owns one slot,
  * and an inline function copies the slots it uses from the enclosing frame
- * when it is created. Reading a variable is an array access.
+ * when it is created. Reading a variable is an array access; one that holds a
+ * range ({@link Held}) builds the items when something needs them.
  */
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
@@ -20,6 +21,7 @@ import { ArrayItem, atomize, FunctionItem, MapItem, type Item, type Sequence } f
 import type { NodeKind, XdmNode } from "../node.ts";
 import { AtomicTypes, derivesFrom, type AtomicType } from "../types.ts";
 import { castAtomic } from "./cast.ts";
+import type { Held } from "./held.ts";
 import { attemptSync, raise, resourceKey, Suspend, unwrap, type ResourceRequest } from "./raise.ts";
 
 // -----------------------------------------------------------------------------
@@ -207,7 +209,7 @@ export class Resources {
 /** The dynamic context of one evaluation. */
 export interface Dynamic {
   /** The values of global variables, filled as they are first read. */
-  readonly globals: Array<Sequence | undefined>;
+  readonly globals: Array<Held | undefined>;
   /** The initial context item: the focus of the query body and of global initializers. */
   readonly initialContext: Item | undefined;
   /** The host's values of external variables, by Clark name. */
@@ -250,14 +252,14 @@ export class Ctx {
   readonly item: Item | undefined;
   readonly position: number;
   readonly size: number;
-  readonly frame: Array<Sequence>;
+  readonly frame: Array<Held>;
   readonly dyn: Dynamic;
 
   constructor(
     item: Item | undefined,
     position: number,
     size: number,
-    frame: Array<Sequence>,
+    frame: Array<Held>,
     dyn: Dynamic,
   ) {
     this.item = item;
