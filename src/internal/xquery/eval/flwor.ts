@@ -31,8 +31,9 @@ import { codepointCollation, type StaticContext } from "../parser/context.ts";
 import { collationFor, type Collation } from "./functions/collation.ts";
 import { AtomicTypes } from "../types.ts";
 import { atomicDeepEqual, equalityBucket, orderCompare } from "./compare.ts";
-import { iterate, lazyOf, type LazyCode } from "./lazy.ts";
-import { raise, unwrap } from "./raise.ts";
+import { gatherMap, gatherRest } from "./gather.ts";
+import { iterate, type Lazy, lazyOf, type LazyCode, sliceOf } from "./lazy.ts";
+import { raise, suspending, unwrap } from "./raise.ts";
 import type { Code, Ctx, SeqType } from "./runtime.ts";
 import { bindLocal, clark, resolve, slotIn, type Scope } from "./scope.ts";
 import { sequenceMatches, sequenceType } from "./seqtype.ts";
@@ -123,6 +124,26 @@ interface Compiling {
 
 type Rest = (scope: Scope, slots: ReadonlyArray<number>) => Stage;
 
+/** Run `step` for each item of a sequence held lazily, gathering what every step needs. */
+const gatherItems = (items: Lazy, step: (item: Item, index: number) => void): void => {
+  let at = 0;
+  suspending(
+    () => {
+      iterate(items, (item, i) => {
+        at = i;
+        step(item, i);
+        return true;
+      });
+    },
+    (suspended) =>
+      gatherRest(suspended, at, (run) =>
+        iterate(sliceOf(items, BigInt(at + 1), items.size), (item, i) =>
+          run(() => step(item, at + 1 + i)),
+        ),
+      ),
+  );
+};
+
 /** A stage that passes each tuple on unchanged but for `each`. */
 const streaming = (next: Stage, each: (ctx: Ctx, run: Run) => void): Stage => ({
   tuple: each,
@@ -149,27 +170,23 @@ const forStage = (
     if (bound.position !== undefined) ctx.frame[bound.position] = integerValue(0);
     next.tuple(ctx, run);
   };
+  const bind = (ctx: Ctx, run: Run, item: Item, i: number): void => {
+    ctx.frame[bound.slot] = checkType(bound.type, [item], offset);
+    if (bound.position !== undefined) ctx.frame[bound.position] = integerValue(i + 1);
+    next.tuple(ctx, run);
+  };
   if (Option.isSome(bound.lazy)) {
     const lazy = bound.lazy.value;
     return streaming(next, (ctx, run) => {
       const items = lazy(ctx);
       if (items.size === 0n && bound.allowingEmpty) return emptyTuple(ctx, run);
-      iterate(items, (item, i) => {
-        ctx.frame[bound.slot] = checkType(bound.type, [item], offset);
-        if (bound.position !== undefined) ctx.frame[bound.position] = integerValue(i + 1);
-        next.tuple(ctx, run);
-        return true;
-      });
+      gatherItems(items, (item, i) => bind(ctx, run, item, i));
     });
   }
   return streaming(next, (ctx, run) => {
     const items = bound.code(ctx);
     if (Arr.isReadonlyArrayEmpty(items) && bound.allowingEmpty) return emptyTuple(ctx, run);
-    items.forEach((item, i) => {
-      ctx.frame[bound.slot] = checkType(bound.type, [item], offset);
-      if (bound.position !== undefined) ctx.frame[bound.position] = integerValue(i + 1);
-      next.tuple(ctx, run);
-    });
+    gatherMap(items, (item, i) => bind(ctx, run, item, i));
   });
 };
 
@@ -341,7 +358,7 @@ const windowStage = (
       Arr.makeBy(items.length, (i) => i),
       startsAt,
     );
-    starts.forEach((s, k) => emit(s, (starts[k + 1] ?? items.length) - 1));
+    gatherMap(starts, (s, k) => emit(s, (starts[k + 1] ?? items.length) - 1));
   });
 };
 
@@ -435,14 +452,15 @@ const orderStage = (
       run.collected[index] = [];
       const tz = ctx.dyn.implicitTimezone;
       // `Array.prototype.sort` is stable, so `stable order by` needs nothing more.
-      collected
-        .toSorted((x, y) => compareKeys(keys, x, y, tz, o.offset))
-        .forEach((t) => {
+      gatherMap(
+        collected.toSorted((x, y) => compareKeys(keys, x, y, tz, o.offset)),
+        (t) => {
           slots.forEach((s, i) => {
             ctx.frame[s] = t.values[i] ?? empty;
           });
           next.tuple(ctx, run);
-        });
+        },
+      );
       next.end(ctx, run);
     },
   };
@@ -564,7 +582,7 @@ const groupStage = (
           byBucket: HashMap.empty<string, ReadonlyArray<Group>>(),
         },
       ).order;
-      groups.forEach(({ members }) => {
+      gatherMap(groups, ({ members }) => {
         const [first] = members;
         all.forEach((s, i) => {
           const k = grouping.indexOf(s);

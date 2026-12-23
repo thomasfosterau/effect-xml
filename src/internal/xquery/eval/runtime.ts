@@ -20,7 +20,7 @@ import { ArrayItem, atomize, FunctionItem, MapItem, type Item, type Sequence } f
 import type { NodeKind, XdmNode } from "../node.ts";
 import { AtomicTypes, derivesFrom, type AtomicType } from "../types.ts";
 import { castAtomic } from "./cast.ts";
-import { attemptSync, raise, Suspend, unwrap, type ResourceRequest } from "./raise.ts";
+import { attemptSync, raise, resourceKey, Suspend, unwrap, type ResourceRequest } from "./raise.ts";
 
 // -----------------------------------------------------------------------------
 // Sequence types, resolved
@@ -204,10 +204,6 @@ export class Resources {
   }
 }
 
-/** Where a resource is cached. */
-export const resourceKey = (request: ResourceRequest): string =>
-  `${request.kind} ${request.encoding ?? ""} ${request.uri}`;
-
 /** The dynamic context of one evaluation. */
 export interface Dynamic {
   /** The values of global variables, filled as they are first read. */
@@ -235,7 +231,7 @@ export const fetchResource = (
 ): Sequence | string => {
   const cached = dyn.resources.get(resourceKey(request));
   if (Option.isSome(cached)) return unwrap(cached.value, offset);
-  if (dyn.resources.canFetch) throw new Suspend(request);
+  if (dyn.resources.canFetch) throw Suspend.for(request);
   return request.kind === "text"
     ? raise("FOUT1170", `the resource ${request.uri} is not available`, offset)
     : raise(

@@ -36,7 +36,9 @@ import { traced } from "../internal/span.ts";
  * `fn:collection` and `fn:unparsed-text` ask this service, with absolute
  * URIs (resolved against the static base URI). Each method may do any work
  * (read a file, fetch over the network); a failure is the error the
- * function raises. Without a `Resolver` in the context, those functions find
+ * function raises. A loop over many URIs asks for them together, one after
+ * another in no set order, and may ask for some that an error would have kept
+ * the query from reaching. Without a `Resolver` in the context, those functions find
  * nothing (`err:FODC0002` for documents and collections, `err:FOUT1170` for texts).
  *
  * @since 0.1.0

@@ -14,9 +14,11 @@
  * collection, a text) the host must fetch with an effect: it throws a
  * {@link Suspend}, the caller fetches the resource and evaluates again with
  * it cached. Evaluation is deterministic, so the rerun reaches the same
- * point and finds the resource.
+ * point and finds the resource. A loop asks for all its steps' resources at
+ * once (`gather.ts`), so it does not run again for each.
  */
 import * as Option from "effect/Option";
+import * as HashMap from "effect/HashMap";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { QName } from "../../../Name.ts";
@@ -33,14 +35,28 @@ export interface ResourceRequest {
   readonly encoding: string | undefined;
 }
 
-/** Thrown to stop evaluation until the host has fetched a resource. */
-export class Suspend {
-  readonly request: ResourceRequest;
+/** Where a resource is cached. */
+export const resourceKey = (request: ResourceRequest): string =>
+  `${request.kind} ${request.encoding ?? ""} ${request.uri}`;
 
-  constructor(request: ResourceRequest) {
-    this.request = request;
+/** Thrown to stop evaluation until the host has fetched some resources. */
+export class Suspend {
+  /** What to fetch, by {@link resourceKey}. */
+  readonly requests: HashMap.HashMap<string, ResourceRequest>;
+
+  constructor(requests: HashMap.HashMap<string, ResourceRequest>) {
+    this.requests = requests;
+  }
+
+  /** A request for one resource. */
+  static for(request: ResourceRequest): Suspend {
+    return new Suspend(HashMap.make([resourceKey(request), request]));
   }
 }
+
+/** The URIs evaluation stopped for, for an error message. */
+export const urisOf = (suspended: Suspend): string =>
+  Array.from(HashMap.values(suspended.requests), (r) => r.uri).join(", ");
 
 /** `error`, given `offset` when it has none of its own. */
 const withOffset = (error: XQueryError, offset: number | undefined): XQueryError =>
@@ -102,7 +118,7 @@ export const attempt = <A>(run: () => A): Result.Result<A, XQueryError | Suspend
 export const attemptSync = <A>(run: () => A): Result.Result<A, XQueryError> =>
   Result.mapError(attempt(run), (e) =>
     e instanceof Suspend
-      ? xqueryError("FODC0002", `${e.request.uri} cannot be fetched outside an evaluation`)
+      ? xqueryError("FODC0002", `${urisOf(e)} cannot be fetched outside an evaluation`)
       : e,
   );
 
@@ -112,6 +128,16 @@ export const catching = <A>(run: () => A, handle: (error: XQueryError) => A): A 
     return run();
   } catch (e) {
     if (isXQueryError(e)) return handle(e);
+    throw e;
+  }
+};
+
+/** `run`'s value, or `handle`'s if it stops for resources. */
+export const suspending = <A>(run: () => A, handle: (suspended: Suspend) => A): A => {
+  try {
+    return run();
+  } catch (e) {
+    if (e instanceof Suspend) return handle(e);
     throw e;
   }
 };

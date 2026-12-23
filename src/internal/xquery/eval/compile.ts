@@ -72,6 +72,7 @@ import { codepointCollation } from "../parser/context.ts";
 import type { Statics } from "./functions/define.ts";
 import { lookupBuiltin, paramType, type Builtin } from "./functions/registry.ts";
 import { atomOf } from "./functions/values.ts";
+import { gatherMap } from "./gather.ts";
 import {
   asLazy,
   boundIndex,
@@ -201,7 +202,7 @@ const sequence = (codes: ReadonlyArray<Code>): Code => {
   const [only] = codes;
   if (Arr.isReadonlyArrayEmpty(codes)) return constant(empty);
   if (codes.length === 1 && only !== undefined) return only;
-  const code: Code = (ctx) => codes.flatMap((c) => c(ctx));
+  const code: Code = (ctx) => gatherMap(codes, (c) => c(ctx)).flat();
   if (!codes.some((c) => Option.isSome(lazyOf(c)))) return code;
   // A range among the items: the sequence is held lazily too.
   const parts = codes.map(asLazy);
@@ -317,7 +318,7 @@ const simpleMap =
   (ctx) => {
     const items = l(ctx);
     const size = items.length;
-    return items.flatMap((item, i) => r(ctx.focus(item, i + 1, size)));
+    return gatherMap(items, (item, i) => r(ctx.focus(item, i + 1, size))).flat();
   };
 
 const logical = (op: "and" | "or", l: Code, r: Code, offset: number): Code =>
