@@ -1,17 +1,18 @@
 /**
- * Evaluation that stops for resources: run synchronous evaluation code
- * until it no longer asks for one, fetching each through the host's
- * resolver and running it again with the resource cached. Evaluation is deterministic, so each rerun reaches
- * the same point and finds what it asked for.
+ * Evaluation that stops for resources: run synchronous evaluation code until
+ * it no longer asks for any, fetching what it asks for through the host's
+ * resolver and running it again with that cached. Evaluation is
+ * deterministic, so each rerun reaches the same point and finds it.
  */
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as HashMap from "effect/HashMap";
 import * as Result from "effect/Result";
 import type { ResourceResolver } from "../../../XQuery/Evaluate.ts";
 import { type XQueryError, xqueryError } from "../../../XQuery/Error.ts";
 import type { Sequence } from "../item.ts";
-import { attempt, Suspend, type ResourceRequest } from "./raise.ts";
-import { resourceKey, type Resources } from "./runtime.ts";
+import { attempt, resourceKey, Suspend, type ResourceRequest, urisOf } from "./raise.ts";
+import type { Resources } from "./runtime.ts";
 
 const fetchWith = (
   resolver: ResourceResolver,
@@ -29,13 +30,17 @@ export const fetchFor = (
   resources: Resources,
   resolver: Option.Option<ResourceResolver>,
 ): Effect.Effect<void, XQueryError> => {
-  const { request } = suspended;
   return Option.match(resolver, {
-    onNone: () => Effect.fail(xqueryError("FODC0002", `${request.uri} is not available`)),
+    onNone: () => Effect.fail(xqueryError("FODC0002", `${urisOf(suspended)} is not available`)),
     onSome: (r) =>
-      fetchWith(r, request).pipe(
-        Effect.result,
-        Effect.map((fetched) => resources.set(resourceKey(request), fetched)),
+      Effect.forEach(
+        HashMap.values(suspended.requests),
+        (request) =>
+          fetchWith(r, request).pipe(
+            Effect.result,
+            Effect.map((fetched) => resources.set(resourceKey(request), fetched)),
+          ),
+        { concurrency: 1, discard: true },
       ),
   });
 };

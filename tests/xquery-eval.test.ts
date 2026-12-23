@@ -5,6 +5,7 @@
  * codes and offsets. The W3C suite (`tests/qt3.test.ts`) covers the
  * semantics at large; these pin the behaviour the design depends on.
  */
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
@@ -593,6 +594,68 @@ describe("evaluate", () => {
       expect((yield* program).map(show)).toEqual(["8", "true", "2", "0", "line 1", "false"]);
       expect(fetched).toBe(2);
       expect((yield* error(`doc("urn:n")`, {})).code.local).toBe("FODC0002");
+    }),
+  );
+
+  /** A resolver with a document at every URI, and the URIs it was asked for. */
+  const everywhere = Effect.fnUntraced(function* () {
+    const document = XQuery.XdmNode.fromDocument(yield* Xml.parse("<n>7</n>"));
+    const fetched: Array<string> = [];
+    const resolver: XQuery.ResourceResolver = {
+      ...XQuery.staticResolver({}),
+      document: (uri) =>
+        Effect.sync(() => {
+          fetched.push(uri);
+          return document;
+        }),
+    };
+    return { fetched, resolver };
+  });
+
+  it.effect.each([
+    ["for $i in 1 to 300 return doc('urn:' || $i)/n", 300],
+    ["for $i in reverse(1 to 300) return doc('urn:' || $i)/n", 300],
+    ["for $i in 1 to 300 order by -$i return doc('urn:' || $i)/n", 300],
+    ["for $i in 1 to 300 group by $i return doc('urn:' || $i)/n", 300],
+    ["(1 to 300) ! doc('urn:' || .)/n", 300],
+    ["for-each(1 to 300, function($i) { doc('urn:' || $i)/n })", 300],
+    ["(1 to 300)[doc('urn:' || .)/n = '7']", 300],
+    ["for $i in 0 to 19 for $j in 1 to 15 return doc('urn:' || $i * 15 + $j)/n", 300],
+    // Each step needs two, one after the other.
+    ["for $i in 1 to 300 return doc('urn:' || $i)/n ! doc('urn:next' || $i)/n", 600],
+    // Far apart.
+    ["for $i in 1 to 9000 return if ($i mod 300 = 0) then doc('urn:' || $i)/n else ()", 30],
+  ] as const)("a loop asks for all its resources together: %s", ([query, count]) =>
+    Effect.gen(function* () {
+      const { fetched, resolver } = yield* everywhere();
+      let runs = 0;
+      const started = new XQuery.FunctionItem(Option.none(), 0, () => {
+        runs += 1;
+        return Result.succeed([]);
+      });
+      const result = yield* XQuery.evaluate(`$started(), ${query}`, {
+        variables: { started },
+      }).pipe(Effect.provideService(XQuery.Resolver, resolver));
+      expect(fetched.length).toBe(count);
+      expect(Arr.dedupe(fetched).length).toBe(count);
+      expect(result.length).toBe(Math.min(count, 300));
+      expect(runs).toBeLessThan(10);
+    }),
+  );
+
+  it.effect("asks for nothing a loop would not reach", () =>
+    Effect.gen(function* () {
+      const { fetched, resolver } = yield* everywhere();
+      const evaluate = (query: string) =>
+        Effect.exit(XQuery.evaluate(query).pipe(Effect.provideService(XQuery.Resolver, resolver)));
+      yield* evaluate("some $i in 1 to 9 satisfies doc('urn:some' || $i)/n = '7'");
+      expect(fetched).toEqual(["urn:some1"]);
+      const failed = yield* evaluate(
+        "for $i in 1 to 9 return if ($i = 3) then error() else doc('urn:error' || $i)",
+      );
+      assert(Exit.isFailure(failed));
+      expect(some(Exit.findErrorOption(failed)).code.local).toBe("FOER0000");
+      expect(fetched.slice(1).toSorted()).toEqual(["urn:error1", "urn:error2"]);
     }),
   );
 

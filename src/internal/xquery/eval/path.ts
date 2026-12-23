@@ -26,6 +26,7 @@ import {
   type NodeMatcher,
 } from "./axes.ts";
 import { toNumber } from "./cast.ts";
+import { gatherFilter, gatherMap } from "./gather.ts";
 import { itemAt, Lazy, lazyCode, lazyOf, type LazyCode } from "./lazy.ts";
 import { raise, unwrap } from "./raise.ts";
 import { callsFocusFunction, isDescendantOrSelfNode } from "./walk.ts";
@@ -157,7 +158,9 @@ const applyPredicate = <A extends Item>(
   }
   if (pred.kind === "last") return items.slice(-1);
   const size = items.length;
-  return items.filter((item, i) => selects(pred.code(ctx.focus(item, i + 1, size)), i + 1, offset));
+  return gatherFilter(items, (item, i) =>
+    selects(pred.code(ctx.focus(item, i + 1, size)), i + 1, offset),
+  );
 };
 
 const applyPredicates = <A extends Item>(
@@ -240,7 +243,7 @@ const axisFromAll = (
 ): Sequence => {
   const [only] = input;
   if (input.length === 1 && only !== undefined) return stepFrom(step, only, ctx, offset);
-  const groups = input.map((node) => stepFrom(step, node, ctx, offset));
+  const groups = gatherMap(input, (node) => stepFrom(step, node, ctx, offset));
   return step.axis === "child" || step.axis === "attribute" || step.axis === "self"
     ? mergeDisjoint(groups)
     : documentOrder(groups.flat());
@@ -254,7 +257,7 @@ const exprFromAll = (
   offset: number,
 ): Sequence => {
   const size = input.length;
-  const results = input.flatMap((node, i) => code(ctx.focus(node, i + 1, size)));
+  const results = gatherMap(input, (node, i) => code(ctx.focus(node, i + 1, size))).flat();
   if (results.every(isNode)) return documentOrder(results);
   if (results.some(isNode))
     return raise("XPTY0018", "a path's last step returns both nodes and other items", offset);

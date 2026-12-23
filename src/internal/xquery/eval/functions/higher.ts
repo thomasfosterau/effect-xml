@@ -25,6 +25,7 @@ import {
   type Sequence,
 } from "../../item.ts";
 import { orderAtomic } from "../compare.ts";
+import { gatherFilter, gatherMap } from "../gather.ts";
 import { raise, unwrap } from "../raise.ts";
 import { callFunction, isCallable } from "../runtime.ts";
 import { collationArg, collationNamed, type Collation } from "./collation.ts";
@@ -187,7 +188,7 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
     result: "item()*",
     impl: (args, call) => {
       const f = functionOf(arg(args, 1));
-      return arg(args, 0).flatMap((item) => call1(f, call, [item]));
+      return gatherMap(arg(args, 0), (item) => call1(f, call, [item])).flat();
     },
   },
   {
@@ -196,7 +197,7 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
     result: "item()*",
     impl: (args, call) => {
       const f = functionOf(arg(args, 1));
-      return arg(args, 0).filter((item) => truth(call1(f, call, [item]), call));
+      return gatherFilter(arg(args, 0), (item) => truth(call1(f, call, [item]), call));
     },
   },
   sequenceFold("fn:fold-left", "function(item()*, item()) as item()*", foldLeft),
@@ -207,7 +208,9 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
     result: "item()*",
     impl: (args, call) => {
       const f = functionOf(arg(args, 2));
-      return Arr.zip(arg(args, 0), arg(args, 1)).flatMap(([a, b]) => call1(f, call, [a], [b]));
+      return gatherMap(Arr.zip(arg(args, 0), arg(args, 1)), ([a, b]) =>
+        call1(f, call, [a], [b]),
+      ).flat();
     },
   },
   ...sortFunctions("fn:sort", false),
@@ -326,9 +329,7 @@ const mapFunctions: ReadonlyArray<BuiltinSpec> = [
     result: "item()*",
     impl: (args, call) => {
       const f = functionOf(arg(args, 1));
-      return mapOf(arg(args, 0))
-        .toEntries()
-        .flatMap(([k, v]) => call1(f, call, [k], v));
+      return gatherMap(mapOf(arg(args, 0)).toEntries(), ([k, v]) => call1(f, call, [k], v)).flat();
     },
   },
 ];
@@ -452,7 +453,7 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     result: "array(*)",
     impl: (args, call) => {
       const f = functionOf(arg(args, 1));
-      return [new ArrayItem(arrayOf(arg(args, 0)).members.map((m) => call1(f, call, m)))];
+      return [new ArrayItem(gatherMap(arrayOf(arg(args, 0)).members, (m) => call1(f, call, m)))];
     },
   },
   {
@@ -462,7 +463,9 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     impl: (args, call) => {
       const f = functionOf(arg(args, 1));
       return [
-        new ArrayItem(arrayOf(arg(args, 0)).members.filter((m) => truth(call1(f, call, m), call))),
+        new ArrayItem(
+          gatherFilter(arrayOf(arg(args, 0)).members, (m) => truth(call1(f, call, m), call)),
+        ),
       ];
     },
   },
@@ -488,8 +491,9 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
       const f = functionOf(arg(args, 2));
       return [
         new ArrayItem(
-          Arr.zip(arrayOf(arg(args, 0)).members, arrayOf(arg(args, 1)).members).map(([a, b]) =>
-            call1(f, call, a, b),
+          gatherMap(
+            Arr.zip(arrayOf(arg(args, 0)).members, arrayOf(arg(args, 1)).members),
+            ([a, b]) => call1(f, call, a, b),
           ),
         ),
       ];
