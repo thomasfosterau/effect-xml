@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 import { describe, expect } from "vite-plus/test";
 import { Html, Position, Sax, Xml, XQuery, Xsd } from "../src/index.ts";
 import { failingSeeds } from "./helpers/fuzz.ts";
+import { splitEvery } from "./support/chunks.ts";
 
 const XML: Arr.NonEmptyReadonlyArray<string> = [
   `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE a [<!ENTITY e "v"><!ELEMENT a ANY>]><a xmlns="u" xmlns:p="q"><!--c--><p:b k="v&amp;&#65;" p:j='2'/>t&lt;x<![CDATA[<z>]]]]><?pi d?></a>`,
@@ -18,6 +19,10 @@ const HTML: Arr.NonEmptyReadonlyArray<string> = [
 ];
 const SCHEMAS: Arr.NonEmptyReadonlyArray<string> = [
   `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="u" xmlns="u"><xs:element name="a" type="T"/><xs:complexType name="T"><xs:sequence><xs:element name="b" type="xs:int" minOccurs="0" maxOccurs="3"/><xs:choice><xs:element name="c" type="S"/><xs:any/></xs:choice></xs:sequence><xs:attribute name="k" type="xs:date" use="required"/></xs:complexType><xs:simpleType name="S"><xs:restriction base="xs:string"><xs:pattern value="[a-z]+\\d{2,3}"/><xs:maxLength value="5"/></xs:restriction></xs:simpleType></xs:schema>`,
+];
+const PATTERNS: Arr.NonEmptyReadonlyArray<string> = [
+  String.raw`[a-z-[aeiou]]+\d{2,3}|(\p{L}|\i\c*)?[^\s.]*`,
+  String.raw`((a|b)*c){0,4}\.\p{IsBasicLatin}+`,
 ];
 const QUERIES: Arr.NonEmptyReadonlyArray<string> = [
   `for $x in 1 to 10 where $x mod 2 eq 0 order by $x descending return <a b="{$x}">{$x * 2}</a>`,
@@ -57,6 +62,24 @@ const chunksAlike = (text: string) =>
     return Eq.equals(joined(chunked), joined(whole));
   });
 
+/** Whether HTML streamed in pieces, down to single characters, builds the whole text's document. */
+const streamsAlike = (text: string) =>
+  Effect.gen(function* () {
+    // Compared as text: `Equal.equals` takes exponential time on nested elements.
+    const whole = Html.serialize(yield* Html.parseDocument(text));
+    const streamed = yield* Effect.forEach(
+      [1, 7, 64],
+      (size) =>
+        Effect.orDie(Stream.fromIterable(splitEvery(text, size)).pipe(Html.parseDocumentStream())),
+      { concurrency: 1 },
+    );
+    return Arr.every(streamed, (document) => Html.serialize(document) === whole);
+  });
+
+/** A schema whose one simple type has `pattern` as its facet. */
+const schemaOf = (pattern: string) =>
+  `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="a"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="${pattern.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;")}"/></xs:restriction></xs:simpleType></xs:element></xs:schema>`;
+
 describe("mutated input", () => {
   it.effect("XML reads back as it was written", () =>
     Effect.gen(function* () {
@@ -75,10 +98,24 @@ describe("mutated input", () => {
       ).toEqual([]);
     }),
   );
+  it.effect("HTML streamed in pieces", () =>
+    Effect.gen(function* () {
+      expect(yield* failingSeeds(HTML, streamsAlike)).toEqual([]);
+    }),
+  );
   it.effect("XML Schemas", () =>
     Effect.gen(function* () {
       expect(
         yield* failingSeeds(SCHEMAS, (text: string) => Effect.as(Xsd.compile(text), true)),
+      ).toEqual([]);
+    }),
+  );
+  it.effect("XML Schema patterns", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* failingSeeds(PATTERNS, (text: string) =>
+          Effect.as(Xsd.compile(schemaOf(text)), true),
+        ),
       ).toEqual([]);
     }),
   );
