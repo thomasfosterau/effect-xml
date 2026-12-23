@@ -279,6 +279,68 @@ describe("operators and comparisons", () => {
       expect(yield* code("(1 to 10000000000)[. = 5]")).toBe("XPDY0130");
     }),
   );
+
+  it.effect("a range stays held by its bounds in a variable", () =>
+    Effect.gen(function* () {
+      const local = `declare variable $big := 1 to 10000000000;
+        declare variable $typed as xs:integer+ := 1 to 10000000000;
+        declare function local:n($s) { count($s) };
+        declare function local:typed($s as xs:decimal*) as xs:integer { count($s) };
+        declare function local:doubles($s as xs:double*) { $s[last()] instance of xs:double };
+        declare function local:one($s as xs:integer) { $s };`;
+      const declared = (body: string) => values(`${local} ${body}`);
+      // `let`, typed or not, through another variable and a sequence.
+      expect(
+        yield* declared(
+          "let $r := 1 to 10000000000 return (count($r), $r[last()], $r = 7, head($r))",
+        ),
+      ).toEqual(["10000000000", "10000000000", "true", "1"]);
+      expect(
+        yield* declared(
+          "let $r as xs:integer+ := 1 to 10000000000, $s := (0, $r) return count($s)",
+        ),
+      ).toEqual(["10000000001"]);
+      expect(
+        yield* declared("let $r := 1 to 10000000000 return some $i in $r satisfies $i = 5"),
+      ).toEqual(["true"]);
+      // Globals and declared functions' parameters.
+      expect(yield* declared("count($big), count($typed), sum($big)")).toEqual([
+        "10000000000",
+        "10000000000",
+        "50000000005000000000",
+      ]);
+      expect(
+        yield* declared("local:n(1 to 10000000000), local:n($big), local:typed($big)"),
+      ).toEqual(["10000000000", "10000000000", "10000000000"]);
+      // Captured by an inline function, and carried through `order by` and `group by`.
+      expect(
+        yield* declared("let $r := 1 to 10000000000, $f := function() { count($r) } return $f()"),
+      ).toEqual(["10000000000"]);
+      expect(
+        yield* declared(
+          "for $i in (2, 1) let $r := $i to 10000000000 order by $i return count($r)",
+        ),
+      ).toEqual(["10000000000", "9999999999"]);
+      expect(
+        yield* declared(
+          "for $i in (1, 2) let $r := 1 to 10000000000 group by $k := 0 return count($r)",
+        ),
+      ).toEqual(["20000000000"]);
+      // Read where the items are needed, they are the ones the range has.
+      expect(
+        yield* declared("let $r := 2 to 4 return (string-join($r, ','), $r ! (. * 2), $r[. > 3])"),
+      ).toEqual(["2,3,4", "4", "6", "8", "4"]);
+      expect(yield* declared("local:doubles(1 to 3)")).toEqual(["true"]);
+      expect(yield* code(`${local} let $r := 1 to 10000000000 return string-join($r)`)).toBe(
+        "XPDY0130",
+      );
+      // The declared types still apply.
+      expect(yield* code("let $r as xs:string* := 1 to 10000000000 return 1")).toBe("XPTY0004");
+      expect(yield* code("let $r as xs:integer := 1 to 10000000000 return 1")).toBe("XPTY0004");
+      expect(yield* code(`${local} local:one(1 to 2)`)).toBe("XPTY0004");
+      expect(yield* code("declare variable $r as xs:string* := 1 to 3; $r")).toBe("XPTY0004");
+    }),
+  );
 });
 
 describe("expressions", () => {

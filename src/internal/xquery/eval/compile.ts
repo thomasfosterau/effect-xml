@@ -74,19 +74,25 @@ import { lookupBuiltin, paramType, type Builtin } from "./functions/registry.ts"
 import { atomOf } from "./functions/values.ts";
 import { gatherMap } from "./gather.ts";
 import {
-  asLazy,
-  boundIndex,
-  compareLazy,
+  concat,
+  type Held,
+  heldSize,
+  isLazy,
   itemAt,
   iterate,
-  Lazy,
-  lazyCode,
-  lazyOf,
   rangeArray,
+  rangeOf,
   rangeSum,
   reversedOf,
   sliceOf,
   toArray,
+} from "./held.ts";
+import {
+  asLazy,
+  boundIndex,
+  compareLazy,
+  lazyCode,
+  lazyOf,
   withLazy,
   type LazyCode,
 } from "./lazy.ts";
@@ -123,6 +129,8 @@ import {
 import {
   anySingleItem,
   coerce,
+  coerceHeld,
+  matchHeld,
   matchType,
   sequenceMatches,
   sequenceType,
@@ -154,7 +162,7 @@ const decimalLiteral = (text: string, offset: number): AtomicValue =>
 /** The value of a global variable, computing it on first read; `err:XQDY0054` for a circular definition. */
 const evaluating: Sequence = [];
 
-const globalValue = (program: Program, dyn: Dynamic, index: number, offset: number): Sequence => {
+const globalValue = (program: Program, dyn: Dynamic, index: number, offset: number): Held => {
   const known = dyn.globals[index];
   if (known === evaluating) return raise("XQDY0054", "a global variable depends on itself", offset);
   if (known !== undefined) return known;
@@ -166,7 +174,7 @@ const globalValue = (program: Program, dyn: Dynamic, index: number, offset: numb
   return value;
 };
 
-const computeGlobal = (g: GlobalVar, dyn: Dynamic, offset: number): Sequence => {
+const computeGlobal = (g: GlobalVar, dyn: Dynamic, offset: number): Held => {
   const supplied = g.external
     ? Option.getOrUndefined(HashMap.get(dyn.externals, g.clark))
     : undefined;
@@ -174,13 +182,13 @@ const computeGlobal = (g: GlobalVar, dyn: Dynamic, offset: number): Sequence => 
     supplied ??
     (g.init === undefined
       ? raise("XPDY0002", `no value was given for the external variable $${g.clark}`, offset)
-      : g.init(new Ctx(dyn.initialContext, 1, 1, [], dyn)));
+      : asLazy(g.init)(new Ctx(dyn.initialContext, 1, 1, [], dyn)));
   if (g.type === undefined) return value;
   // A value the host supplies is converted to the declared type; an
   // initializer's value must match it as it is (XQuery 3.1 §4.16).
   return supplied === undefined
-    ? matchType(g.type, value, `the variable $${g.clark}`, offset)
-    : coerce(g.type, value, `the variable $${g.clark}`, offset);
+    ? matchHeld(g.type, value, `the variable $${g.clark}`, offset)
+    : coerceHeld(g.type, value, `the variable $${g.clark}`, offset);
 };
 
 const varRef = (e: Extract<ExprT, { readonly _tag: "VarRef" }>, scope: Scope): Code => {
@@ -188,14 +196,14 @@ const varRef = (e: Extract<ExprT, { readonly _tag: "VarRef" }>, scope: Scope): C
   const v = HashMap.get(scope.vars, key);
   if (Option.isSome(v) && v.value.kind === "local") {
     const slot = slotIn(scope.layout, v.value.binding);
-    return (ctx) => ctx.frame[slot] ?? empty;
+    return lazyCode((ctx) => ctx.frame[slot] ?? empty, e.offset);
   }
   const index =
     Option.isSome(v) && v.value.kind === "global" ? v.value.index : scope.program.globalIndex(key);
   if (index === undefined)
     return raise("XPST0008", `the variable $${key} is not declared`, e.offset);
   const program = scope.program;
-  return (ctx) => globalValue(program, ctx.dyn, index, e.offset);
+  return lazyCode((ctx) => globalValue(program, ctx.dyn, index, e.offset), e.offset);
 };
 
 const sequence = (codes: ReadonlyArray<Code>): Code => {
@@ -206,7 +214,7 @@ const sequence = (codes: ReadonlyArray<Code>): Code => {
   if (!codes.some((c) => Option.isSome(lazyOf(c)))) return code;
   // A range among the items: the sequence is held lazily too.
   const parts = codes.map(asLazy);
-  return withLazy(code, (ctx) => Lazy.concat(parts.map((p) => p(ctx))));
+  return withLazy(code, (ctx) => concat(gatherMap(parts, (p) => p(ctx))));
 };
 
 // -----------------------------------------------------------------------------
@@ -285,7 +293,7 @@ const range = (l: Code, r: Code, offset: number): Code =>
     (ctx) => {
       const from = rangeBound(l(ctx), offset);
       const to = rangeBound(r(ctx), offset);
-      return from === undefined || to === undefined ? Lazy.of([]) : Lazy.range(from, to);
+      return from === undefined || to === undefined ? empty : rangeOf(from, to);
     },
   );
 
@@ -337,19 +345,16 @@ const generalComparison = (op: ValueOp, l: Code, r: Code, scope: Scope, offset: 
   const strings = defaultStrings(scope, offset);
   const compatible = scope.statics.context.xpath1Compatibility;
   if (!compatible && (Option.isSome(lazyOf(l)) || Option.isSome(lazyOf(r)))) {
-    // A range compared by its ends, never built.
+    // A range is compared by its ends, never built.
     const left = asLazy(l);
     const right = asLazy(r);
     return (ctx) => {
       const tz = ctx.dyn.implicitTimezone;
+      const a = left(ctx);
+      const b = right(ctx);
+      if (!isLazy(a) && !isLazy(b)) return toBool(generalCompare(op, a, b, tz, offset, strings));
       return toBool(
-        compareLazy(
-          op,
-          left(ctx),
-          right(ctx),
-          (o, a, b) => generalCompare(o, a, b, tz, offset, strings),
-          offset,
-        ),
+        compareLazy(op, a, b, (o, x, y) => generalCompare(o, x, y, tz, offset, strings), offset),
       );
     };
   }
@@ -511,13 +516,13 @@ const treatAs = (e: Extract<ExprT, { readonly _tag: "TreatAs" }>, scope: Scope):
 /** Call a function declared in the prolog. */
 const callUser = (
   f: UserFunction,
-  args: ReadonlyArray<Sequence>,
+  args: ReadonlyArray<Held>,
   dyn: Dynamic,
   offset: number,
 ): Sequence => {
-  const frame: Array<Sequence> = [];
+  const frame: Array<Held> = [];
   f.slots.forEach((slot, i) => {
-    frame[slot] = coerce(
+    frame[slot] = coerceHeld(
       f.signature.params[i] ?? anySequence,
       args[i] ?? empty,
       `argument ${i + 1} of ${f.name.qualified}`,
@@ -611,7 +616,7 @@ const avgCall =
         arithmetic(
           "div",
           [AtomicValue.integer(total)],
-          [AtomicValue.integer(s.size)],
+          [AtomicValue.integer(heldSize(s))],
           ctx.dyn.implicitTimezone,
           offset,
         ),
@@ -625,15 +630,15 @@ const subsequenceCall = ({ b, seq, rest, compatible, offset }: LazyCall): Code =
 const lazyBuiltins = {
   "count#1":
     ({ seq }) =>
-    (ctx) => [AtomicValue.integer(seq(ctx).size)],
+    (ctx) => [AtomicValue.integer(heldSize(seq(ctx)))],
   "empty#1":
     ({ seq }) =>
     (ctx) =>
-      toBool(seq(ctx).size === 0n),
+      toBool(heldSize(seq(ctx)) === 0n),
   "exists#1":
     ({ seq }) =>
     (ctx) =>
-      toBool(seq(ctx).size > 0n),
+      toBool(heldSize(seq(ctx)) > 0n),
   "head#1":
     ({ seq }) =>
     (ctx) =>
@@ -641,7 +646,7 @@ const lazyBuiltins = {
   "tail#1": ({ seq, offset }) =>
     lazyCode((ctx) => {
       const s = seq(ctx);
-      return sliceOf(s, 1n, s.size);
+      return sliceOf(s, 1n, heldSize(s));
     }, offset),
   "reverse#1": ({ seq, offset }) => lazyCode((ctx) => reversedOf(seq(ctx)), offset),
   "subsequence#2": subsequenceCall,
@@ -688,20 +693,20 @@ const lazyCall = (
 /** `fn:subsequence` of a lazily held sequence (F&O 3.1 §14.1.10), as `positions` in `core.ts` takes it. */
 const subsequence = (
   b: Builtin,
-  s: Lazy,
+  s: Held,
   positionArgs: ReadonlyArray<Code>,
   ctx: Ctx,
   compatible: boolean,
   offset: number,
-): Lazy => {
+): Held => {
   const [start, length] = positionArgs.map((c, i) =>
     numberArgument(b, i + 1, c(ctx), compatible, offset),
   );
   const from = Math.round(start ?? Number.NaN);
   const to = length === undefined ? undefined : from + Math.round(length);
-  if (Number.isNaN(from) || (to !== undefined && Number.isNaN(to))) return Lazy.of([]);
-  const lo = boundIndex(from, s.size);
-  return sliceOf(s, lo, to === undefined ? s.size : boundIndex(to, s.size));
+  if (Number.isNaN(from) || (to !== undefined && Number.isNaN(to))) return empty;
+  const size = heldSize(s);
+  return sliceOf(s, boundIndex(from, size), to === undefined ? size : boundIndex(to, size));
 };
 
 /** What a function name and arity denote: a declared function, a built-in, or a constructor function. */
@@ -824,14 +829,16 @@ const functionCall = (
     );
     if (Option.isSome(special)) return special.value;
   }
-  if (target.kind === "user")
+  if (target.kind === "user") {
+    const args = codes.map(asLazy);
     return (ctx) =>
       callUser(
         target.f,
-        codes.map((c) => c(ctx)),
+        args.map((c) => c(ctx)),
         ctx.dyn,
         offset,
       );
+  }
   if (target.kind === "builtin" && scope.statics.context.xpath1Compatibility) {
     const b = target.b;
     return (ctx) =>
@@ -944,7 +951,7 @@ const inlineFunction = (
     const dyn = ctx.dyn;
     return [
       new Closure(Option.none(), sig, (args) => {
-        const frame: Array<Sequence> = [];
+        const frame: Array<Held> = [];
         layout.captures.forEach((c, i) => {
           frame[c.to] = captured[i] ?? empty;
         });
@@ -1096,21 +1103,12 @@ const quantified = (e: Extract<ExprT, { readonly _tag: "Quantified" }>, scope: S
   const test = compileExpr(e.satisfies, inner);
   // Whether `each` holds for every item (`every`) or some item (`some`) of a
   // binding's sequence; a range is iterated, never built.
-  const loops = bound.map((b) =>
-    Option.match(b.lazy, {
-      onNone: () => (ctx: Ctx, each: (item: Item) => boolean) => {
-        const items = b.code(ctx);
-        return e.every ? items.every(each) : items.some(each);
-      },
-      onSome: (lazy) => (ctx: Ctx, each: (item: Item) => boolean) =>
-        e.every ? iterate(lazy(ctx), each) : !iterate(lazy(ctx), (item) => !each(item)),
-    }),
-  );
+  const holds = (items: Held, each: (item: Item) => boolean): boolean =>
+    e.every ? iterate(items, each) : !iterate(items, (item) => !each(item));
   const run = (ctx: Ctx, i: number): boolean => {
     const b = bound[i];
-    const loop = loops[i];
-    if (b === undefined || loop === undefined) return ebv(test(ctx), e.offset);
-    return loop(ctx, (item) => {
+    if (b === undefined) return ebv(test(ctx), e.offset);
+    return holds(b.items(ctx), (item) => {
       ctx.frame[b.slot] = checkType(b.type, [item], e.offset);
       return run(ctx, i + 1);
     });

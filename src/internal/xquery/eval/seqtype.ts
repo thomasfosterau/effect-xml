@@ -32,6 +32,7 @@ import { ItemType, SequenceType } from "../parser/ast.ts";
 import type { ExpandedName, NameKind } from "../parser/analyze.ts";
 import { Namespaces } from "../parser/builtins.ts";
 import { castAtomic } from "./cast.ts";
+import { type Held, isLazy, samples, toArray } from "./held.ts";
 import { raise, unwrap } from "./raise.ts";
 import {
   anySequence,
@@ -445,6 +446,18 @@ const coerceFunction = (
   );
 };
 
+/** Whether a sequence, held lazily or not, matches a sequence type; a range's items are never built. */
+export const heldMatches = (t: SeqType, s: Held): boolean =>
+  isLazy(s)
+    ? s.size >= BigInt(t.min) &&
+      s.size <= t.max &&
+      sequenceMatches({ ...t, min: 0, max: Infinity }, samples(s))
+    : sequenceMatches(t, s);
+
+/** {@link matchType} of a sequence that may be held lazily. */
+export const matchHeld = (t: SeqType, s: Held, what: string, offset?: number): Held =>
+  heldMatches(t, s) ? s : mismatch(t, toArray(s, offset), what, offset);
+
 /**
  * `s` if it matches `t`, else `err:XPTY0004`: SequenceType matching with no
  * conversion, as a declared variable's or context item's value is checked
@@ -484,3 +497,10 @@ export const coerce = (t: SeqType, s: Sequence, what: string, offset?: number): 
     value = s.map((item) => coerceFunction(test, item, what, offset));
   return sequenceMatches(t, value) ? value : mismatch(t, value, what, offset);
 };
+
+/**
+ * {@link coerce} of a sequence that may be held lazily. Items that match the
+ * type already are not converted, so a matching range stays held.
+ */
+export const coerceHeld = (t: SeqType, s: Held, what: string, offset?: number): Held =>
+  isLazy(s) && heldMatches(t, s) ? s : coerce(t, toArray(s, offset), what, offset);

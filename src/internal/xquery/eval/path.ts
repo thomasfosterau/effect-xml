@@ -27,7 +27,8 @@ import {
 } from "./axes.ts";
 import { toNumber } from "./cast.ts";
 import { gatherFilter, gatherMap } from "./gather.ts";
-import { itemAt, Lazy, lazyCode, lazyOf, type LazyCode } from "./lazy.ts";
+import { heldSize, itemAt } from "./held.ts";
+import { lazyCode, lazyOf, type LazyCode } from "./lazy.ts";
 import { raise, unwrap } from "./raise.ts";
 import { callsFocusFunction, isDescendantOrSelfNode } from "./walk.ts";
 import { contextItem, type Code, type Ctx } from "./runtime.ts";
@@ -356,7 +357,7 @@ const lazyFilter = (
   if (pred.kind === "last")
     return Option.some((ctx) => {
       const s = lazy(ctx);
-      return Arr.fromOption(itemAt(s, s.size - 1n));
+      return Arr.fromOption(itemAt(s, heldSize(s) - 1n));
     });
   if (pred.kind !== "expr" || !Expr.$is("VarRef")(predicate)) return Option.none();
   const code = pred.code;
@@ -364,7 +365,7 @@ const lazyFilter = (
     lazyCode((ctx) => {
       const s = lazy(ctx);
       // The predicate is evaluated only for an item, as it would be per item.
-      if (s.size === 0n) return s;
+      if (heldSize(s) === 0n) return s;
       const value = code(ctx);
       const [first] = value;
       if (
@@ -374,9 +375,9 @@ const lazyFilter = (
         isNumericType(first.type)
       ) {
         const n = toNumber(first);
-        return Lazy.of(Number.isInteger(n) ? [Arr.fromOption(itemAt(s, BigInt(n) - 1n))] : []);
+        return Number.isInteger(n) ? Arr.fromOption(itemAt(s, BigInt(n) - 1n)) : [];
       }
-      return unwrap(effectiveBooleanValue(value), offset) ? s : Lazy.of([]);
+      return unwrap(effectiveBooleanValue(value), offset) ? s : [];
     }, offset),
   );
 };

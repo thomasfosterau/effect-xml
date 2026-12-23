@@ -32,11 +32,12 @@ import { collationFor, type Collation } from "./functions/collation.ts";
 import { AtomicTypes } from "../types.ts";
 import { atomicDeepEqual, equalityBucket, orderCompare } from "./compare.ts";
 import { gatherMap, gatherRest } from "./gather.ts";
-import { iterate, type Lazy, lazyOf, type LazyCode, sliceOf } from "./lazy.ts";
+import { concat, type Held, heldSize, iterate, sliceOf, toArray } from "./held.ts";
+import { asLazy, type LazyCode } from "./lazy.ts";
 import { raise, suspending, unwrap } from "./raise.ts";
 import type { Code, Ctx, SeqType } from "./runtime.ts";
 import { bindLocal, clark, resolve, slotIn, type Scope } from "./scope.ts";
-import { sequenceMatches, sequenceType } from "./seqtype.ts";
+import { heldMatches, sequenceType } from "./seqtype.ts";
 
 /** The evaluator's expression compiler, passed in to avoid an import cycle. */
 type CompileExpr = (e: ExprT, scope: Scope) => Code;
@@ -54,16 +55,15 @@ const optionalType = (t: Option.Option<SequenceTypeT>, scope: Scope): SeqType | 
   Option.getOrUndefined(Option.map(t, (x) => seqTypeOf(x, scope)));
 
 /** A value checked against a variable's declared type: `err:XPTY0004` if it doesn't match. */
-export const checkType = (t: SeqType | undefined, v: Sequence, offset: number): Sequence =>
-  t === undefined || sequenceMatches(t, v)
+export const checkType = <S extends Held>(t: SeqType | undefined, v: S, offset: number): S =>
+  t === undefined || heldMatches(t, v)
     ? v
     : raise("XPTY0004", `a value does not match ${t.text}`, offset);
 
-/** A binding of `for`, `some` or `every`: its sequence's code (and its lazy form, `lazy.ts`), its slot and its declared type. */
+/** A binding of `for`, `some` or `every`: its sequence's code, its slot and its declared type. */
 export interface Bound {
-  readonly code: Code;
-  /** The sequence's lazy form, iterated one item at a time instead of built (`for $i in 1 to 100000000`). */
-  readonly lazy: Option.Option<LazyCode>;
+  /** The sequence, held lazily: a range is iterated one item at a time instead of built (`for $i in 1 to 100000000`). */
+  readonly items: LazyCode;
   readonly slot: number;
   readonly position: number | undefined;
   readonly type: SeqType | undefined;
@@ -76,14 +76,14 @@ export const bindFor = (
   scope: Scope,
   compileExpr: CompileExpr,
 ): readonly [Scope, Bound] => {
-  const code = compileExpr(b.in, scope);
+  const items = asLazy(compileExpr(b.in, scope));
   const type = optionalType(b.type, scope);
   const [s1, slot] = bindLocal(scope, b.name);
   const [s2, position] = Option.match(b.position, {
     onNone: (): readonly [Scope, number | undefined] => [s1, undefined],
     onSome: (p) => bindLocal(s1, p),
   });
-  return [s2, { code, lazy: lazyOf(code), slot, position, type, allowingEmpty: b.allowingEmpty }];
+  return [s2, { items, slot, position, type, allowingEmpty: b.allowingEmpty }];
 };
 
 // -----------------------------------------------------------------------------
@@ -92,7 +92,7 @@ export const bindFor = (
 
 /** A tuple an `order by` or `group by` has collected: the FLWOR's slots' values, and its keys. */
 interface Collected {
-  readonly values: ReadonlyArray<Sequence>;
+  readonly values: ReadonlyArray<Held>;
   readonly keys: ReadonlyArray<AtomicValue | undefined>;
 }
 
@@ -124,8 +124,8 @@ interface Compiling {
 
 type Rest = (scope: Scope, slots: ReadonlyArray<number>) => Stage;
 
-/** Run `step` for each item of a sequence held lazily, gathering what every step needs. */
-const gatherItems = (items: Lazy, step: (item: Item, index: number) => void): void => {
+/** Run `step` for each item of a sequence, gathering what every step needs. */
+const gatherItems = (items: Held, step: (item: Item, index: number) => void): void => {
   let at = 0;
   suspending(
     () => {
@@ -137,7 +137,7 @@ const gatherItems = (items: Lazy, step: (item: Item, index: number) => void): vo
     },
     (suspended) =>
       gatherRest(suspended, at, (run) =>
-        iterate(sliceOf(items, BigInt(at + 1), items.size), (item, i) =>
+        iterate(sliceOf(items, BigInt(at + 1), heldSize(items)), (item, i) =>
           run(() => step(item, at + 1 + i)),
         ),
       ),
@@ -175,18 +175,10 @@ const forStage = (
     if (bound.position !== undefined) ctx.frame[bound.position] = integerValue(i + 1);
     next.tuple(ctx, run);
   };
-  if (Option.isSome(bound.lazy)) {
-    const lazy = bound.lazy.value;
-    return streaming(next, (ctx, run) => {
-      const items = lazy(ctx);
-      if (items.size === 0n && bound.allowingEmpty) return emptyTuple(ctx, run);
-      gatherItems(items, (item, i) => bind(ctx, run, item, i));
-    });
-  }
   return streaming(next, (ctx, run) => {
-    const items = bound.code(ctx);
-    if (Arr.isReadonlyArrayEmpty(items) && bound.allowingEmpty) return emptyTuple(ctx, run);
-    gatherMap(items, (item, i) => bind(ctx, run, item, i));
+    const items = bound.items(ctx);
+    if (bound.allowingEmpty && heldSize(items) === 0n) return emptyTuple(ctx, run);
+    gatherItems(items, (item, i) => bind(ctx, run, item, i));
   });
 };
 
@@ -202,7 +194,7 @@ const letStage = (
   c: Compiling,
   offset: number,
 ): Stage => {
-  const code = c.compileExpr(b.value, scope);
+  const code = asLazy(c.compileExpr(b.value, scope));
   const type = optionalType(b.type, scope);
   const [inner, slot] = bindLocal(scope, b.name);
   const next = rest(inner, [...slots, slot]);
@@ -549,7 +541,7 @@ const groupStage = (
         ctx.frame[l.slot] = l.value(ctx);
       });
       const keys = vars.map((v) => {
-        const atoms = unwrap(atomize(ctx.frame[v.slot] ?? empty), g.offset);
+        const atoms = unwrap(atomize(toArray(ctx.frame[v.slot] ?? empty, g.offset)), g.offset);
         checkType(v.type, atoms, g.offset);
         return keyOf(atoms, "a grouping key", g.offset);
       });
@@ -592,7 +584,7 @@ const groupStage = (
               ? key === undefined
                 ? empty
                 : [key]
-              : members.flatMap((m) => m.values[i] ?? empty);
+              : concat(members.map((m) => m.values[i] ?? empty));
         });
         next.tuple(ctx, run);
       });
