@@ -19,7 +19,7 @@
  * nesting is bounded, so recursive and exponential ("billion laughs")
  * entities fail with typed errors.
  */
-import { Parser, Token } from "@thomasfosterau/effect-parse";
+import { type ParseError, Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Arr from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
@@ -44,6 +44,8 @@ export interface AttributeDecl {
   readonly tokenized: boolean;
   /** The default (or `#FIXED`) value, normalized; `null` for `#REQUIRED`/`#IMPLIED`. */
   readonly value: string | null;
+  /** The replacement text the default holds: what each use of it adds to the expansion budget. */
+  readonly charge: number;
 }
 
 /** The five predefined entities, by name. */
@@ -295,10 +297,26 @@ const markupDecl: Parser.Parser<Decl> = Parser.alt(
   ),
 ).pipe(Parser.expected("a markup declaration"));
 
-const internalSubset: Parser.Parser<ReadonlyArray<Decl>> = Parser.terminated(
-  Parser.repeat(Parser.preceded(S0, markupDecl)),
-  Parser.seq(S0, Parser.eof),
+/** The declarations of an internal subset, each read by `decl`. */
+const subsetOf = (decl: Parser.Parser<Decl>): Parser.Parser<ReadonlyArray<Decl>> =>
+  Parser.terminated(
+    Parser.repeat(Parser.preceded(S0, decl)),
+    Parser.seq(S0, Parser.eof.pipe(Parser.expected("a markup declaration"))),
+  );
+
+const internalSubset = subsetOf(markupDecl);
+
+/** `PEReference ::= '%' Name ';'`, between declarations (§2.8). */
+const peReference: Parser.Parser<Decl> = Parser.as(
+  Parser.seq(
+    lit("%"),
+    Parser.cut(Parser.seq(Name.pipe(Parser.expected("a parameter entity name")), lit(";"))),
+  ),
+  skip,
 );
+
+/** An internal subset that is only checked: a parameter entity reference is well-formed, and passed over. */
+const checkedSubset = subsetOf(Parser.alt(peReference, markupDecl));
 
 /**
  * The entity and notation names an internal subset declares, in order, or
@@ -325,6 +343,83 @@ export interface DeclarationError {
   readonly expected: string;
 }
 
+const syntaxError = (e: ParseError.ParseError): DeclarationError => ({
+  offset: e.offset,
+  expected:
+    e.description ??
+    (Arr.isReadonlyArrayNonEmpty(e.expected) ? e.expected.join(" or ") : "a markup declaration"),
+});
+
+/**
+ * An entity value (§2.3 P9): character references expanded, entity
+ * references kept (§4.5). Every `&` must start a character reference or a
+ * `&Name;` entity reference. A `%` is a parameter entity reference, which
+ * may not occur inside a declaration in the internal subset (WFC: PEs in
+ * Internal Subset). When recovering, a `&` that starts no valid
+ * reference is kept as a literal `&`, as it would be in content.
+ */
+const entityValue = (raw: string, recover: boolean): string | ExpansionFailure =>
+  raw.includes("%")
+    ? { reason: "parameter entity references are not allowed in the internal subset" }
+    : references(raw, recover);
+
+/** Text with its character references expanded and its entity references kept, if each is one or the other. */
+const references = (raw: string, recover: boolean): string | ExpansionFailure => {
+  let bad = false;
+  const malformed = (m: string): string => {
+    if (recover) return `&amp;${m.slice(1)}`;
+    bad = true;
+    return m;
+  };
+  const value = raw.replace(/&([^;&]*);|&/g, (m, body: string | undefined) => {
+    if (body === undefined) return malformed(m);
+    if (body.startsWith("#")) return charRef(body) ?? malformed(m);
+    return invalidNameAt(body) === -1 ? m : malformed(m);
+  });
+  return bad ? { reason: "invalid reference" } : value;
+};
+
+const badEntity = (name: string, reason: string): DeclarationError => ({
+  offset: 0,
+  expected: `a valid value for entity "${name}" (${reason})`,
+});
+
+const badDefault = (name: string, reason: string): DeclarationError => ({
+  offset: 0,
+  expected: `a valid default for attribute "${name}" (${reason})`,
+});
+
+/** Why a declaration that parsed is not well-formed, as far as its own text says. */
+const checkDecl = (decl: Decl): DeclarationError | null => {
+  if (P.isTagged(decl, "Entity")) {
+    const value = decl.value === null ? "" : entityValue(decl.value, false);
+    return P.isString(value) ? null : badEntity(decl.name, value.reason);
+  }
+  if (!P.isTagged(decl, "Attlist")) return null;
+  return Option.getOrNull(
+    Arr.findFirst(decl.attributes, (a) => {
+      if (a.value === null) return Option.none();
+      if (a.value.includes("<"))
+        return Option.some(badDefault(a.name, '"<" is not allowed in attribute values'));
+      const value = references(a.value, false);
+      return P.isString(value) ? Option.none() : Option.some(badDefault(a.name, value.reason));
+    }),
+  );
+};
+
+/**
+ * Why an internal subset is not well-formed, for a parser that does not
+ * interpret it (`dtd: "ignore"`). It checks what the subset's own text says:
+ * entities are not expanded, so what only their replacement text would show
+ * (an undeclared or recursive entity in an attribute default) is not found.
+ */
+export const checkSubset = (subset: string): DeclarationError | null =>
+  Result.match(Parser.parse(checkedSubset, subset), {
+    onFailure: syntaxError,
+    onSuccess: (decls) =>
+      Option.getOrNull(Arr.findFirst(decls, (decl) => Option.fromNullishOr(checkDecl(decl)))),
+  });
+
 export class Dtd implements EntityResolver {
   /** Internal general entities: the literal value, with character references expanded. */
   private readonly entities = MutableHashMap.empty<string, string>();
@@ -338,7 +433,7 @@ export class Dtd implements EntityResolver {
   private expanded = 0;
 
   private readonly limits: Limits;
-  /** Whether an entity value's malformed references are kept as text (see {@link literal}). */
+  /** Whether an entity value's malformed references are kept as text (see {@link entityValue}). */
   private readonly recover: boolean;
 
   constructor(limits: Limits, recover = false) {
@@ -349,15 +444,7 @@ export class Dtd implements EntityResolver {
   /** Read an internal subset's declarations. */
   declare(subset: string): DeclarationError | null {
     const parsed = Parser.parse(internalSubset, subset);
-    if (Result.isFailure(parsed)) {
-      const e = parsed.failure;
-      const expected =
-        e.description ??
-        (Arr.isReadonlyArrayNonEmpty(e.expected)
-          ? e.expected.join(" or ")
-          : "a markup declaration");
-      return { offset: e.offset, expected };
-    }
+    if (Result.isFailure(parsed)) return syntaxError(parsed.failure);
     // In order; the first rejected declaration stops the rest.
     return Option.getOrNull(
       Arr.findFirst(parsed.success, (decl) => Option.fromNullishOr(this.declareOne(decl))),
@@ -372,12 +459,8 @@ export class Dtd implements EntityResolver {
 
   private declareEntity(decl: Extract<Decl, { _tag: "Entity" }>): DeclarationError | null {
     // Every entity value must be well-formed, whether or not it is ever used.
-    const value = decl.value === null ? null : this.literal(decl.value);
-    if (value !== null && !P.isString(value))
-      return {
-        offset: 0,
-        expected: `a valid value for entity "${decl.name}" (${value.reason})`,
-      };
+    const value = decl.value === null ? null : entityValue(decl.value, this.recover);
+    if (value !== null && !P.isString(value)) return badEntity(decl.name, value.reason);
     if (decl.parameter) return null;
     // The first declaration of an entity wins (§4.2); the predefined ones can't change.
     if (
@@ -406,48 +489,26 @@ export class Dtd implements EntityResolver {
         // declared is skipped before its default is expanded.
         if (MutableHashMap.has(list, a.name)) return Option.none();
         if (a.value === null) {
-          MutableHashMap.set(list, a.name, { name: a.name, tokenized: a.tokenized, value: null });
+          MutableHashMap.set(list, a.name, {
+            name: a.name,
+            tokenized: a.tokenized,
+            value: null,
+            charge: 0,
+          });
           return Option.none();
         }
+        const before = this.spent;
         const expanded = this.expand(a.value, true, []);
-        if (!P.isString(expanded))
-          return Option.some({
-            offset: 0,
-            expected: `a valid default for attribute "${a.name}" (${expanded.reason})`,
-          });
+        if (!P.isString(expanded)) return Option.some(badDefault(a.name, expanded.reason));
         MutableHashMap.set(list, a.name, {
           name: a.name,
           tokenized: a.tokenized,
           value: a.tokenized ? collapse(expanded) : expanded,
+          charge: this.spent - before,
         });
         return Option.none();
       }),
     );
-  }
-
-  /**
-   * An entity value (§2.3 P9): character references expanded, entity
-   * references kept (§4.5). Every `&` must start a character reference or a
-   * `&Name;` entity reference. A `%` is a parameter entity reference, which
-   * may not occur inside a declaration in the internal subset (WFC: PEs in
-   * Internal Subset). When recovering, a `&` that starts no valid
-   * reference is kept as a literal `&`, as it would be in content.
-   */
-  private literal(raw: string): string | ExpansionFailure {
-    if (raw.includes("%"))
-      return { reason: "parameter entity references are not allowed in the internal subset" };
-    let bad = false;
-    const malformed = (m: string): string => {
-      if (this.recover) return `&amp;${m.slice(1)}`;
-      bad = true;
-      return m;
-    };
-    const value = raw.replace(/&([^;&]*);|&/g, (m, body: string | undefined) => {
-      if (body === undefined) return malformed(m);
-      if (body.startsWith("#")) return charRef(body) ?? malformed(m);
-      return invalidNameAt(body) === -1 ? m : malformed(m);
-    });
-    return bad ? { reason: "invalid reference" } : value;
   }
 
   /**

@@ -196,7 +196,8 @@ export interface SaxOptions {
   readonly limits?: Partial<Limits>;
   /**
    * What to do with a DOCTYPE internal subset (XML only). `"ignore"` (the
-   * default) reads past it. `"internal"` interprets it: internal general
+   * default) checks that it is well-formed and otherwise reads past it, so a
+   * reference to an entity it declares fails. `"internal"` interprets it: internal general
    * entities are expanded (markup included), within `limits.maxEntityExpansion`
    * and `limits.maxEntityDepth`, and `<!ATTLIST>` defaults are applied.
    * External and parameter entities are never fetched; referring to one is

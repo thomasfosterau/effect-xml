@@ -1,7 +1,6 @@
 /**
  * Functions on documents and the environment (F&O 3.1 §14): `fn:parse-xml`
- * and `fn:parse-xml-fragment` (parsed by `XQuery.evaluate`, see
- * `parseXml.ts`), `fn:id`, `fn:element-with-id` and `fn:idref`, and
+ * and `fn:parse-xml-fragment` (see `parseXml.ts`), `fn:id`, `fn:element-with-id` and `fn:idref`, and
  * `fn:serialize` (see `serialize.ts`), and `fn:environment-variable` /
  * `fn:available-environment-variables`.
  *
@@ -22,7 +21,6 @@ import type { XdmNode } from "../../node.ts";
 import { Namespaces } from "../../parser/builtins.ts";
 import { axisNodes } from "../axes.ts";
 import { raise, unwrap } from "../raise.ts";
-import { fetchResource } from "../runtime.ts";
 import {
   defaults,
   paramsFromElement,
@@ -32,24 +30,27 @@ import {
 } from "../serialize.ts";
 import type { BuiltinSpec, Call } from "./define.ts";
 import { arg, contextNode, isEmpty, optionalNode, str, text } from "./values.ts";
-import { maybe } from "../../../optional.ts";
 
-/** `fn:parse-xml` or `fn:parse-xml-fragment`: the text parsed, at the static base URI. */
-const parseXml =
-  (kind: "xml" | "xml-fragment") =>
+/**
+ * `fn:parse-xml` or `fn:parse-xml-fragment`: the text parsed, at the static
+ * base URI. The same text is the same document throughout an evaluation, as
+ * a fetched one is.
+ */
+const parsed =
+  (kind: "document" | "fragment") =>
   (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
     if (isEmpty(arg(args, 0))) return [];
-    const got = fetchResource(
-      call.ctx.dyn,
-      {
-        kind,
-        uri: text(arg(args, 0)),
-        encoding: undefined,
-        ...maybe("base", Option.getOrUndefined(call.statics.baseUri)),
-      },
-      call.offset,
-    );
-    return P.isString(got) ? [] : got;
+    const input = text(arg(args, 0));
+    const { baseUri } = call.statics;
+    const { resources } = call.ctx.dyn;
+    const key = `parsed ${kind} ${Option.getOrElse(baseUri, () => "")} ${input}`;
+    const got = Option.getOrElse(resources.get(key), () => {
+      const result = resources.parseXml(kind, input, baseUri);
+      resources.set(key, result);
+      return result;
+    });
+    const value = unwrap(got, call.offset);
+    return P.isString(value) ? [] : value;
   };
 
 /** The tokens of `fn:id`'s first argument: whitespace-separated NCNames (any other token matches nothing). */
@@ -127,13 +128,13 @@ export const documents: ReadonlyArray<BuiltinSpec> = [
     name: "fn:parse-xml",
     params: ["xs:string?"],
     result: "document-node(element(*))?",
-    impl: parseXml("xml"),
+    impl: parsed("document"),
   },
   {
     name: "fn:parse-xml-fragment",
     params: ["xs:string?"],
     result: "document-node()?",
-    impl: parseXml("xml-fragment"),
+    impl: parsed("fragment"),
   },
   ...byId("fn:id"),
   ...byId("fn:element-with-id"),

@@ -22,6 +22,7 @@ import type { SaxError } from "../Error.ts";
 import type { Position, Span } from "../Position.ts";
 import type { ResolvedOptions, SaxEvent } from "../Sax.ts";
 import { convert } from "./convert.ts";
+import { checkSubset } from "./dtd.ts";
 import { Guard } from "./guard.ts";
 import { FORBIDDEN, type LexEvent } from "./lexer.ts";
 import { LazyPosition, LazySpan, LineIndex } from "./position.ts";
@@ -197,8 +198,14 @@ class Pass {
       return undefined;
     }
     // With `dtd: "internal"`, the lexer reads on from a DOCTYPE with an
-    // internal subset, which may declare something.
-    if (tok._tag === "Doctype" && tok.internalSubset !== null && this.opts.dtd === "internal") {
+    // internal subset, which may declare something. Otherwise the subset is
+    // only checked, and the lexer reports what is wrong with it.
+    if (
+      tok._tag === "Doctype" &&
+      tok.internalSubset !== null &&
+      (this.opts.dtd === "internal" ||
+        (!this.opts.recover && checkSubset(tok.internalSubset) !== null))
+    ) {
       return undefined;
     }
     if (!xmlDecl) this.prologEnded = true;

@@ -107,7 +107,7 @@ Tree building, serialization, `textContent` and the queries are iterative, so ev
 
 ## DTD internal subset (opt-in)
 
-By default a DOCTYPE's internal subset is read past, and only the predefined entities exist. `dtd: "internal"` interprets it:
+By default a DOCTYPE's internal subset is checked for well-formedness and otherwise read past, and only the predefined entities exist: a reference to an entity it declares is an error. The check covers what the subset's own text says, so an attribute default that names an undeclared entity passes. (`recover` and `strict: false` skip the check.) `dtd: "internal"` interprets it:
 
 ```ts
 Xml.parse(input, { dtd: "internal" });

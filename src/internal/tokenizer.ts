@@ -13,7 +13,7 @@ import { LimitExceeded, MalformedDeclaration, type SaxError } from "../Error.ts"
 import type { Position } from "../Position.ts";
 import type { ResolvedOptions, SaxEvent } from "../Sax.ts";
 import { convert } from "./convert.ts";
-import { Dtd } from "./dtd.ts";
+import { checkSubset, type DeclarationError, Dtd } from "./dtd.ts";
 import { applyDefaults, Expander } from "./expansion.ts";
 import { Guard } from "./guard.ts";
 import {
@@ -130,37 +130,46 @@ export class Tokenizer {
     return ev === null || this.sink(ev);
   };
 
-  /** Interpret a DOCTYPE or an entity reference (with `dtd: "internal"`). */
-  private interpret(o: LexOutput): ReadonlyArray<LexOutput> {
-    const { dtd, expander } = this;
-    if (dtd === undefined || expander === undefined) return [o];
-    if (isDoctypeEvent(o)) {
-      const subset = o.internalSubset;
-      const error = subset === null ? null : dtd.declare(subset);
-      this.defaults = dtd.declaresAttributes;
-      if (subset === null || error === null) return [o];
-      const found = subset.slice(error.offset, error.offset + 1);
-      const fault = new MalformedDeclaration({
-        construct: "DOCTYPE internal subset",
-        expected: error.expected,
-        found: found === "" ? "end of input" : quote(found),
-        position: o.span.start,
-      });
-      return [{ _tag: "Fault", error: fault }];
-    }
-    if (isEntityReferenceEvent(o)) return expander.expand(o);
-    return [o];
+  /** Read an internal subset: its declarations, or with `dtd: "ignore"` only whether they are well-formed. */
+  private subset(subset: string): DeclarationError | null {
+    if (this.dtd === undefined) return this.opts.recover ? null : checkSubset(subset);
+    const error = this.dtd.declare(subset);
+    this.defaults = this.dtd.declaresAttributes;
+    return error;
   }
 
-  // Only a DOCTYPE or an entity reference can stand for other outputs; the
-  // rest are kept one for one, without an array per output.
+  /** Keep a DOCTYPE, unless its internal subset is not well-formed. */
+  private doctype(o: Extract<LexOutput, { _tag: "Doctype" }>): LexOutput {
+    const subset = o.internalSubset;
+    const error = subset === null ? null : this.subset(subset);
+    if (subset === null || error === null) return o;
+    const found = subset.slice(error.offset, error.offset + 1);
+    const fault = new MalformedDeclaration({
+      construct: "DOCTYPE internal subset",
+      expected: error.expected,
+      found: found === "" ? "end of input" : quote(found),
+      position: o.span.start,
+    });
+    return { _tag: "Fault", error: fault };
+  }
+
+  // Only an entity reference can stand for several outputs; the rest are kept
+  // one for one, without an array per output.
   private readonly each = (raw: LexOutput): boolean => {
-    const dtd = this.dtd;
-    if (dtd === undefined) return this.accept(raw);
-    return isDoctypeEvent(raw) || isEntityReferenceEvent(raw)
-      ? this.interpret(raw).every(this.accept)
-      : this.accept(this.defaults && isStartElementEvent(raw) ? applyDefaults(dtd, raw) : raw);
+    if (isDoctypeEvent(raw)) return this.accept(this.doctype(raw));
+    const { dtd, expander } = this;
+    if (dtd === undefined || expander === undefined) return this.accept(raw);
+    return isEntityReferenceEvent(raw)
+      ? expander.expand(raw).every((o) => this.declared(dtd, o))
+      : this.declared(dtd, raw);
   };
+
+  /** Keep one output, a start tag with the attributes the DTD declares for it. */
+  private declared(dtd: Dtd, o: LexOutput): boolean {
+    return this.accept(
+      this.defaults && isStartElementEvent(o) ? applyDefaults(dtd, o, this.position) : o,
+    );
+  }
 }
 
 /**

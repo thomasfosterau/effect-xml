@@ -61,6 +61,10 @@ const laughs = (body: string) =>
     (_, i) => `<!ENTITY l${i + 1} "${`&l${i};`.repeat(10)}">`,
   ).join("")}]><a>&l9;</a>`;
 
+/** `n` elements that take `value` as an attribute default; `&t;` is ten characters. */
+const defaulted = (n: number, value: string) =>
+  `<!DOCTYPE r [<!ENTITY t "0123456789"><!ATTLIST e x CDATA "${value}">]><r>${"<e/>".repeat(n)}</r>`;
+
 /** The limit an error exceeded, or its tag if it is not a `LimitExceeded`. */
 const limit = (e: SaxError): string => (P.isTagged(e, "LimitExceeded") ? e.limit : e._tag);
 
@@ -72,6 +76,15 @@ const chain = (n: number, open: string, close: string) =>
   ).join("")}]>`;
 
 describe("dtd: internal", () => {
+  it.effect("elements in replacement text take the declared attributes too", () =>
+    Effect.gen(function* () {
+      const doc = yield* parseOk(
+        `<!DOCTYPE r [<!ENTITY e "<a/><a y=' 1  2 '/>"><!ATTLIST a x CDATA "d" y NMTOKENS #IMPLIED>]><r>&e;</r>`,
+      );
+      expect(Xml.serialize(doc.root)).toBe('<r><a x="d"/><a y="1 2" x="d"/></r>');
+    }),
+  );
+
   it.effect("internal entities, including markup", () =>
     Effect.gen(function* () {
       const doc = yield* parseOk(`<!DOCTYPE r [
@@ -407,6 +420,27 @@ describe("dtd: internal", () => {
         expect(limit(yield* parseErr(doc, { limits: { maxEntityExpansion: 29 } }))).toBe(
           "maxEntityExpansion",
         );
+      }),
+    );
+
+    it.effect("each use of an attribute default counts the entity text in it", () =>
+      Effect.gen(function* () {
+        // Reading the declaration costs 10, and each `<e/>` 10 more.
+        const limits = { maxEntityExpansion: 50 };
+        const ok = yield* parseOk(defaulted(4, "&t;"), { limits });
+        expect(ok.root.elements[3]?.attribute("x")).toEqual(Option.some("0123456789"));
+        expect(yield* parseErr(defaulted(5, "&t;"), { limits })).toMatchObject({
+          _tag: "LimitExceeded",
+          limit: "maxEntityExpansion",
+          position: Option.some({ offset: defaulted(5, "&t;").lastIndexOf("<e/>") }),
+        });
+        // Literal text is in the document itself, so it is not replacement text.
+        expect(
+          (yield* parseOk(defaulted(50, "0123456789"), { limits })).root.elements,
+        ).toHaveLength(50);
+        // An attribute that is given takes no default.
+        const given = defaulted(0, "&t;").replace("<r>", `<r>${'<e x=""/>'.repeat(50)}`);
+        expect((yield* parseOk(given, { limits })).root.elements).toHaveLength(50);
       }),
     );
 

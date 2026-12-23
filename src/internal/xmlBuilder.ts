@@ -624,11 +624,18 @@ export const buildChunks = (
       const lenient = lenientPass(chunks.chunks.join(""), opts, options);
       if (Result.isSuccess(lenient)) return Effect.succeed(lenient.success);
     }
-    const lean = buildPass(chunks, saxOptions, options, true);
-    return Result.isSuccess(lean)
-      ? Effect.succeed(lean.success)
-      : Effect.fromResult(buildPass(chunks, saxOptions, options, false));
+    return Effect.fromResult(buildStrictly(chunks, saxOptions, options));
   });
+
+/** The strict passes of {@link buildChunks}, for a caller that is synchronous itself. */
+export const buildStrictly = (
+  chunks: Chunks,
+  saxOptions: SaxOptions,
+  options: BuildOptions = {},
+): Result.Result<XmlDocument, SaxError> => {
+  const lean = buildPass(chunks, saxOptions, options, true);
+  return Result.isSuccess(lean) ? lean : buildPass(chunks, saxOptions, options, false);
+};
 
 /** A lenient pass of {@link buildChunks}. */
 const lenientPass = (

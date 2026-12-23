@@ -10,7 +10,7 @@ import type { SaxError } from "../Error.ts";
 import type { HtmlDocument, HtmlNode } from "./Node.ts";
 import { buildFragment } from "./TreeBuilder.ts";
 import {
-  buildDocument,
+  buildDocumentStream,
   buildDocumentString,
   buildFragmentString,
   parseFragmentContext,
@@ -155,11 +155,8 @@ export const parseDocumentFragment = (
   ).pipe(traced("Html.parseDocumentFragment"));
 
 /**
- * Parse a stream of HTML chunks into a full document.
- *
- * The stream is tokenized before the tree builder sees it, so unlike
- * {@link parseDocument} it cannot switch the tokenizer inside foreign content:
- * `<title>` or `<style>` in SVG read as raw text here.
+ * Parse a stream of HTML chunks into a full document: the one
+ * {@link parseDocument} builds from the whole text, however it is split.
  *
  * @since 0.1.0
  * @category parsing
@@ -167,10 +164,7 @@ export const parseDocumentFragment = (
 export const parseDocumentStream =
   (options?: HtmlOptions) =>
   <E, R>(input: Stream.Stream<string, E, R>): Effect.Effect<HtmlDocument, SaxError | E, R> =>
-    withCurrentLimits((limits) => {
-      const under = { ...options, limits };
-      return buildDocument(input.pipe(tokenize(under)), under);
-    }, options?.limits).pipe(traced("Html.parseDocumentStream"));
+    buildDocumentStream(input, options).pipe(traced("Html.parseDocumentStream"));
 
 /**
  * Options for HTML byte input: the HTML options plus a transport-layer encoding hint.
@@ -216,10 +210,7 @@ export const parseDocumentBytesStream =
   <E, R>(input: Stream.Stream<Uint8Array, E, R>): Effect.Effect<HtmlDocument, SaxError | E, R> =>
     withCurrentLimits((limits) => {
       const under = { ...options, limits };
-      return buildDocument(
-        input.pipe(Encoding.decode(htmlDecodeOptions(under)), tokenize(under)),
-        under,
-      );
+      return buildDocumentStream(input.pipe(Encoding.decode(htmlDecodeOptions(under))), under);
     }, options?.limits).pipe(traced("Html.parseDocumentBytesStream"));
 
 /**
