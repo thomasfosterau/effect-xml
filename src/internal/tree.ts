@@ -8,7 +8,11 @@
  * stop early, keep its own per-element state between an element's `Enter` and
  * `Exit`, or fold the steps into a result.
  */
+import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
+import * as Eq from "effect/Equal";
+import * as Hash from "effect/Hash";
+import * as Option from "effect/Option";
 
 /** One step of a walk: entering a node, or leaving an element after its children. */
 export type Visit<N> = Data.TaggedEnum<{
@@ -53,3 +57,61 @@ export function* preorder<N>(roots: ReadonlyArray<N>, children: Children<N>): Ge
     }
   }
 }
+
+/** A DOM node, by the fields that hold its children. */
+interface TreeNode {
+  readonly _tag?: string;
+  readonly children?: unknown;
+  readonly content?: unknown;
+}
+
+/**
+ * A node's own fields but its children. The rest is a plain object, so that `Equal` reads no
+ * getters: one that derives from the children, as `elements` does, makes it visit every level
+ * twice, which doubles the time with each.
+ */
+const fieldsOf = <N extends TreeNode>({ children: _children, content: _content, ...rest }: N) =>
+  rest;
+
+type Pair<N> = readonly [N, N];
+
+/** The pairs of children left to compare once two nodes are equal in themselves, if they are. */
+const pairsUnder = <N extends TreeNode>(
+  [a, b]: Pair<N>,
+  children: Children<N>,
+): Option.Option<ReadonlyArray<Pair<N>>> => {
+  if (a === b) return Option.some([]);
+  const kids = children(a);
+  const others = children(b);
+  if (kids === undefined || others === undefined) {
+    return kids === others && Eq.equals(a, b) ? Option.some([]) : Option.none();
+  }
+  return kids.length === others.length && Eq.equals(fieldsOf(a), fieldsOf(b))
+    ? Option.some(Arr.zip(kids, others))
+    : Option.none();
+};
+
+/** Are the trees under `a` and `b` equal by value? Leaves are compared with `Equal`. */
+export const sameTree = <N extends TreeNode>(a: N, b: N, children: Children<N>): boolean => {
+  const stack: Array<Pair<N>> = [[a, b]];
+  for (let pair = stack.pop(); pair !== undefined; pair = stack.pop()) {
+    const under = pairsUnder(pair, children);
+    if (Option.isNone(under)) return false;
+    for (const next of under.value) stack.push(next);
+  }
+  return true;
+};
+
+/** A hash of the tree under `root`, equal for trees that {@link sameTree} finds equal. */
+export const hashTree = <N extends TreeNode>(root: N, children: Children<N>): number => {
+  const stack = [root];
+  let hash = 0;
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    const kids = children(node);
+    hash = Hash.combine(hash)(
+      kids === undefined ? Hash.hash(node) : Hash.combine(kids.length)(Hash.hash(fieldsOf(node))),
+    );
+    for (const kid of kids ?? []) stack.push(kid);
+  }
+  return Hash.optimize(hash);
+};

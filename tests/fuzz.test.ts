@@ -65,15 +65,14 @@ const chunksAlike = (text: string) =>
 /** Whether HTML streamed in pieces, down to single characters, builds the whole text's document. */
 const streamsAlike = (text: string) =>
   Effect.gen(function* () {
-    // Compared as text: `Equal.equals` takes exponential time on nested elements.
-    const whole = Html.serialize(yield* Html.parseDocument(text));
+    const whole = yield* Html.parseDocument(text);
     const streamed = yield* Effect.forEach(
       [1, 7, 64],
       (size) =>
         Effect.orDie(Stream.fromIterable(splitEvery(text, size)).pipe(Html.parseDocumentStream())),
       { concurrency: 1 },
     );
-    return Arr.every(streamed, (document) => Html.serialize(document) === whole);
+    return Arr.every(streamed, (document) => Eq.equals(document, whole));
   });
 
 /** A schema whose one simple type has `pattern` as its facet. */

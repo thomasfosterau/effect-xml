@@ -16,13 +16,15 @@
  * @since 0.1.0
  */
 import * as Arr from "effect/Array";
+import * as Eq from "effect/Equal";
+import * as Hash from "effect/Hash";
 import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { sameNamespace } from "../internal/optional.ts";
-import { isEnter, preorder } from "../internal/tree.ts";
+import { type Children, hashTree, isEnter, preorder, sameTree } from "../internal/tree.ts";
 import { MissingRootElement } from "../Xml/Node.ts";
 
 /**
@@ -263,6 +265,15 @@ export class HtmlElement extends Schema.TaggedClass<
   get textContent(): string {
     return textContentOf(this);
   }
+
+  /** Compares by value, at any depth. */
+  [Eq.symbol](that: Eq.Equal): boolean {
+    return isHtmlElementNode(that) && sameTree<HtmlTree>(this, that, childrenOf);
+  }
+
+  [Hash.symbol](): number {
+    return hashTree<HtmlTree>(this, childrenOf);
+  }
 }
 
 /**
@@ -384,4 +395,28 @@ export class HtmlDocument extends Schema.TaggedClass<
   get documentElementOption(): Option.Option<HtmlElement> {
     return Arr.findFirst(this.children, isHtmlElement);
   }
+
+  /** Compares by value, at any depth. */
+  [Eq.symbol](that: Eq.Equal): boolean {
+    return isHtmlDocumentNode(that) && sameTree<HtmlTree>(this, that, childrenOf);
+  }
+
+  [Hash.symbol](): number {
+    return hashTree<HtmlTree>(this, childrenOf);
+  }
 }
+
+// An `instanceof` check: neither validates the node's fields.
+const isHtmlElementNode = Schema.is(HtmlElement);
+const isHtmlDocumentNode = Schema.is(HtmlDocument);
+
+/** What {@link sameTree} and {@link hashTree} walk. */
+type HtmlTree = HtmlDocument | HtmlTemplateContent | HtmlNode;
+
+/** A template's content counts as a child, which its tag tells from the others. */
+const childrenOf: Children<HtmlTree> = (node) => {
+  if (!("children" in node)) return undefined;
+  return "content" in node && Option.isSome(node.content)
+    ? [...node.children, node.content.value]
+    : node.children;
+};
