@@ -47,7 +47,7 @@ import {
 } from "../../Xsd/Model.ts";
 import { anyTypeDefinition } from "./components.ts";
 import { builtinBase, isBuiltinSimple } from "./datatypes.ts";
-import { translate } from "./regex.ts";
+import { compilePattern } from "./regex.ts";
 import { isIn, tagSet } from "../tagSet.ts";
 import { maybe } from "../optional.ts";
 
@@ -618,7 +618,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         ),
       );
       const patterns = values("pattern");
-      const badPattern = Arr.findFirst(Arr.map(patterns, translate), Result.isFailure);
+      const badPattern = Arr.findFirst(Arr.map(patterns, compilePattern), Result.isFailure);
       if (Option.isSome(badPattern) && Result.isFailure(badPattern.value))
         return yield* fail(node.doc, badPattern.value.failure);
       const whiteSpace = Arr.head(values("whiteSpace"));

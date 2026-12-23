@@ -4,7 +4,7 @@ The `Xsd` layer: XML Schema 1.0. Compile a schema, then validate documents as th
 
 ## XML Schema
 
-`Xsd` turns an XML Schema (XSD 1.0) into a parser for the documents it describes. Validation runs on the SAX stream, so it fails at the first event that breaks the schema, without reading the rest of the input or building a DOM, and a valid document comes out as a typed value rather than a tree.
+`Xsd` turns an XML Schema (XSD 1.0) into a parser for the documents it describes. Validation runs on the SAX stream, so it fails at the first event that breaks the schema, without reading the rest of the input or building a DOM, and a valid document comes out as a typed value rather than a tree. `pattern` facets match in time linear in the value, so a schema is safe to use on untrusted documents whatever its patterns.
 
 It complements [`Xml.Bind`](xml.md#decoding-into-a-schema): `Bind` starts from an Effect `Schema` you write and maps XML onto it; `Xsd` starts from an XSD you are given and derives the validation and the types from it.
 

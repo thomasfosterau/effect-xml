@@ -162,7 +162,7 @@ export default defineConfig({
           "src/internal/{lexer,scan,guard,convert,tokenizer,tokens,lenient,direct,expansion,declarations,dtd}.ts",
           "src/internal/{xmlBuilder,nodes,qnames,foreign,tree,drive,position,tagSet,lookup}.ts",
           "src/internal/{selector,streamPath}.ts",
-          "src/internal/xsd/{validator,content,datatypes}.ts",
+          "src/internal/xsd/{validator,content,datatypes,pattern}.ts",
           "src/internal/xquery/{node,atomic}.ts",
           "src/internal/xquery/eval/**/*.ts",
           "src/Html/{TreeConstruction,TreeBuilder}.ts",
@@ -252,6 +252,17 @@ export default defineConfig({
         files: ["src/internal/xsd/validator.ts"],
         rules: {
           "effect/imperative-loops": "off",
+        },
+      },
+      // The matcher of `pattern` facets steps an automaton once per character
+      // of every value they apply to, looking up states and characters by
+      // string and number keys that need no structural equality.
+      {
+        files: ["src/internal/xsd/pattern.ts"],
+        rules: {
+          "effect/avoid-native-object-helpers": "off",
+          "effect/imperative-loops": "off",
+          "effect/prefer-match-over-switch": "off",
         },
       },
       // The HTML tree builders' per-token dispatch, for the reason given for

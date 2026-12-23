@@ -28,7 +28,7 @@ A new entry is added to `pack.entry` in `vite.config.ts`, `exports` in `package.
 - **Entities and DTDs.** `entities.ts` (XML entities and decoding), `htmlEntities.ts` (the HTML table, kept apart so XML-only bundles drop it), `htmlEntities.generated.ts` (the WHATWG table; generated), `dtd.ts`, `expansion.ts`.
 - **Limits.** `guard.ts` enforces them; `unwind.ts` is the exception boundary for tree builders.
 - **Helpers.** `tree.ts` (stack-safe preorder traversal; use it instead of recursion over a DOM), `drive.ts` (the lexer pull loop), `convert.ts` (lexer events to SAX events), `position.ts` (lazy line/column), `streamPath.ts` and `selector.ts` (streamed selection), `foreign.ts` (SVG / MathML tables).
-- **`xsd/`.** Schema-document reader, datatypes and facets (XSD regexes translated to `v`-flag `RegExp`s), content models as lazily built derivative automata, the compiled per-model runtime, the streaming validator and identity constraints.
+- **`xsd/`.** Schema-document reader, datatypes and facets (XSD regexes matched in linear time by a lazily built automaton, `pattern.ts`), content models as lazily built derivative automata, the compiled per-model runtime, the streaming validator and identity constraints.
 - **`xquery/`.** The atomic type hierarchy and values, node handles and sequences; `parser/` (the effect-parse grammar, static context and analysis, library modules); `eval/` (the AST compiled to closures, axes, FLWOR as a stage pipeline, constructors, casting, comparison, arithmetic, the built-in function registry; dynamic errors are thrown and caught once per evaluation in `raise.ts`); `stream/analyze.ts` (streamability).
 
 ## Invariants

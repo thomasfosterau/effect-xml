@@ -1,24 +1,28 @@
 /**
- * XML Schema regular expressions (XSD 1.0 Part 2, Appendix F), translated to
- * JavaScript `RegExp`s.
+ * XML Schema regular expressions (XSD 1.0 Part 2, Appendix F), and XPath's,
+ * which extend them.
  *
- * The dialects differ in ways that matter: an XSD pattern is implicitly
- * anchored, `^` and `$` are ordinary characters, character classes can be
- * subtracted (`[a-z-[aeiou]]`), and there are escapes for XML name characters
- * (`\i`, `\c`) and Unicode blocks (`\p{IsGreek}`). The translation targets the
- * `v` flag, whose nested classes and `--` subtraction say all of that
- * directly; every literal character is written as a `\u{…}` escape so no
- * character can be read as syntax.
+ * An XSD pattern is parsed for `pattern.ts` to match in linear time. An XPath
+ * one, whose groups and back-references that can't do, is translated to a
+ * JavaScript `RegExp`; so is each character class of either. The dialects
+ * differ in ways that matter: `^` and `$` are ordinary characters in XSD,
+ * character classes can be subtracted (`[a-z-[aeiou]]`), and there are escapes
+ * for XML name characters (`\i`, `\c`) and Unicode blocks (`\p{IsGreek}`). The
+ * translation targets the `v` flag, whose nested classes and `--` subtraction
+ * say all of that directly; every literal character is written as a `\u{…}`
+ * escape so no character can be read as syntax.
  */
 import { lazy } from "../optional.ts";
 import { Parser, Token } from "@thomasfosterau/effect-parse";
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
+import * as P from "effect/Predicate";
 import * as R from "effect/Record";
 import * as Result from "effect/Result";
 import { quote } from "../quote.ts";
 import { isIn, tagSet } from "../tagSet.ts";
+import { matcher, type Pattern } from "./pattern.ts";
 
 /** A code point as a `v`-mode escape. */
 const escape = (c: string): string => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`;
@@ -359,26 +363,34 @@ const charClassOf = (
 /** `[…]`, `[^…]` and `[…-[…]]`. */
 const charClassExpr = charClassOf(singleCharEscape, classEscape);
 
-const atom: Parser.Parser<string> = Parser.alt(
-  normalChar,
-  Parser.map(lit("."), () => "[^\\u{a}\\u{d}]"),
-  classEscape,
-  Parser.map(singleCharEscape, escape),
-  charClassExpr,
+const atom: Parser.Parser<Pattern> = Parser.alt(
   Parser.map(
-    Parser.delimited(
-      lit("("),
-      Parser.suspend(() => regExp),
-      lit(")"),
+    Parser.alt(
+      normalChar,
+      Parser.map(lit("."), () => "[^\\u{a}\\u{d}]"),
+      classEscape,
+      Parser.map(singleCharEscape, escape),
+      charClassExpr,
     ),
-    (inner) => `(?:${inner})`,
+    (source): Pattern => ({ kind: "class", source }),
+  ),
+  Parser.delimited(
+    lit("("),
+    Parser.suspend(() => regExp),
+    lit(")"),
   ),
 );
 
 const quantityDigits = Token.takeWhile(Token.range("0", "9"), { min: 1 });
 
+/** A quantifier's bounds, as written; no `max` when there is none. */
+interface Bounds {
+  readonly min: string;
+  readonly max: Option.Option<string>;
+}
+
 /** `{n}`, `{n,}` or `{n,m}`. */
-const quantity: Parser.Parser<string> = Parser.flatMap(
+const quantity: Parser.Parser<Bounds> = Parser.flatMap(
   Parser.delimited(
     lit("{"),
     Parser.seq(quantityDigits, Parser.opt(Parser.preceded(lit(","), Parser.opt(quantityDigits)))),
@@ -386,38 +398,58 @@ const quantity: Parser.Parser<string> = Parser.flatMap(
   ),
   ([min, rest]) =>
     Option.match(rest, {
-      onNone: () => Parser.succeed(`{${min}}`),
+      onNone: () => Parser.succeed({ min, max: Option.some(min) }),
       onSome: (max) =>
         Option.match(max, {
-          onNone: () => Parser.succeed(`{${min},}`),
+          onNone: () => Parser.succeed({ min, max }),
           onSome: (m) =>
             Number(m) < Number(min)
               ? Parser.failMessage(`the quantity {${min},${m}} is backwards`)
-              : Parser.succeed(`{${min},${m}}`),
+              : Parser.succeed({ min, max }),
         }),
     }),
 );
 
-const piece = Parser.map(
-  Parser.seq(atom, Parser.opt(Parser.alt(Token.oneOf("?*+"), quantity))),
-  ([a, q]) => a + Option.getOrElse(q, () => ""),
+const repetition: Parser.Parser<Bounds> = Parser.alt(
+  Parser.map(lit("?"), () => ({ min: "0", max: Option.some("1") })),
+  Parser.map(lit("*"), () => ({ min: "0", max: Option.none() })),
+  Parser.map(lit("+"), () => ({ min: "1", max: Option.none() })),
+  quantity,
 );
 
-const branch = Parser.map(Parser.repeat(piece), (ps) => ps.join(""));
+const piece: Parser.Parser<Pattern> = Parser.map(
+  Parser.seq(atom, Parser.opt(repetition)),
+  ([body, bounds]) =>
+    Option.match(bounds, {
+      onNone: () => body,
+      onSome: ({ min, max }): Pattern => ({
+        kind: "repeat",
+        body,
+        min: Number(min),
+        max: Option.match(max, { onNone: () => Infinity, onSome: Number }),
+      }),
+    }),
+);
 
-const regExp: Parser.Parser<string> = Parser.map(Parser.separated(branch, lit("|")), (bs) =>
-  bs.join("|"),
+const branch: Parser.Parser<Pattern> = Parser.map(Parser.repeat(piece), (items) => ({
+  kind: "seq",
+  items,
+}));
+
+const regExp: Parser.Parser<Pattern> = Parser.map(
+  Parser.separated(branch, lit("|")),
+  (options) => ({ kind: "alt", options }),
 );
 
 /**
- * The `RegExp` an XSD pattern denotes (matching whole strings), or why the
- * pattern isn't a valid XSD regular expression.
+ * Whether a whole string matches an XSD pattern, or why the pattern isn't a valid XSD regular expression.
  */
-export const translate = (pattern: string): Result.Result<RegExp, string> =>
-  Result.match(Parser.parse(regExp, pattern), {
-    onFailure: (error) => Result.fail(`invalid pattern ${quote(pattern)}: ${error.message}`),
-    onSuccess: (source) => Result.succeed(new RegExp(`^(?:${source})$`, "v")),
-  });
+export const compilePattern = (pattern: string): Result.Result<P.Predicate<string>, string> =>
+  Parser.parse(regExp, pattern).pipe(
+    Result.mapError((error) => error.message),
+    Result.flatMap(matcher),
+    Result.mapError((reason) => `invalid pattern ${quote(pattern)}: ${reason}`),
+  );
 
 // -----------------------------------------------------------------------------
 // The XPath dialect (F&O 3.1 §5.6.1)
@@ -558,6 +590,10 @@ const caselessSpelling: Spelling = {
   },
 };
 
+/** Bounds as a `RegExp` writes them. */
+const boundsSource = ({ min, max }: Bounds): string =>
+  `{${min},${Option.getOrElse(max, () => "")}}`;
+
 /** The XPath dialect's grammar, spelling literal characters as `spelling` says. */
 const xpathDialect = (spelling: Spelling): Parser.Parser<ReadonlyArray<Segment>> => {
   const xpCharClassExpr = charClassOf(xpSingleCharEscape, xpClassEscape, spelling);
@@ -597,7 +633,12 @@ const xpathDialect = (spelling: Spelling): Parser.Parser<ReadonlyArray<Segment>>
   const xpPiece: Parser.Parser<ReadonlyArray<Segment>> = Parser.map(
     Parser.seq(
       xpAtom,
-      Parser.opt(Parser.seq(Parser.alt(Token.oneOf("?*+"), quantity), Parser.opt(lit("?")))),
+      Parser.opt(
+        Parser.seq(
+          Parser.alt(Token.oneOf("?*+"), Parser.map(quantity, boundsSource)),
+          Parser.opt(lit("?")),
+        ),
+      ),
     ),
     ([a, q]) =>
       Option.match(q, {
