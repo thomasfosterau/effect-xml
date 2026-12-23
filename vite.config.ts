@@ -165,6 +165,7 @@ export default defineConfig({
           "src/internal/xsd/{validator,content,datatypes,pattern}.ts",
           "src/internal/xquery/{node,atomic}.ts",
           "src/internal/xquery/eval/**/*.ts",
+          "src/internal/html/*.ts",
           "src/Html/{TreeConstruction,TreeBuilder}.ts",
           "src/Xml/Plain.ts",
         ],
@@ -211,7 +212,11 @@ export default defineConfig({
       // `Html.parseDocument` and `Html.parseFragment` 1.5–1.8 times as fast
       // (`vp run bench`).
       {
-        files: ["src/Html/TreeConstruction.ts", "src/Html/TreeBuilder.ts"],
+        files: [
+          "src/internal/html/*.ts",
+          "src/Html/TreeConstruction.ts",
+          "src/Html/TreeBuilder.ts",
+        ],
         rules: {
           "effect/imperative-loops": "off",
         },
@@ -269,7 +274,11 @@ export default defineConfig({
       // the lexer below: `SaxEvent.$match` was a fifth of
       // `Html.parseDocument`'s profile and an eighth of `Html.parseFragment`'s.
       {
-        files: ["src/Html/TreeConstruction.ts", "src/Html/TreeBuilder.ts"],
+        files: [
+          "src/internal/html/*.ts",
+          "src/Html/TreeConstruction.ts",
+          "src/Html/TreeBuilder.ts",
+        ],
         rules: {
           "effect/avoid-direct-tag-checks": "off",
           "effect/prefer-match-over-switch": "off",
