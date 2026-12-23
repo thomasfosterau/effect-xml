@@ -10,11 +10,13 @@
  * idiomatic way to build self-referential schemas.
  */
 import * as Arr from "effect/Array";
+import * as Eq from "effect/Equal";
+import * as Hash from "effect/Hash";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
 import * as Iterable from "effect/Iterable";
 import * as Schema from "effect/Schema";
-import { isEnter, preorder } from "../internal/tree.ts";
+import { type Children, hashTree, isEnter, preorder, sameTree } from "../internal/tree.ts";
 import { sameNamespace } from "../internal/optional.ts";
 import { Namespaces, QName } from "../Name.ts";
 
@@ -211,6 +213,15 @@ export class XmlElement extends Schema.TaggedClass<XmlElement, { readonly brand:
       isEnter(step) && (isText(step.node) || isCData(step.node)) ? out + step.node.data : out,
     );
   }
+
+  /** Compares by value, at any depth. */
+  [Eq.symbol](that: Eq.Equal): boolean {
+    return isXmlElementNode(that) && sameTree<XmlTree>(this, that, childrenOf);
+  }
+
+  [Hash.symbol](): number {
+    return hashTree<XmlTree>(this, childrenOf);
+  }
 }
 
 /** Is this node an element? */
@@ -314,7 +325,25 @@ export class XmlDocument extends Schema.Class<XmlDocument, { readonly brand: uni
   get rootOption(): Option.Option<XmlElement> {
     return Arr.findFirst(this.children, isElement);
   }
+
+  /** Compares by value, at any depth. */
+  [Eq.symbol](that: Eq.Equal): boolean {
+    return isXmlDocumentNode(that) && sameTree<XmlTree>(this, that, childrenOf);
+  }
+
+  [Hash.symbol](): number {
+    return hashTree<XmlTree>(this, childrenOf);
+  }
 }
+
+// An `instanceof` check: neither validates the node's fields.
+const isXmlElementNode = Schema.is(XmlElement);
+const isXmlDocumentNode = Schema.is(XmlDocument);
+
+/** What {@link sameTree} and {@link hashTree} walk. */
+type XmlTree = XmlDocument | XmlNode;
+
+const childrenOf: Children<XmlTree> = (node) => ("children" in node ? node.children : undefined);
 
 /**
  * Thrown by {@link XmlDocument.root} for a document with no element child. The
