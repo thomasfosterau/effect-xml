@@ -756,6 +756,8 @@ class XPathDynamic implements Dynamic {
   readonly implicitTimezone = 0;
   readonly defaultLanguage = "en";
   readonly environment: Readonly<Record<string, string>> = {};
+  readonly maxCallDepth = 1000;
+  callDepth = 0;
   readonly initialContext: Item;
   readonly externals: HashMap.HashMap<string, Sequence>;
   private now = Option.none<string>();
