@@ -1,5 +1,30 @@
 # @thomasfosterau/effect-xml
 
+## 0.8.0
+
+### Minor Changes
+
+- [#324](https://github.com/thomasfosterau/effect-xml/pull/324) [`f3721d6`](https://github.com/thomasfosterau/effect-xml/commit/f3721d6797b0aa7c3b2bd622620fb1dedb6f0201) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - - XML with the default `dtd: "ignore"` now fails with `MalformedDeclaration` when the DOCTYPE's internal subset is not well-formed, as XML 1.0 §5.1 requires. It was read past unchecked. `recover` and `strict: false` still skip the check.
+  - With `dtd: "internal"`, each use of an `<!ATTLIST>` default counts the entity text in it against `maxEntityExpansion`. It was counted once, however many elements took the default.
+  - With `dtd: "internal"`, elements that come from an entity's replacement text take their `<!ATTLIST>` defaults and types too.
+  - `Html.parseDocumentStream` and `Html.parseDocumentBytesStream` build the same document as `Html.parseDocument`: `<title>`, `<style>` or `<textarea>` inside SVG and MathML is an ordinary element. The new `Html.buildDocumentStream` is the same driver without the span.
+  - `fn:parse-json` and `fn:json-to-xml` treat a duplicate `"__proto__"` key like any other duplicate.
+  - `fn:parse-xml` and `fn:parse-xml-fragment` parse in place instead of evaluating the query again for each text, so a query over many texts takes linear time. They also work in a function item called outside an evaluation, and in the selection predicates of `XQuery.stream`.
+
+- [#300](https://github.com/thomasfosterau/effect-xml/pull/300) [`103e5aa`](https://github.com/thomasfosterau/effect-xml/commit/103e5aa0d37b1118cf50ef4b171e2ddcea54be9d) Thanks [@Beehtrix](https://github.com/Beehtrix)! - `XQuery.evaluate` accepts `maxCallDepth` (default 1000) and fails with `err:XPDY0130` when user function calls nest deeper than that, instead of waiting for the JavaScript stack to overflow. Stack overflows from SpiderMonkey (`InternalError: too much recursion`) are now reported as `err:XPDY0130` too.
+
+### Patch Changes
+
+- [#327](https://github.com/thomasfosterau/effect-xml/pull/327) [`a8b62cd`](https://github.com/thomasfosterau/effect-xml/commit/a8b62cd6557ed2681b26a73e7b0009c9df1e8737) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - An XQuery loop over many resources, such as `for $u in $uris return doc($u)`, collects everything it needs and fetches it together. The query used to run again from the start for each resource, so its cost grew with the square of their number.
+
+- [#332](https://github.com/thomasfosterau/effect-xml/pull/332) [`d997ff7`](https://github.com/thomasfosterau/effect-xml/commit/d997ff7a099d8ac40c9419baa70ebce197795f21) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `Equal.equals` and `Hash.hash` on parsed XML and HTML documents and elements take time proportional to their size, at any depth. The time used to double with each level of nesting: comparing two HTML documents with 18 nested tags took 28 seconds. Documents with no root element can now be compared too, instead of throwing `MissingRootElement`.
+
+- [#329](https://github.com/thomasfosterau/effect-xml/pull/329) [`2d3009f`](https://github.com/thomasfosterau/effect-xml/commit/2d3009f181f9bd388a811ba0bae1bb2fb542fcf3) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - XQuery: a range such as `1 to 100000000` held in a `let` or global variable, or passed to a declared function, is no longer built when only its size, ends, some of its items or its sum are needed, so `let $r := 1 to 100000000 return count($r)` works instead of failing with `err:XPDY0130`. `count($v)`, `$v[$n]` and the like no longer visit every item of `$v`.
+
+- [#326](https://github.com/thomasfosterau/effect-xml/pull/326) [`865ae24`](https://github.com/thomasfosterau/effect-xml/commit/865ae248ffba21c1dfa8931e8032da40b4424afe) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - XSD `pattern` facets match in time linear in the value. They ran on the platform's backtracking `RegExp`, so a short crafted value could take exponential time against a pattern with nested quantifiers. A pattern too long for `RegExp` now compiles instead of crashing `Xsd.compile`.
+
+- [#326](https://github.com/thomasfosterau/effect-xml/pull/326) [`91a86cd`](https://github.com/thomasfosterau/effect-xml/commit/91a86cdb81d8197d481f4bcc54b7040676f097dc) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The published types no longer declare the library's own helpers (such as `resolveSaxOptions` and `decodeOptions` in `Sax`, and `ByteDecoder` in `Encoding`), which were marked `@internal` and never part of the API.
+
 ## 0.7.0
 
 ### Minor Changes
