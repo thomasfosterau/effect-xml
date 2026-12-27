@@ -36,6 +36,25 @@ describe("Html.parseDocumentFragment", () => {
     }),
   );
 
+  it.effect("a list item start tag closes an open item only up to a special element", () =>
+    Effect.gen(function* () {
+      const nested = [
+        "<dl><dt>a</dt><dd><dl><dt>b</dt><dd>c</dd></dl></dd></dl>",
+        "<dl><dd><div><dl><dd>a</dd></dl></div></dd></dl>",
+        "<ul><li><blockquote><li>a</li></blockquote></li></ul>",
+        "<dl><dd><svg><foreignObject><dd>a</dd></foreignObject></svg></dd></dl>",
+      ];
+      expect(yield* Effect.forEach(nested, (input) => html(input), { concurrency: 1 })).toEqual(
+        nested,
+      );
+      // `address`, `div` and `p` are special, but don't stop it.
+      expect(yield* html("<li><address><div>a<li>b")).toBe(
+        "<li><address><div>a</div></address></li><li>b</li>",
+      );
+      expect(yield* html("<dt><b>a<dd>b")).toBe("<dt><b>a</b></dt><dd><b>b</b></dd>");
+    }),
+  );
+
   it.effect("an html context builds head and body", () =>
     Effect.gen(function* () {
       expect(yield* html("x", { context: "html" })).toBe("<head></head><body>x</body>");
