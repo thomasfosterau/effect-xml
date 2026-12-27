@@ -38,7 +38,7 @@ import {
   VOID,
   isTag,
 } from "./tags.ts";
-import { isEl, isHeading } from "./workingTree.ts";
+import { isHeading, isSpecialElement } from "./workingTree.ts";
 
 const inTableContext = (state: TreeState): boolean =>
   Arr.some(
@@ -73,19 +73,14 @@ export const insertOptgroup = (state: TreeState, attrs: Attributes): void => {
   insertElement(state, "optgroup", attrs);
 };
 
-const closeListItem = (
-  state: TreeState,
-  name: string,
-  scope: number,
-  names: ReadonlyArray<string> = [name],
-): void => {
-  // The topmost list item of the given kind, unless a special element (other
+const closeListItem = (state: TreeState, names: ReadonlyArray<string>): void => {
+  // The innermost list item of the given kind, unless a special element (other
   // than address/div/p) comes first.
   const found = Arr.findLast(
     state.open,
     (el) =>
       names.includes(el.name) ||
-      (isEl(scope, el) && el.name !== "p" && el.name !== "address" && el.name !== "div"),
+      (isSpecialElement(el) && el.name !== "p" && el.name !== "address" && el.name !== "div"),
   );
   if (Option.isSome(found) && names.includes(found.value.name)) {
     generateImpliedEndTags(state, found.value.name);
@@ -189,9 +184,9 @@ const closeAnchor = (state: TreeState): void => {
 /** Close the open elements a start tag can't nest in (an `li` in an `li`, a heading in a heading, …). */
 const closeForStart = (state: TreeState, name: string): void => {
   if (name === "li") {
-    closeListItem(state, "li", LIST_ITEM_SCOPE);
+    closeListItem(state, ["li"]);
   } else if (name === "dd" || name === "dt") {
-    closeListItem(state, name, DEFAULT_SCOPE, ["dd", "dt"]);
+    closeListItem(state, ["dd", "dt"]);
   } else if (name === "a") {
     closeAnchor(state);
   } else if (name === "nobr") {
