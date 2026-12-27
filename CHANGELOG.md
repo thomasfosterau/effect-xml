@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-xml
 
+## 0.8.1
+
+### Patch Changes
+
+- [#334](https://github.com/thomasfosterau/effect-xml/pull/334) [`e0a3a3c`](https://github.com/thomasfosterau/effect-xml/commit/e0a3a3ca17dea602e78947464b26ac6fd4703533) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - HTML: a definition list inside another, as in `<dl><dd><dl><dt>a</dt></dl></dd></dl>`, keeps its nesting. A `<dt>`, `<dd>` or `<li>` start tag closed an open item of the same kind through any element between them that isn't a scope boundary, such as `<dl>`, `<blockquote>` or `<fieldset>`. It now stops at every "special" element except `address`, `div` and `p`, as the HTML standard says.
+
 ## 0.8.0
 
 ### Minor Changes
