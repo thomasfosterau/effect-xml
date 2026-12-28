@@ -24,6 +24,7 @@
  * them into line/column {@link Position}s.
  */
 import { Ascii, Compiler, Input, Parser, Token } from "@thomasfosterau/effect-parse";
+import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import { identity } from "effect/Function";
 import * as Result from "effect/Result";
@@ -432,21 +433,8 @@ const htmlAttributeName = Parser.taken(
  * first of each name (compared lowercased, as the tokenizer reads them): the
  * duplicate-attribute rule.
  */
-const uniqueAttributes = (attributes: ReadonlyArray<TokAttribute>): ReadonlyArray<TokAttribute> => {
-  if (attributes.length < 2) return attributes;
-  const seen = new Set<string>();
-  let kept: Array<TokAttribute> | null = null;
-  for (const [i, a] of attributes.entries()) {
-    const name = a.name.toLowerCase();
-    if (seen.has(name)) {
-      kept ??= attributes.slice(0, i);
-      continue;
-    }
-    seen.add(name);
-    if (kept !== null) kept.push(a);
-  }
-  return kept ?? attributes;
-};
+const uniqueAttributes = (attributes: ReadonlyArray<TokAttribute>): ReadonlyArray<TokAttribute> =>
+  Arr.dedupeWith(attributes, (a, b) => a.name.toLowerCase() === b.name.toLowerCase());
 
 /** `<name attr=value … >` or `/>`, as HTML reads it. */
 const startTag = (cfg: EntityConfig): P<Step> => {
