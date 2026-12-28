@@ -202,6 +202,8 @@ const insertGeneric = (state: TreeState, name: string, attrs: Attributes): void 
   // Block elements are inserted without reconstructing active formatting.
   if (isTag(BLOCK_INSERT, name)) {
     insertElement(state, name, attrs);
+    // A void one (`hr`) pops straight back off.
+    if (isTag(VOID, name)) popOpen(state);
     return;
   }
   reconstructFormatting(state);

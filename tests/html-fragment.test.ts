@@ -121,6 +121,46 @@ describe("Html.parseDocumentFragment", () => {
   );
 });
 
+describe("malformed input, as browsers read it", () => {
+  it.effect("an HTML end tag with no match in foreign content is ignored", () =>
+    Effect.gen(function* () {
+      // The standard's foreign-content end-tag walk hands the token to the
+      // HTML rules at the first HTML element, so it matches nothing there.
+      expect(yield* html("<math></b> x")).toBe("<math> x</math>");
+      expect(yield* html("<svg><circle></b></svg>")).toBe("<svg><circle></circle></svg>");
+      // A matching foreign end tag still pops its element.
+      expect(yield* html("<svg><g></svg>x")).toBe("<svg><g></g></svg>x");
+      // </p> in foreign content abandons the foreign subtree first.
+      expect(yield* html("<svg></p>x")).toBe("<svg></svg><p></p>x");
+    }),
+  );
+
+  it.effect("<hr> inserts without reconstructing the active formatting elements", () =>
+    Effect.gen(function* () {
+      expect(yield* html("<p><b>a<hr>b")).toBe("<p><b>a</b></p><hr><b>b</b>");
+      expect(yield* html("<p>a<hr>b")).toBe("<p>a</p><hr>b");
+      expect(yield* html("<b>a<hr>b")).toBe("<b>a<hr>b</b>");
+    }),
+  );
+
+  it.effect("a <head> start tag in the body is ignored", () =>
+    Effect.gen(function* () {
+      expect(yield* html("<g><head>a</g>b")).toBe("<g>a</g>b");
+      expect(yield* html("<head>x")).toBe("x");
+      expect(yield* html("<div><head>a</head>b</div>")).toBe("<div>ab</div>");
+    }),
+  );
+
+  it.effect("duplicate attributes are dropped, keeping the first", () =>
+    Effect.gen(function* () {
+      expect(yield* html("<p a=1 a=2>")).toBe('<p a="1"></p>');
+      // Names are compared as the tokenizer reads them: lowercased.
+      expect(yield* html("<p A=1 a=2>")).toBe('<p a="1"></p>');
+      expect(yield* html("<p a=1 A=2>")).toBe('<p a="1"></p>');
+    }),
+  );
+});
+
 describe("the scripting flag", () => {
   const noscript = "<noscript><b>x</b></noscript>";
 

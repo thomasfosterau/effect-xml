@@ -427,6 +427,27 @@ const htmlAttributeName = Parser.taken(
   Parser.seq(Token.noneOf(ws + "/>"), Token.takeTill(ws + "=/>")),
 );
 
+/**
+ * The attributes of an HTML start tag with duplicates dropped, keeping the
+ * first of each name (compared lowercased, as the tokenizer reads them): the
+ * duplicate-attribute rule.
+ */
+const uniqueAttributes = (attributes: ReadonlyArray<TokAttribute>): ReadonlyArray<TokAttribute> => {
+  if (attributes.length < 2) return attributes;
+  const seen = new Set<string>();
+  let kept: Array<TokAttribute> | null = null;
+  for (const [i, a] of attributes.entries()) {
+    const name = a.name.toLowerCase();
+    if (seen.has(name)) {
+      kept ??= attributes.slice(0, i);
+      continue;
+    }
+    seen.add(name);
+    if (kept !== null) kept.push(a);
+  }
+  return kept ?? attributes;
+};
+
 /** `<name attr=value … >` or `/>`, as HTML reads it. */
 const startTag = (cfg: EntityConfig): P<Step> => {
   const attrValue = htmlAttributeValue(decoded(cfg, true));
@@ -455,7 +476,7 @@ const startTag = (cfg: EntityConfig): P<Step> => {
     Parser.seq(
       startTagName,
       Parser.map(Parser.repeat(Parser.preceded(S0, Parser.alt(attribute, slash))), (attributes) =>
-        attributes.filter((a) => a !== null),
+        uniqueAttributes(attributes.filter((a) => a !== null)),
       ),
       close,
     ),
