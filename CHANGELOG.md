@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-xml
 
+## 0.8.2
+
+### Patch Changes
+
+- [#336](https://github.com/thomasfosterau/effect-xml/pull/336) [`9a5b28a`](https://github.com/thomasfosterau/effect-xml/commit/9a5b28aa2eace495b4f6a4ee4773d5bc8da4ab95) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - HTML fragments now match browsers on four kinds of malformed input. An HTML end tag that matches no open element no longer closes the `svg`/`math` element around it (the standard ignores it). `<hr>` inserts without reconstructing the active formatting elements, so `<p><b>a<hr>b` reads as `<p><b>a</b></p><hr><b>b</b>`. A `<head>` start tag in a body fragment context is ignored like the other stray table-section tags. And the tokenizer drops duplicate attributes on a tag, keeping the first, as the standard requires.
+
 ## 0.8.1
 
 ### Patch Changes
