@@ -24,6 +24,7 @@
  * them into line/column {@link Position}s.
  */
 import { Ascii, Compiler, Input, Parser, Token } from "@thomasfosterau/effect-parse";
+import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import { identity } from "effect/Function";
 import * as Result from "effect/Result";
@@ -427,6 +428,14 @@ const htmlAttributeName = Parser.taken(
   Parser.seq(Token.noneOf(ws + "/>"), Token.takeTill(ws + "=/>")),
 );
 
+/**
+ * The attributes of an HTML start tag with duplicates dropped, keeping the
+ * first of each name (compared lowercased, as the tokenizer reads them): the
+ * duplicate-attribute rule.
+ */
+const uniqueAttributes = (attributes: ReadonlyArray<TokAttribute>): ReadonlyArray<TokAttribute> =>
+  Arr.dedupeWith(attributes, (a, b) => a.name.toLowerCase() === b.name.toLowerCase());
+
 /** `<name attr=value … >` or `/>`, as HTML reads it. */
 const startTag = (cfg: EntityConfig): P<Step> => {
   const attrValue = htmlAttributeValue(decoded(cfg, true));
@@ -455,7 +464,7 @@ const startTag = (cfg: EntityConfig): P<Step> => {
     Parser.seq(
       startTagName,
       Parser.map(Parser.repeat(Parser.preceded(S0, Parser.alt(attribute, slash))), (attributes) =>
-        attributes.filter((a) => a !== null),
+        uniqueAttributes(attributes.filter((a) => a !== null)),
       ),
       close,
     ),

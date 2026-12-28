@@ -164,7 +164,9 @@ const BLOCK_END_TAGS = tagSet(
 );
 
 // Block start tags that insert without reconstructing the active formatting
-// elements (their <p>/list-item/heading closing has already run by this point).
+// elements (their <p>/list-item/heading closing has already run by this
+// point). `hr` is one too: it closes the <p> itself and pops itself, leaving
+// the formatting list alone.
 const BLOCK_INSERT_TAGS = tagSet(
   "address",
   "article",
@@ -182,6 +184,7 @@ const BLOCK_INSERT_TAGS = tagSet(
   "footer",
   "header",
   "hgroup",
+  "hr",
   "main",
   "menu",
   "nav",

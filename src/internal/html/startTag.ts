@@ -36,6 +36,9 @@ const startAnywhere = (state: TreeState, name: string, attrs: Attributes): boole
       }
       return true;
     case "head":
+      // Only before the body exists can a <head> open one; in the body it is
+      // a stray tag the "in body" rules ignore.
+      if (Option.isSome(state.bodyEl)) return false;
       ensureHead(state, attrs);
       return true;
     case "body":

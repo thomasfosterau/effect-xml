@@ -1,8 +1,6 @@
 /**
  * The rules for tokens in foreign (SVG / MathML) content.
  */
-import * as Arr from "effect/Array";
-import * as Option from "effect/Option";
 import { HTML_NS, MATHML_NS, SVG_NS } from "../../Html/Namespaces.ts";
 import { adjustForeignAttrs, svgTagName } from "../foreign.ts";
 import { insertElement, insertText } from "./insert.ts";
@@ -91,29 +89,28 @@ export const foreignStart = (
   return "done";
 };
 
-const hasIntegrationPointAbove = (state: TreeState, idx: number): boolean =>
-  Arr.some(state.open, (el, i) => i > idx && (isHTMLIntegrationPoint(el) || isMathMLTextIP(el)));
-
 /** An end tag in foreign content. */
 export const foreignEnd = (state: TreeState, name: string): Outcome => {
-  // Walk up the stack of open elements (bottommost first) to the first node
-  // that matches the end tag or sits directly on an HTML element; reaching the
-  // topmost element ends the walk without a match.
-  const stop = Arr.findLastIndex(
-    state.open,
-    (el, i) => i > 0 && (el.name.toLowerCase() === name || state.open[i - 1]?.ns === HTML_NS),
-  );
-  if (Option.isNone(stop)) return "done";
-  const idx = stop.value;
-  if (state.open[idx]?.name.toLowerCase() === name) {
-    truncateOpen(state, idx);
-    return "done";
+  // `</br>` and `</p>` abandon the foreign subtree up to an HTML element or
+  // an integration point, then use the HTML rules.
+  if (name === "br" || name === "p") {
+    popOpenWhile(
+      state,
+      (el) => el.ns !== HTML_NS && !isMathMLTextIP(el) && !isHTMLIntegrationPoint(el),
+    );
+    return "reprocess";
   }
-  // The next element up is HTML: process the end tag with HTML rules. An
-  // HTML breakout tag (e.g. </p>) abandons the intervening foreign subtree
-  // first, unless an integration point intervenes (then scope handles it).
-  if (isTag(FOREIGN_BREAKOUT, name) && !hasIntegrationPointAbove(state, idx - 1)) {
-    truncateOpen(state, idx);
+  // Any other end tag walks up the stack: an HTML element hands it to the HTML
+  // rules, a name match pops up to and including it, and running out of
+  // foreign elements ignores it.
+  for (let i = state.open.length - 1; i >= 0; i--) {
+    const el = state.open[i];
+    if (el === undefined) return "done";
+    if (el.ns === HTML_NS) return "reprocess";
+    if (el.name.toLowerCase() === name) {
+      truncateOpen(state, i);
+      return "done";
+    }
   }
-  return "reprocess";
+  return "done";
 };
