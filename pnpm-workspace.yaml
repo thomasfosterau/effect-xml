@@ -35,7 +35,7 @@ catalog:
   effect: 4.1.5
   # bench/size.ts only.
   esbuild: ^0.28.2
-  fallow: 3.48.0
+  fallow: 4.1.0
   # TS6 (JS API, bin `tsc6`) for docgen, tsdown and the language service;
   # TS7 (`@typescript/native`, bin `tsc`) for type checking. Exact pins:
   # `@typescript/native` must match @effect/tsgo's bundled binary.
