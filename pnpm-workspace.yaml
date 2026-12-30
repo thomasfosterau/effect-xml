@@ -27,11 +27,11 @@ catalog:
   # tsrs versions in the `components` table of
   # node_modules/@effect/tsgo/dist/effect-tsgo.cjs; any other pairing fails
   # `pnpm install`. Move it with vite-plus and the TypeScript aliases.
-  "@effect/tsgo": 0.73.4
+  "@effect/tsgo": 0.80.0
   "@enfect/oxlint": ^0.10.0
   "@thomasfosterau/effect-parse": ^0.4.1 || ^0.5.0 || ^0.6.2
   "@types/node": ^26.6.6
-  "@vitest/coverage-istanbul": 5.1.1
+  "@vitest/coverage-istanbul": 5.1.2
   effect: 4.1.5
   # bench/size.ts only.
   esbuild: ^0.28.2
@@ -40,13 +40,13 @@ catalog:
   # TS7 (`@typescript/native`, bin `tsc`) for type checking. Exact pins:
   # `@typescript/native` must match @effect/tsgo's bundled binary.
   typescript: "npm:@typescript/typescript6@6.0.2"
-  "@typescript/native": "npm:typescript@7.0.2"
+  "@typescript/native": "npm:typescript@7.1.2"
   # `vite`, `vitest` and `@vitest/coverage-istanbul` must equal what vite-plus
   # itself depends on (`npm view vite-plus@<v> dependencies`); `vite` no
   # longer equals vite-plus.
-  vite-plus: 1.8.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vitest: 5.1.1
+  vite-plus: 1.12.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vitest: 5.1.2
 
 # Peer ranges of the published package.
 catalogs:

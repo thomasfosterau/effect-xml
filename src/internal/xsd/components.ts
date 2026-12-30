@@ -120,10 +120,7 @@ export const substitutionsOf = (
   const inGroup = (key: string, head: string, depth: number): boolean => {
     if (key === head) return true;
     const next = Option.flatMap(R.get(model.elements, key), (d) => Option.fromNullishOr(headOf(d)));
-    return (
-      depth < 64 &&
-      Option.match(next, { onNone: () => false, onSome: (h) => inGroup(h, head, depth + 1) })
-    );
+    return depth < 64 && Option.exists(next, (h) => inGroup(h, head, depth + 1));
   };
   const blocked = (head: ElementDeclaration, member: ElementDeclaration): boolean => {
     const blocks = tagSet(

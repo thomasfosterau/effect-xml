@@ -310,7 +310,6 @@ export class XmlWriter {
   /** A start tag waiting for `>` or `/>`, until we know whether the element is empty. */
   private pendingStart: Option.Option<QName> = Option.none();
   private started = false;
-  private topLevelNodes = 0;
   private readonly indent: Option.Option<string>;
   private readonly invalid: "fail" | "strip" | "replace";
 
@@ -405,7 +404,6 @@ export class XmlWriter {
     out += this.newline();
     const parent = this.stack[this.stack.length - 1];
     if (parent !== undefined) parent.hasChildren = true;
-    else this.topLevelNodes++;
     this.started = true;
     return out;
   }

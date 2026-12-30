@@ -72,10 +72,10 @@ const documentOf = (node: XdmNode, call: Call): XdmNode => {
 const xmlId = (element: XdmNode): string | undefined =>
   element.attributes
     .find((a) =>
-      Option.match(a.name, {
-        onNone: () => false,
-        onSome: (q) => Option.contains(q.namespace, Namespaces.xml) && q.local === "id",
-      }),
+      Option.exists(
+        a.name,
+        (q) => Option.contains(q.namespace, Namespaces.xml) && q.local === "id",
+      ),
     )
     ?.stringValue.trim()
     .replace(/[ \t\r\n]+/g, " ");

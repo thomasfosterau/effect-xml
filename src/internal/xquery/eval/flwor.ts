@@ -177,7 +177,10 @@ const forStage = (
   };
   return streaming(next, (ctx, run) => {
     const items = bound.items(ctx);
-    if (bound.allowingEmpty && heldSize(items) === 0n) return emptyTuple(ctx, run);
+    if (bound.allowingEmpty && heldSize(items) === 0n) {
+      emptyTuple(ctx, run);
+      return;
+    }
     gatherItems(items, (item, i) => bind(ctx, run, item, i));
   });
 };

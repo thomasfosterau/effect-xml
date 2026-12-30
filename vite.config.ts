@@ -148,6 +148,12 @@ export default defineConfig({
       "effecttsgo/unstable-api-usage": "off",
     },
     overrides: [
+      // `list` is read only through a destructured pair of nodes, which the
+      // rule doesn't follow.
+      {
+        files: ["src/internal/xquery/node.ts"],
+        rules: { "eslint/no-unused-private-class-members": "off" },
+      },
       // The per-token, per-event and per-node paths keep `T | null` /
       // `T | undefined`: the lexer, scanner, guard and converter, the
       // tokenizer and entity expansion, the DOM, HTML and streaming builders

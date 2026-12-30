@@ -244,12 +244,9 @@ const anyURI = (o: Option.Option<string>): Sequence =>
 
 const lang = (testlang: string, n: XdmNode): Sequence =>
   bool(
-    Option.match(n.lang, {
-      onNone: () => false,
-      onSome: (l) => {
-        const [x, y] = [l.toLowerCase(), testlang.toLowerCase()];
-        return x === y || x.startsWith(`${y}-`);
-      },
+    Option.exists(n.lang, (l) => {
+      const [x, y] = [l.toLowerCase(), testlang.toLowerCase()];
+      return x === y || x.startsWith(`${y}-`);
     }),
   );
 

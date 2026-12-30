@@ -306,7 +306,7 @@ const elementQName = (lexical: string, element: XdmNode, offset: number): string
   if (colon < 0) return `{}${local}`;
   const prefix = lexical.slice(0, colon);
   const uri = element.namespaces.find((ns) =>
-    Option.match(ns.name, { onNone: () => false, onSome: (q) => q.local === prefix }),
+    Option.exists(ns.name, (q) => q.local === prefix),
   )?.stringValue;
   return uri === undefined
     ? structureError(`the prefix "${prefix}" is not bound`, offset)
