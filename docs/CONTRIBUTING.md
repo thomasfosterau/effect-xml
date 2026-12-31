@@ -20,6 +20,7 @@ The main branch is `trunk`. Branch off `trunk`, open a pull request into `trunk`
 | `vp run check` | The type gate: `src`, then tests, examples and `packages/cli` |
 | `vp run test:unit` | Unit tests and the conformance gates |
 | `vp run build` | `vp pack` → `dist/` |
+| `vp run bundle:budgets` | Checks what each entry costs an app, and that it tree-shakes, against `bundle-budgets.json`; `-- --write` resets the budgets |
 | `vp run size` | Bundle-size budgets |
 | `vp run docgen` | Compiles and runs every JSDoc `@example`; writes `docs/api/` (ignored) |
 | `vp run ci` | Everything CI runs, in order |
@@ -34,6 +35,7 @@ The main branch is `trunk`. Branch off `trunk`, open a pull request into `trunk`
 - **Public API.** Absence is `Option`; errors are `Schema.TaggedError`s under `SaxError`; validated names are branded (`TagName`, `AttrName`). Optional members are `?: T` (`exactOptionalPropertyTypes` is on). Import Effect modules as namespaces by path (`import * as Effect from "effect/Effect"`); relative imports carry `.ts`.
 - **Exports** follow Effect's layout: `src/index.ts` re-exports each module as a PascalCase namespace (`export * as Sax from "./Sax.ts"`), and each is also importable from its PascalCase subpath (`./Sax`). A new module goes in `package.json` `exports`, the `pack` entries in `vite.config.ts` and `.fallowrc.json` `entry`.
 - **Lints** are fixed in code. A rule is relaxed only in `vite.config.ts`, scoped and with its reason; every type assertion needs one too.
+- **Tree shaking.** An app that uses one export must not ship the rest: `vp pack` writes one file per module (`unbundle`), so `export * as X` stays a namespace a bundler can take apart, and `scripts/pure-calls.ts` marks every call a module makes while loading as pure. So a call made for its effect is a statement of its own, never the value of a `const`.
 - **Comments.** A file-level comment only for real context, under 50 words. Doc comments where they help a consumer's IntelliSense; every export keeps `@since` and `@category`, and the main entry points a runnable `@example` (docgen runs it, importing the package from `dist/`, so it must be complete and not throw). Inline comments only for what the code can't say. Don't reference issues, PRs or CI runs.
 - **Tests** follow the shared [testing policy](https://github.com/thomasfosterau/create/blob/trunk/docs/testing.md): they check logic and behaviour against the specs. Don't test what the type system or a lint enforces. Effect programs run through `@effect/vitest` (`it.effect`, `layer`); `describe` / `expect` come from `vite-plus/test`. `tests/fuzz.test.ts` feeds the parsers seeded mutations of valid input and lists the seeds that fail: add a new parser to it, and run it for longer after changing one (`FUZZ_RUNS=20000`). A bug it finds gets a test of its own. The conformance baselines may only go up ([architecture.md](architecture.md#conformance-gates)).
 
@@ -45,7 +47,7 @@ Run `vp run ci`, or the gates one at a time:
 2. `vp run check`
 3. `vp run test:unit`
 4. `vp run build`
-5. `vp run size`
+5. `vp run size` and `vp run bundle:budgets`
 6. `vp run docgen`
 7. `pnpm audit --audit-level high` (network)
 

@@ -1,0 +1,46 @@
+{
+  "@thomasfosterau/effect-xml": {
+    "gzip": 205500,
+    "unused": 185000
+  },
+  "@thomasfosterau/effect-xml/Sax": {
+    "gzip": 147100,
+    "unused": 184100
+  },
+  "@thomasfosterau/effect-xml/Xml": {
+    "gzip": 151300,
+    "unused": 184100
+  },
+  "@thomasfosterau/effect-xml/Html": {
+    "gzip": 54200,
+    "unused": 184100
+  },
+  "@thomasfosterau/effect-xml/Xsd": {
+    "gzip": 173200,
+    "unused": 184900
+  },
+  "@thomasfosterau/effect-xml/XQuery": {
+    "gzip": 135500,
+    "unused": 184000
+  },
+  "@thomasfosterau/effect-xml/Encoding": {
+    "gzip": 4200,
+    "unused": 400
+  },
+  "@thomasfosterau/effect-xml/Limits": {
+    "gzip": 400,
+    "unused": 0
+  },
+  "@thomasfosterau/effect-xml/XmlError": {
+    "gzip": 1400,
+    "unused": 400
+  },
+  "@thomasfosterau/effect-xml/Name": {
+    "gzip": 1200,
+    "unused": 1000
+  },
+  "@thomasfosterau/effect-xml/Position": {
+    "gzip": 600,
+    "unused": 200
+  }
+}
