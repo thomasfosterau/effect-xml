@@ -345,9 +345,9 @@ export interface DeclarationError {
 
 const syntaxError = (e: ParseError.ParseError): DeclarationError => ({
   offset: e.offset,
-  expected:
-    e.description ??
-    (Arr.isReadonlyArrayNonEmpty(e.expected) ? e.expected.join(" or ") : "a markup declaration"),
+  expected: Option.getOrElse(e.description, () =>
+    Arr.isReadonlyArrayNonEmpty(e.expected) ? e.expected.join(" or ") : "a markup declaration",
+  ),
 });
 
 /**

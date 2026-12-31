@@ -4,6 +4,7 @@
  */
 import { lazy } from "../../optional.ts";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { Compiler, Parser, ParseError } from "@thomasfosterau/effect-parse";
 import type { Expr, Module } from "./ast.ts";
@@ -26,16 +27,17 @@ const entries: () => Compiled = lazy(() => ({
 const skippable: ReadonlyArray<string> = ['one of " \\t\\r\\n"', '"(:"', "whitespace"];
 
 const toStaticError = (e: ParseError.ParseError<Issue>): StaticError => {
-  if (e.cause !== undefined) return staticError(e.cause.code, e.cause.description, e.offset);
+  if (Option.isSome(e.cause))
+    return staticError(e.cause.value.code, e.cause.value.description, e.offset);
   if (e.kind === "TooDeep")
     return staticError("XPST0003", "the query is nested too deeply", e.offset);
   // Whitespace and comments may stand almost anywhere: saying so adds nothing.
   const expected = e.expected.filter((x) => !Arr.contains(skippable, x));
-  const description =
-    e.description ??
-    (Arr.isReadonlyArrayNonEmpty(expected)
+  const description = Option.getOrElse(e.description, () =>
+    Arr.isReadonlyArrayNonEmpty(expected)
       ? `expected ${ParseError.formatExpected(expected)}`
-      : "invalid syntax");
+      : "invalid syntax",
+  );
   return staticError("XPST0003", description, e.offset);
 };
 

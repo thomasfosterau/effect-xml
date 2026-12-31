@@ -207,8 +207,8 @@ catalogs:
       specifier: ^0.1.1
       version: 0.1.1
     '@thomasfosterau/effect-parse':
-      specifier: ^0.4.1 || ^0.5.0 || ^0.6.2
-      version: 0.5.0
+      specifier: ^0.11.0
+      version: 0.11.0
     '@types/node':
       specifier: ^26.6.6
       version: 26.6.11
@@ -284,7 +284,7 @@ importers:
         version: 0.1.1(@alchemy.run/github@2.0.0-beta.87(alchemy@2.0.0-beta.87(@effect/platform-node@4.1.5(effect@4.1.5)(redis@6.3.0))(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.11)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(effect@4.1.5)(ws@8.23.4))(effect@4.1.5))(alchemy@2.0.0-beta.87(@effect/platform-node@4.1.5(effect@4.1.5)(redis@6.3.0))(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.11)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(effect@4.1.5)(ws@8.23.4))(effect@4.1.5)
       '@thomasfosterau/effect-parse':
         specifier: 'catalog:'
-        version: 0.5.0(effect@4.1.5)
+        version: 0.11.0(effect@4.1.5)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -326,7 +326,7 @@ importers:
         version: 4.1.5(effect@4.1.5)(redis@6.3.0)
       '@thomasfosterau/effect-parse':
         specifier: 'catalog:'
-        version: 0.5.0(effect@4.1.5)
+        version: 0.11.0(effect@4.1.5)
       '@thomasfosterau/effect-xml':
         specifier: workspace:^
         version: link:../..
@@ -1675,9 +1675,9 @@ packages:
       alchemy: ^2.0.0-beta.87
       effect: 4.1.5
 
-  '@thomasfosterau/effect-parse@0.5.0':
-    resolution: {integrity: sha512-YlRPA+6zGPNCIoBp60M+eep2+ysQTBOrc6cnPjtARekm86Bb9Y/jGCwVzRUujvauc7Y6RWzb8vLYRJaNKf8m0g==}
-    engines: {node: '>=22', pnpm: '>=11'}
+  '@thomasfosterau/effect-parse@0.11.0':
+    resolution: {integrity: sha512-AbsPpXnzJ+42RWxkxzqzuZL2prDacyk29VcAfY4M7YbRadQ6kQJz8IT9obGdm2l2hQDJhI+0v4DKrS8nTDHz/A==}
+    engines: {node: '>=22'}
     peerDependencies:
       effect: 4.1.5
 
@@ -3935,7 +3935,7 @@ snapshots:
       alchemy: 2.0.0-beta.87(@effect/platform-node@4.1.5(effect@4.1.5)(redis@6.3.0))(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.11)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(effect@4.1.5)(ws@8.23.4)
       effect: 4.1.5
 
-  '@thomasfosterau/effect-parse@0.5.0(effect@4.1.5)':
+  '@thomasfosterau/effect-parse@0.11.0(effect@4.1.5)':
     dependencies:
       effect: 4.1.5
 
