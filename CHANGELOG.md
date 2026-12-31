@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-xml
 
+## 0.9.1
+
+### Patch Changes
+
+- [#344](https://github.com/thomasfosterau/effect-xml/pull/344) [`efb0c3b`](https://github.com/thomasfosterau/effect-xml/commit/efb0c3b50e9e93bea9a91f2e23cc8ae8cb715d37) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Bundlers now drop the parts of the library an app doesn't use: the calls each module makes while loading are marked pure.
+
 ## 0.9.0
 
 ### Minor Changes
