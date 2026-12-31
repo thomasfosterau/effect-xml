@@ -397,7 +397,7 @@ const nodeShallowEqual = (a: XdmNode, b: XdmNode, strings: StringOrder): boolean
   return (
     HashMap.size(x) === HashMap.size(y) &&
     Arr.every(Arr.fromIterable(x), ([k, v]) =>
-      Option.match(HashMap.get(y, k), { onNone: () => false, onSome: (w) => strings(v, w) === 0 }),
+      Option.exists(HashMap.get(y, k), (w) => strings(v, w) === 0),
     )
   );
 };

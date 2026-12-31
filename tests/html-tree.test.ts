@@ -113,7 +113,6 @@ describe("Html.parseDocument — adoption agency", () => {
   it.effect("misnested formatting tags are repaired", () =>
     Effect.gen(function* () {
       // The canonical example.
-      const out = yield* html(`<body><b>1<i>2</b>3</i></body>`);
       const body = child((yield* doc(`<b>1<i>2</b>3</i>`)).documentElement, "body");
       // <b>1<i>2</i></b><i>3</i>
       expect(body.elements.map((e) => e.name)).toEqual(["b", "i"]);
@@ -122,7 +121,6 @@ describe("Html.parseDocument — adoption agency", () => {
       expect(b.elements.map((e) => e.name)).toEqual(["i"]);
       const trailingI = at(body.elements, 1);
       expect(trailingI.textContent).toBe("3");
-      void out;
     }),
   );
 

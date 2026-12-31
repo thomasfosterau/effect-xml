@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
-  "supportEntry": ["alchemy.run.ts"],
+  "supportEntry": ["alchemy.run.ts", "bench/parse.ts", "bench/size.ts"],
   "entry": [
     "src/index.ts",
     "src/Sax.ts",
@@ -20,7 +20,6 @@
     "packages/cli/vite.config.ts",
     "vite.config.ts"
   ],
-  "supportEntry": ["bench/parse.ts", "bench/size.ts"],
   "ignoreExports": [
     {
       "file": "src/Xsd/Validate.ts",
@@ -31,7 +30,7 @@
       "exports": ["*"]
     }
   ],
-  "duplicates": { "ignore": ["{examples,tests}/xsd/*.generated.ts"] },
+  "duplication": { "ignore": ["{examples,tests}/xsd/*.generated.ts"] },
   "ignorePatterns": ["**/dist/**", "**/docs/api/**", "**/coverage/**", "tests/fixtures/**"],
   "ignoreDependencies": [
     "@types/node",
@@ -51,19 +50,25 @@
     "@thomasfosterau/effect-xml"
   ],
   "rules": {
-    "unused-files": "error",
-    "unused-exports": "error",
-    "unused-types": "error",
-    "unused-dependencies": "error",
-    "unused-dev-dependencies": "warn",
-    "unused-enum-members": "error",
-    "unused-class-members": "warn",
-    "unresolved-imports": "error",
-    "unlisted-dependencies": "error",
-    "duplicate-exports": "error",
-    "circular-dependencies": "error",
+    "unused-file": "error",
+    "unused-export": "error",
+    "unused-type": "error",
+    "unused-dependency": "error",
+    "unused-dev-dependency": "warn",
+    "unused-enum-member": "error",
+    "unused-class-member": "warn",
+    "unresolved-import": "error",
+    "unlisted-dependency": "error",
+    "duplicate-export": "error",
+    "circular-dependency": "error",
     "boundary-violation": "error",
-    "stale-suppressions": "warn"
+    "stale-suppression": "warn",
+    "boundary-coverage": "error",
+    "boundary-call-violation": "error",
+    // Fallow 4 only warns on these by default; here they fail the audit.
+    "complexity": "error",
+    "unresolved-catalog-reference": "error",
+    "misconfigured-dependency-override": "error"
   },
   "boundaries": {
     "zones": [

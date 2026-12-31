@@ -256,7 +256,7 @@ const close = (r: Reader, token: string): void => {
   const want = token === "}" ? "object" : "array";
   const top = r.stack.pop();
   if (top === undefined || top.kind !== want || (top.expect !== "comma" && top.expect !== "first"))
-    return r.syntax(`an unexpected ${token}`);
+    r.syntax(`an unexpected ${token}`);
   put(
     r,
     want === "array"
@@ -270,7 +270,7 @@ const close = (r: Reader, token: string): void => {
 /** `:` or `,`: what the innermost container expects next. */
 const separator = (r: Reader, token: string): void => {
   const top = r.stack.at(-1);
-  if (top === undefined) return r.syntax(`an unexpected ${token}`);
+  if (top === undefined) r.syntax(`an unexpected ${token}`);
   if (token === ":" && top.kind === "object" && top.expect === "colon") top.expect = "value";
   else if (token === "," && top.expect === "comma")
     top.expect = top.kind === "object" ? "key" : "value";
@@ -476,10 +476,7 @@ const invalidXml = (what: string, call: Call): never =>
   raise("FOJS0006", `the XML is not a JSON representation: ${what}`, call.offset);
 
 const isFn = (n: XdmNode): boolean =>
-  Option.match(n.name, {
-    onNone: () => false,
-    onSome: (q) => Option.contains(q.namespace, Namespaces.fn),
-  });
+  Option.exists(n.name, (q) => Option.contains(q.namespace, Namespaces.fn));
 
 const localName = (n: XdmNode): string =>
   Option.match(n.name, { onNone: () => "", onSome: (q) => q.local });
@@ -511,10 +508,7 @@ const writeEscaped = (s: string, call: Call): string => {
 
 const attributeValue = (n: XdmNode, local: string): string | undefined =>
   n.attributes.find((a) =>
-    Option.match(a.name, {
-      onNone: () => false,
-      onSome: (q) => q.local === local && Option.isNone(q.namespace),
-    }),
+    Option.exists(a.name, (q) => q.local === local && Option.isNone(q.namespace)),
   )?.stringValue;
 
 const isTrue = (s: string | undefined, call: Call): boolean => {
@@ -545,15 +539,15 @@ const writeJson = (n: XdmNode, call: Call, inMap: boolean): string => {
     return invalidXml("an element not in the fn namespace", call);
   const kind = localName(n);
   const foreign = n.attributes.some((a) =>
-    Option.match(a.name, {
-      onNone: () => false,
+    Option.exists(
+      a.name,
       // F&O 3.1 §17.5.3: attributes in no namespace other than these are errors,
       // as are any in the fn namespace; the three are accepted (and ignored)
       // wherever they don't apply.
-      onSome: (q) =>
+      (q) =>
         Option.contains(q.namespace, Namespaces.fn) ||
         (Option.isNone(q.namespace) && !["key", "escaped-key", "escaped"].includes(q.local)),
-    }),
+    ),
   );
   if (foreign) return invalidXml(`an attribute on ${kind} is not allowed`, call);
   if (inMap && attributeValue(n, "key") === undefined)

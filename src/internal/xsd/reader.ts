@@ -119,7 +119,7 @@ const attr = (node: Node, name: string): Option.Option<string> =>
   node.el.attributeNS(Option.none(), name).pipe(Option.map((v) => v.trim()));
 
 const flag = (node: Node, name: string): boolean =>
-  Option.match(attr(node, name), { onNone: () => false, onSome: (v) => v === "true" || v === "1" });
+  Option.exists(attr(node, name), (v) => v === "true" || v === "1");
 
 /** `true` when the flag is set, absent otherwise (the model leaves a `false` out). */
 const optionalFlag = (node: Node, name: string): Option.Option<true> =>
@@ -560,10 +560,10 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
             ? Option.some(def.base)
             : Option.none(),
         );
-    return Option.match(next, {
-      onNone: () => false,
-      onSome: (base) => base !== key && base !== anySimpleType && derivesFrom(base, ancestor),
-    });
+    return Option.exists(
+      next,
+      (base) => base !== key && base !== anySimpleType && derivesFrom(base, ancestor),
+    );
   };
 
   const facetsOf = (node: Node, base: string): Res<Facets> => {

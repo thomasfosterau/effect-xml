@@ -691,7 +691,7 @@ const rangeTests = (
         (limit): FacetTest =>
           (normalized, value) =>
             failsWhen(
-              !Option.match(base.compare(value, limit), { onNone: () => false, onSome: ok }),
+              !Option.exists(base.compare(value, limit), ok),
               () => `${quote(normalized)} is not ${what} ${lexical}`,
             ),
       );
