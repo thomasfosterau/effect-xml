@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    // Node runs these outside any Effect runtime, so the Effect rules don't apply.
+    "plugins": []
+  },
+  "include": ["*.ts"]
+}
