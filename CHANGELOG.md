@@ -1,5 +1,17 @@
 # @thomasfosterau/effect-xml
 
+## 0.9.0
+
+### Minor Changes
+
+- [#342](https://github.com/thomasfosterau/effect-xml/pull/342) [`0b7e7eb`](https://github.com/thomasfosterau/effect-xml/commit/0b7e7eb2e2158266fe75bcc7b3a3211ca52b8116) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** the `@thomasfosterau/effect-parse` peer is now 0.7 to 0.11; 0.4, 0.5 and 0.6 no longer work. Nothing changes in this package's own API, so upgrade effect-parse alongside it.
+
+### Patch Changes
+
+- [#341](https://github.com/thomasfosterau/effect-xml/pull/341) [`d9d0593`](https://github.com/thomasfosterau/effect-xml/commit/d9d0593ff1089e865f0d8badc6bf0b346e16ecc9) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - The HTML encoding prescan runs in linear time on unclosed comments, ignores a `<meta>` inside one, and reads `<!-->` and `<!--->` as whole comments.
+
+- [#341](https://github.com/thomasfosterau/effect-xml/pull/341) [`d9d0593`](https://github.com/thomasfosterau/effect-xml/commit/d9d0593ff1089e865f0d8badc6bf0b346e16ecc9) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Spell out the one-letter parameter names in the declarations and doc comments, so an editor shows what each argument is. Behaviour is unchanged.
+
 ## 0.8.2
 
 ### Patch Changes
