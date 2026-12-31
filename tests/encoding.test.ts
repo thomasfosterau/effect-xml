@@ -358,6 +358,21 @@ describe("HTML encoding sniffing (WHATWG)", () => {
     }),
   );
 
+  it("a meta tag inside an unclosed comment is ignored", () => {
+    expect(
+      sniffed(Encoding.sniffHtml(utf8(`<!-- <meta charset="utf-8"><p>`), true))?.encoding,
+    ).toBe("windows-1252");
+    expect(sniffed(Encoding.sniffHtml(utf8("<!--".repeat(256)), true))?.encoding).toBe(
+      "windows-1252",
+    );
+  });
+
+  it.each(["<!-->", "<!--->"])("%s is a whole comment", (comment) => {
+    expect(
+      sniffed(Encoding.sniffHtml(utf8(`${comment}<meta charset="utf-8">`), true))?.encoding,
+    ).toBe("utf-8");
+  });
+
   it.effect("the BOM beats the transport hint, which beats <meta>", () =>
     Effect.gen(function* () {
       const doc = latin1(`<meta charset="utf-8"><p>caf\xe9`);

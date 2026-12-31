@@ -388,13 +388,14 @@ const htmlEncoding = (label: string): Option.Option<string> =>
 
 /**
  * The WHATWG `<meta>` prescan, simplified to a scan over the bytes as Latin-1:
- * comments are skipped, and the first `<meta>` with a usable `charset`, or an
- * `http-equiv="content-type"` with a `content` naming one, decides.
+ * comments are skipped (an unclosed one to the end), and the first `<meta>`
+ * with a usable `charset`, or an `http-equiv="content-type"` with a `content`
+ * naming one, decides.
  */
 const prescan = (bytes: Uint8Array): Option.Option<string> => {
   // At most PRESCAN_WINDOW bytes, so one `fromCharCode` call takes them all.
   const text = globalThis.String.fromCharCode(...bytes);
-  const tag = /<!--[\s\S]*?-->|<meta(?=[\s/])([^>]*)>?/gi;
+  const tag = /<!--(?:-?>|[\s\S]*?(?:-->|$))|<meta(?=[\s/])([^>]*)>?/gi;
   return Array.findFirst(Array.fromIterable(text.matchAll(tag)), (match) =>
     match[1] === undefined ? Option.none() : metaEncoding(match[1]),
   );
