@@ -69,7 +69,8 @@ export type Query =
     };
 
 /** A static error as an {@link XQueryError}, with its `err:` code and offset. */
-const toXQueryError = (e: StaticError): XQueryError => xqueryError(e.code, e.description, e.offset);
+const toXQueryError = (error: StaticError): XQueryError =>
+  xqueryError(error.code, error.description, error.offset);
 
 /**
  * Compile an XQuery 3.1 module: parse it, and check it against the static

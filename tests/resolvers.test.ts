@@ -1,32 +1,32 @@
 import { expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { Xml, XQuery, Xsd } from "../src/index.ts";
 
 const XS = `xmlns:xs="http://www.w3.org/2001/XMLSchema"`;
 const main = `<xs:schema ${XS}><xs:include schemaLocation="b.xsd"/></xs:schema>`;
-const b = `<xs:schema ${XS}><xs:element name="b" type="xs:string"/></xs:schema>`;
+const right = `<xs:schema ${XS}><xs:element name="b" type="xs:string"/></xs:schema>`;
 
-layer(Xsd.SchemaResolver.layerStatic({ "s/b.xsd": b }))("Xsd.SchemaResolver", (it) => {
+layer(Xsd.SchemaResolver.layerStatic({ "s/b.xsd": right }))("Xsd.SchemaResolver", (it) => {
   it.effect("fetches documents when compile has no resolve function", () =>
     Effect.gen(function* () {
       const model = yield* Xsd.compile(main, { location: "s/a.xsd" });
-      expect(R.keys(model.elements)).toEqual(["b"]);
+      expect(Record.keys(model.elements)).toEqual(["b"]);
     }),
   );
 
   it.effect("loses to a resolve function", () =>
     Effect.gen(function* () {
-      const c = `<xs:schema ${XS}><xs:element name="c" type="xs:string"/></xs:schema>`;
+      const character = `<xs:schema ${XS}><xs:element name="c" type="xs:string"/></xs:schema>`;
       const model = yield* Xsd.compile(main, {
         location: "s/a.xsd",
-        resolve: () => Effect.succeed(c),
+        resolve: () => Effect.succeed(character),
       });
-      expect(R.keys(model.elements)).toEqual(["c"]);
+      expect(Record.keys(model.elements)).toEqual(["c"]);
     }),
   );
 });
@@ -41,7 +41,7 @@ layer(Xsd.SchemaResolver.layerStatic({}))("Xsd.SchemaResolver without the docume
   );
 });
 
-const n = new Xml.XmlDocument({
+const xmlDocument = new Xml.XmlDocument({
   declaration: Option.none(),
   doctype: Option.none(),
   children: [Xml.element("n", [], [Xml.text("7")])],
@@ -49,7 +49,7 @@ const n = new Xml.XmlDocument({
 
 layer(
   XQuery.Resolver.layerStatic({
-    documents: { "urn:n": XQuery.XdmNode.fromDocument(n) },
+    documents: { "urn:n": XQuery.XdmNode.fromDocument(xmlDocument) },
     texts: { "urn:t": "t" },
   }),
 )("XQuery.Resolver.layerStatic", (it) => {
@@ -57,7 +57,7 @@ layer(
     Effect.gen(function* () {
       const items = yield* XQuery.evaluate(`string(doc("urn:n")/n + 1), unparsed-text("urn:t")`);
       expect(
-        Arr.filterMap(items, (item) =>
+        Array.filterMap(items, (item) =>
           XQuery.isAtomic(item) ? Result.succeed(XQuery.atomicString(item)) : Result.failVoid,
         ),
       ).toEqual(["8", "t"]);

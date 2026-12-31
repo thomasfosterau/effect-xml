@@ -75,6 +75,6 @@ export const select =
         ancestors: false,
       });
       return selectFrom(events, selector, (matches) =>
-        Stream.fromArray(matches.map((m) => m.element)),
+        Stream.fromArray(matches.map((match) => match.element)),
       );
     });

@@ -8,9 +8,9 @@
  * stop early, keep its own per-element state between an element's `Enter` and
  * `Exit`, or fold the steps into a result.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as Hash from "effect/Hash";
 import * as Option from "effect/Option";
 
@@ -51,8 +51,8 @@ export function* preorder<N>(roots: ReadonlyArray<N>, children: Children<N>): Ge
     const kids = isEnter(step) ? children(step.node) : undefined;
     if (kids === undefined) continue;
     stack.push(Visit.Exit({ node: step.node }));
-    for (let i = kids.length - 1; i >= 0; i--) {
-      const kid = kids[i];
+    for (let index = kids.length - 1; index >= 0; index--) {
+      const kid = kids[index];
       if (kid !== undefined) stack.push(Visit.Enter({ node: kid }));
     }
   }
@@ -77,23 +77,29 @@ type Pair<N> = readonly [N, N];
 
 /** The pairs of children left to compare once two nodes are equal in themselves, if they are. */
 const pairsUnder = <N extends TreeNode>(
-  [a, b]: Pair<N>,
+  [firstValue, secondValue]: Pair<N>,
   children: Children<N>,
 ): Option.Option<ReadonlyArray<Pair<N>>> => {
-  if (a === b) return Option.some([]);
-  const kids = children(a);
-  const others = children(b);
+  if (firstValue === secondValue) return Option.some([]);
+  const kids = children(firstValue);
+  const others = children(secondValue);
   if (kids === undefined || others === undefined) {
-    return kids === others && Eq.equals(a, b) ? Option.some([]) : Option.none();
+    return kids === others && Equal.equals(firstValue, secondValue)
+      ? Option.some([])
+      : Option.none();
   }
-  return kids.length === others.length && Eq.equals(fieldsOf(a), fieldsOf(b))
-    ? Option.some(Arr.zip(kids, others))
+  return kids.length === others.length && Equal.equals(fieldsOf(firstValue), fieldsOf(secondValue))
+    ? Option.some(Array.zip(kids, others))
     : Option.none();
 };
 
-/** Are the trees under `a` and `b` equal by value? Leaves are compared with `Equal`. */
-export const sameTree = <N extends TreeNode>(a: N, b: N, children: Children<N>): boolean => {
-  const stack: Array<Pair<N>> = [[a, b]];
+/** Are the trees under `firstValue` and `secondValue` equal by value? Leaves are compared with `Equal`. */
+export const sameTree = <N extends TreeNode>(
+  firstValue: N,
+  secondValue: N,
+  children: Children<N>,
+): boolean => {
+  const stack: Array<Pair<N>> = [[firstValue, secondValue]];
   for (let pair = stack.pop(); pair !== undefined; pair = stack.pop()) {
     const under = pairsUnder(pair, children);
     if (Option.isNone(under)) return false;

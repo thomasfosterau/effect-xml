@@ -1,48 +1,49 @@
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { Sax, Xml } from "../src/index.ts";
 
 const parseError = (input: string, options?: Xml.ParseOptions) =>
   Effect.gen(function* () {
-    const r = yield* Xml.parse(input, options).pipe(Effect.result);
-    assert(Result.isFailure(r), `expected ${input} to fail to parse`);
-    return r.failure;
+    const result = yield* Xml.parse(input, options).pipe(Effect.result);
+
+    assert(Result.isFailure(result), `expected ${input} to fail to parse`);
+    return result.failure;
   });
 
 describe("typed errors", () => {
   it.effect("mismatched end tag", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`<a></b>`);
-      expect(e._tag).toBe("MismatchedEndTag");
-      assert(P.isTagged(e, "MismatchedEndTag"));
-      expect(e.expected).toBe("a");
-      expect(e.actual).toBe("b");
+      const error = yield* parseError(`<a></b>`);
+      expect(error._tag).toBe("MismatchedEndTag");
+      assert(Predicate.isTagged(error, "MismatchedEndTag"));
+      expect(error.expected).toBe("a");
+      expect(error.actual).toBe("b");
     }),
   );
 
   it.effect("unexpected end tag with empty stack", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`</a>`);
-      expect(e._tag).toBe("UnexpectedEndTag");
+      const error = yield* parseError(`</a>`);
+      expect(error._tag).toBe("UnexpectedEndTag");
     }),
   );
 
   it.effect("unclosed element at EOF is a structural error", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`<a><b>`);
-      expect(e._tag).toBe("InvalidDocumentStructure");
-      expect(e.message).toContain("never closed");
+      const error = yield* parseError(`<a><b>`);
+      expect(error._tag).toBe("InvalidDocumentStructure");
+      expect(error.message).toContain("never closed");
     }),
   );
 
   it.effect("EOF in the middle of a tag is a lex error", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`<a><b`);
-      expect(e._tag).toBe("UnexpectedEndOfInput");
+      const error = yield* parseError(`<a><b`);
+      expect(error._tag).toBe("UnexpectedEndOfInput");
     }),
   );
 
@@ -55,41 +56,41 @@ describe("typed errors", () => {
     ([input, offset]) =>
       Effect.gen(function* () {
         const fromParse = yield* parseError(input);
-        assert(P.isTagged(fromParse, "UnexpectedEndOfInput"));
+        assert(Predicate.isTagged(fromParse, "UnexpectedEndOfInput"));
         expect(fromParse.position.offset).toBe(offset);
         const fromDtd = yield* parseError(input, { dtd: "internal" });
-        assert(P.isTagged(fromDtd, "UnexpectedEndOfInput"));
+        assert(Predicate.isTagged(fromDtd, "UnexpectedEndOfInput"));
         expect(fromDtd.position.offset).toBe(offset);
         const chunked = yield* Stream.fromIterable(input).pipe(
           Sax.tokenize(),
           Stream.runDrain,
           Effect.flip,
         );
-        assert(P.isTagged(chunked, "UnexpectedEndOfInput"));
+        assert(Predicate.isTagged(chunked, "UnexpectedEndOfInput"));
         expect(chunked.position.offset).toBe(offset);
       }),
   );
 
   it.effect("multiple root elements", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`<a/><b/>`);
-      expect(e._tag).toBe("InvalidDocumentStructure");
-      expect(e.message).toContain("multiple root");
+      const error = yield* parseError(`<a/><b/>`);
+      expect(error._tag).toBe("InvalidDocumentStructure");
+      expect(error.message).toContain("multiple root");
     }),
   );
 
   it.effect("a DOCTYPE inside the root element is not well-formed", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`<w><!DOCTYPE html PUBLIC 'a' 'b'><a/></w>`);
-      expect(e._tag).toBe("InvalidDocumentStructure");
-      expect(e.message).toContain("at 1:4: a document type declaration is only allowed once");
+      const error = yield* parseError(`<w><!DOCTYPE html PUBLIC 'a' 'b'><a/></w>`);
+      expect(error._tag).toBe("InvalidDocumentStructure");
+      expect(error.message).toContain("at 1:4: a document type declaration is only allowed once");
     }),
   );
 
   it.effect("HTML still reads a stray DOCTYPE in content, which tree construction ignores", () =>
     Effect.gen(function* () {
       const events = yield* Sax.collect(`<w><!DOCTYPE html><a/></w>`, { mode: "html" });
-      expect(events.map((e) => e._tag)).toStrictEqual([
+      expect(events.map((event) => event._tag)).toStrictEqual([
         "StartElement",
         "Doctype",
         "StartElement",
@@ -100,32 +101,32 @@ describe("typed errors", () => {
 
   it.effect("character data outside the root", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`text<a/>`);
-      expect(e._tag).toBe("InvalidDocumentStructure");
+      const error = yield* parseError(`text<a/>`);
+      expect(error._tag).toBe("InvalidDocumentStructure");
     }),
   );
 
   it.effect("duplicate attribute", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`<a x="1" x="2"/>`);
-      expect(e._tag).toBe("DuplicateAttribute");
+      const error = yield* parseError(`<a x="1" x="2"/>`);
+      expect(error._tag).toBe("DuplicateAttribute");
     }),
   );
 
   it.effect("unbound namespace prefix", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`<x:a/>`);
-      expect(e._tag).toBe("UnboundNamespacePrefix");
-      assert(P.isTagged(e, "UnboundNamespacePrefix"));
-      expect(e.prefix).toBe("x");
+      const error = yield* parseError(`<x:a/>`);
+      expect(error._tag).toBe("UnboundNamespacePrefix");
+      assert(Predicate.isTagged(error, "UnboundNamespacePrefix"));
+      expect(error.prefix).toBe("x");
     }),
   );
 
   it.effect("errors carry a usable message and position", () =>
     Effect.gen(function* () {
-      const e = yield* parseError(`<a>\n</b>`);
-      expect(e.message).toBeTypeOf("string");
-      expect(e.message).toContain("2:");
+      const error = yield* parseError(`<a>\n</b>`);
+      expect(error.message).toBeTypeOf("string");
+      expect(error.message).toContain("2:");
     }),
   );
 
@@ -154,12 +155,13 @@ describe("typed errors", () => {
         ([input, at, detail]) =>
           Sax.collect(input).pipe(
             Effect.result,
-            Effect.map((r) => {
+            Effect.map((result) => {
               assert(
-                Result.isFailure(r) && P.isTagged(r.failure, "MalformedDeclaration"),
+                Result.isFailure(result) &&
+                  Predicate.isTagged(result.failure, "MalformedDeclaration"),
                 `expected MalformedDeclaration for ${input}`,
               );
-              expect(r.failure.message).toContain(`at ${at}: ${detail}`);
+              expect(result.failure.message).toContain(`at ${at}: ${detail}`);
             }),
           ),
         { concurrency: 1, discard: true },
@@ -169,10 +171,10 @@ describe("typed errors", () => {
 
   it.effect("strict mode rejects a bare '<'", () =>
     Effect.gen(function* () {
-      const r = yield* Sax.collect("<a>1 < 2</a>").pipe(Effect.result);
-      expect(r._tag).toBe("Failure");
-      assert(Result.isFailure(r));
-      expect(r.failure._tag).toBe("UnexpectedCharacter");
+      const result = yield* Sax.collect("<a>1 < 2</a>").pipe(Effect.result);
+      expect(result._tag).toBe("Failure");
+      assert(Result.isFailure(result));
+      expect(result.failure._tag).toBe("UnexpectedCharacter");
     }),
   );
 });

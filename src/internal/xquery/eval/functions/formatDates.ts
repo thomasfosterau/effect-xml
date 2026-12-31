@@ -13,11 +13,11 @@
  * through `Intl.DateTimeFormat`; any other place is ignored, and `[ZN]`
  * then names the North American zones (and `GMT`, `IST`) by offset alone.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type { Sequence } from "../../item.ts";
 import { raise } from "../raise.ts";
 import {
@@ -60,17 +60,17 @@ const DATE_ONLY = "YMDdFWwE";
 const TIME_ONLY = "HhPmsf";
 
 /** A width bound: `undefined` for `*`. */
-const bound = (s: string | undefined): number | undefined =>
-  s === undefined || s === "*" ? undefined : Number(s);
+const bound = (state: string | undefined): number | undefined =>
+  state === undefined || state === "*" ? undefined : Number(state);
 
 const widthOf = (
   width: string,
   offset: number,
 ): readonly [number | undefined, number | undefined] => {
-  const m = /^(\*|\d+)(?:-(\*|\d+))?$/.exec(width);
-  if (m === null) return pictureError(`the width modifier ",${width}"`, offset);
-  const min = bound(m[1]);
-  const max = bound(m[2]);
+  const match = /^(\*|\d+)(?:-(\*|\d+))?$/.exec(width);
+  if (match === null) return pictureError(`the width modifier ",${width}"`, offset);
+  const min = bound(match[1]);
+  const max = bound(match[2]);
   if ((min !== undefined && min < 1) || (max !== undefined && (max < 1 || max < (min ?? 1))))
     return pictureError(`the width modifier ",${width}"`, offset);
   return [min, max];
@@ -78,7 +78,7 @@ const widthOf = (
 
 const markerOf = (raw: string, offset: number): Marker => {
   const body = raw.replace(/[ \t\r\n]/g, "");
-  const [component = "", ...rest] = Arr.fromIterable(body);
+  const [component = "", ...rest] = Array.fromIterable(body);
   if (!COMPONENTS.includes(component) || component === "")
     return pictureError(`the variable marker [${raw}]`, offset);
   const modifiers = rest.join("");
@@ -86,7 +86,7 @@ const markerOf = (raw: string, offset: number): Marker => {
   const presentation = comma < 0 ? modifiers : modifiers.slice(0, comma);
   const [min, max] =
     comma < 0 ? [undefined, undefined] : widthOf(modifiers.slice(comma + 1), offset);
-  const cs = Arr.fromIterable(presentation);
+  const cs = Array.fromIterable(presentation);
   const last = cs[cs.length - 1];
   const split = cs[1] !== undefined && last !== undefined && "atco".includes(last);
   const first = split ? cs.slice(0, -1).join("") : presentation;
@@ -100,7 +100,7 @@ const markerOf = (raw: string, offset: number): Marker => {
   };
   if (marker.first !== undefined && /\p{Nd}/u.test(marker.first)) {
     const checked =
-      component === "f" ? Arr.fromIterable(marker.first).toReversed().join("") : marker.first;
+      component === "f" ? Array.fromIterable(marker.first).toReversed().join("") : marker.first;
     if (digitPattern(checked) === undefined)
       return pictureError(`the presentation modifier "${marker.first}"`, offset);
   }
@@ -134,8 +134,8 @@ const isoWeek = (days: bigint): number => {
 };
 
 /** The Monday of the week that holds a month's first Thursday. */
-const weekOne = (y: bigint, m: number): bigint => {
-  const first = daysFromCivil(y, m, 1);
+const weekOne = (yValue: bigint, size: number): bigint => {
+  const first = daysFromCivil(yValue, size, 1);
   return thursdayOf(first + BigInt((4 - weekday(first) + 7) % 7)) - 3n;
 };
 
@@ -187,7 +187,7 @@ const fitName = (name: string, min: number | undefined, max: number | undefined)
     max === undefined || name.length <= max
       ? name
       : ([...Option.getOrElse(HashMap.get(ABBREVIATIONS, name), () => []), name.slice(0, 3)].find(
-          (a) => a.length <= max,
+          (left) => left.length <= max,
         ) ?? name.slice(0, max));
   return fitted.padEnd(min ?? 0, " ");
 };
@@ -230,20 +230,27 @@ const defaultOf = (component: string): string =>
 
 /** The components that have names, and their names. */
 const NAMES = /*#__PURE__*/ HashMap.fromIterable<string, (v: Value) => string | undefined>([
-  ["M", (v) => MONTHS[v.parts.month - 1]],
-  ["F", (v) => DAYS[weekday(v.days) - 1]],
-  ["P", (v) => (v.parts.hour < 12 ? "Am" : "Pm")],
-  ["C", (v) => (v.iso ? "ISO" : "AD")],
-  ["E", (v) => (v.iso ? (v.parts.year < 0n ? "-" : "") : v.parts.year > 0n ? "AD" : "BC")],
+  ["M", (value) => MONTHS[value.parts.month - 1]],
+  ["F", (value) => DAYS[weekday(value.days) - 1]],
+  ["P", (value) => (value.parts.hour < 12 ? "Am" : "Pm")],
+  ["C", (value) => (value.iso ? "ISO" : "AD")],
+  [
+    "E",
+    (value) =>
+      value.iso ? (value.parts.year < 0n ? "-" : "") : value.parts.year > 0n ? "AD" : "BC",
+  ],
 ]);
 
 /** A component's name, for the components that have one. */
-const nameOf = (component: string, v: Value): string | undefined =>
-  Option.match(HashMap.get(NAMES, component), { onNone: () => undefined, onSome: (f) => f(v) });
+const nameOf = (component: string, value: Value): string | undefined =>
+  Option.match(HashMap.get(NAMES, component), {
+    onNone: () => undefined,
+    onSome: (transform) => transform(value),
+  });
 
 /** A decimal's integer part. */
-const wholeOf = (d: BigDecimal.BigDecimal): bigint => {
-  const whole = BigDecimal.normalize(BigDecimal.floor(d));
+const wholeOf = (bigDecimal: BigDecimal.BigDecimal): bigint => {
+  const whole = BigDecimal.normalize(BigDecimal.floor(bigDecimal));
   return whole.scale >= 0
     ? whole.value / 10n ** BigInt(whole.scale)
     : whole.value * 10n ** BigInt(-whole.scale);
@@ -255,21 +262,24 @@ const NUMBERS = /*#__PURE__*/ HashMap.fromIterable<string, (v: Value) => bigint>
     "Y",
     ({ parts: { year }, iso }) => (iso ? (year < 0n ? -year : year) : year > 0n ? year : 1n - year),
   ],
-  ["M", (v) => BigInt(v.parts.month)],
-  ["D", (v) => BigInt(v.parts.day)],
-  ["d", (v) => v.days - daysFromCivil(v.parts.year, 1, 1) + 1n],
-  ["F", (v) => BigInt(weekday(v.days))],
-  ["W", (v) => BigInt(isoWeek(v.days))],
-  ["w", (v) => BigInt(weekOfMonth(v.days))],
-  ["H", (v) => BigInt(v.parts.hour)],
-  ["h", (v) => BigInt(v.parts.hour % 12 === 0 ? 12 : v.parts.hour % 12)],
-  ["m", (v) => BigInt(v.parts.minute)],
-  ["s", (v) => wholeOf(v.parts.second)],
+  ["M", (value) => BigInt(value.parts.month)],
+  ["D", (value) => BigInt(value.parts.day)],
+  ["d", (value) => value.days - daysFromCivil(value.parts.year, 1, 1) + 1n],
+  ["F", (value) => BigInt(weekday(value.days))],
+  ["W", (value) => BigInt(isoWeek(value.days))],
+  ["w", (value) => BigInt(weekOfMonth(value.days))],
+  ["H", (value) => BigInt(value.parts.hour)],
+  ["h", (value) => BigInt(value.parts.hour % 12 === 0 ? 12 : value.parts.hour % 12)],
+  ["m", (value) => BigInt(value.parts.minute)],
+  ["s", (value) => wholeOf(value.parts.second)],
 ]);
 
 /** A component's numeric value. */
-const numberOf = (component: string, v: Value): bigint =>
-  Option.match(HashMap.get(NUMBERS, component), { onNone: () => 0n, onSome: (f) => f(v) });
+const numberOf = (component: string, value: Value): bigint =>
+  Option.match(HashMap.get(NUMBERS, component), {
+    onNone: () => 0n,
+    onSome: (transform) => transform(value),
+  });
 
 /** A digit pattern widened to `min` mandatory digits (§9.8.4.4): optional digits first, then new ones. */
 const widened = (pattern: DigitPattern, min: number | undefined): DigitPattern => {
@@ -283,40 +293,52 @@ const widened = (pattern: DigitPattern, min: number | undefined): DigitPattern =
 };
 
 /** An integer-valued component (§9.8.4.4, and the year's rules of §9.8.4.5). */
-const formatInteger = (marker: Marker, v: Value): string => {
-  const c = marker.component;
-  const token = marker.first ?? defaultOf(c);
+const formatInteger = (marker: Marker, value: Value): string => {
+  const component = marker.component;
+  const token = marker.first ?? defaultOf(component);
   const chosen = sequenceOf(token);
   // A token this implementation does not support means the component's default.
   const sequence =
     chosen === undefined || (chosen === decimal && token !== "1")
-      ? (sequenceOf(defaultOf(c)) ?? decimal)
+      ? (sequenceOf(defaultOf(component)) ?? decimal)
       : chosen;
   const ordinal = marker.second === "o";
   const pattern = patternOf(sequence);
   const digits = pattern === undefined ? 0 : pattern.mandatory + pattern.optional;
-  const width = c === "Y" ? (marker.max ?? (digits >= 2 ? digits : undefined)) : undefined;
-  const n = width === undefined ? numberOf(c, v) : numberOf(c, v) % 10n ** BigInt(width);
+  const width = component === "Y" ? (marker.max ?? (digits >= 2 ? digits : undefined)) : undefined;
+  const remainder =
+    width === undefined
+      ? numberOf(component, value)
+      : numberOf(component, value) % 10n ** BigInt(width);
   if (pattern !== undefined)
-    return formatInSequence(n, { _tag: "Digits", pattern: widened(pattern, marker.min) }, ordinal);
-  return formatInSequence(n, sequence, ordinal).padEnd(marker.min ?? 0, " ");
+    return formatInSequence(
+      remainder,
+      { _tag: "Digits", pattern: widened(pattern, marker.min) },
+      ordinal,
+    );
+  return formatInSequence(remainder, sequence, ordinal).padEnd(marker.min ?? 0, " ");
 };
 
 /** The fractional seconds (§9.8.4.6): digits from the left, truncated, never rounded. */
-const formatFraction = (marker: Marker, v: Value): string => {
-  const s = BigDecimal.normalize(v.parts.second);
-  const all = s.scale > 0 ? s.value.toString().padStart(s.scale + 1, "0") : "";
-  const digits = s.scale > 0 ? all.slice(all.length - s.scale) : "";
+const formatFraction = (marker: Marker, value: Value): string => {
+  const bigDecimal = BigDecimal.normalize(value.parts.second);
+  const all =
+    bigDecimal.scale > 0 ? bigDecimal.value.toString().padStart(bigDecimal.scale + 1, "0") : "";
+  const digits = bigDecimal.scale > 0 ? all.slice(all.length - bigDecimal.scale) : "";
   const token = marker.first ?? "1";
-  const cs = Arr.fromIterable(token);
-  const zero = cs.map((c) => digitPattern(c)?.zero).find((z) => z !== undefined) ?? 0x30;
-  const mandatory = cs.filter((c) => /\p{Nd}/u.test(c)).length || 1;
-  const optional = cs.filter((c) => c === "#").length;
+  const cs = Array.fromIterable(token);
+  const zero =
+    cs.map((character) => digitPattern(character)?.zero).find((zValue) => zValue !== undefined) ??
+    0x30;
+  const mandatory = cs.filter((character) => /\p{Nd}/u.test(character)).length || 1;
+  const optional = cs.filter((character) => character === "#").length;
   // Each separator's position: the digits to its left.
-  const separators = cs.flatMap((c, i) =>
-    isDigitSign(c) ? [] : [[cs.slice(0, i).filter(isDigitSign).length, c] as const],
+  const separators = cs.flatMap((character, index) =>
+    isDigitSign(character)
+      ? []
+      : [[cs.slice(0, index).filter(isDigitSign).length, character] as const],
   );
-  const single = mandatory === 1 && optional === 0 && Arr.isReadonlyArrayEmpty(separators);
+  const single = mandatory === 1 && optional === 0 && Array.isReadonlyArrayEmpty(separators);
   const least = Math.max(mandatory, marker.min ?? 0);
   const most =
     marker.max !== undefined
@@ -327,8 +349,8 @@ const formatFraction = (marker: Marker, v: Value): string => {
   const kept = digits.padEnd(least, "0").slice(0, most);
   const trimmed =
     kept.length > least ? kept.slice(0, least) + kept.slice(least).replace(/0+$/, "") : kept;
-  return Array.from(toFamily(trimmed, zero))
-    .map((d, i) => (separators.find(([at]) => at === i && i > 0)?.[1] ?? "") + d)
+  return globalThis.Array.from(toFamily(trimmed, zero))
+    .map((data, index) => (separators.find(([at]) => at === index && index > 0)?.[1] ?? "") + data)
     .join("");
 };
 
@@ -338,23 +360,27 @@ const MILITARY_WEST = "NOPQRSTUVWXY";
 /** A timezone offset as a digit pattern asks: hours, then minutes when the pattern or the offset needs them. */
 const numericZone = (tz: number, token: string, zuluForZero: boolean): string => {
   if (zuluForZero && tz === 0) return "Z";
-  const cs = Arr.fromIterable(token);
-  const zero = cs.map((c) => digitPattern(c)?.zero).find((z) => z !== undefined) ?? 0x30;
-  const sep = cs.find((c) => !isDigitSign(c));
+  const cs = Array.fromIterable(token);
+  const zero =
+    cs.map((character) => digitPattern(character)?.zero).find((zValue) => zValue !== undefined) ??
+    0x30;
+  const sep = cs.find((character) => !isDigitSign(character));
   const sign = tz < 0 ? "-" : "+";
   const abs = Math.abs(tz);
   const hours = Math.floor(abs / 60);
   const minutes = String(abs % 60).padStart(2, "0");
-  const mandatory = cs.filter((c) => /\p{Nd}/u.test(c));
+  const mandatory = cs.filter((character) => /\p{Nd}/u.test(character));
   const digits = cs.filter(isDigitSign).length;
-  const family = (s: string) => toFamily(s, zero);
+  const family = (state: string) => toFamily(state, zero);
   if (sep !== undefined) {
-    const before = cs.slice(0, cs.indexOf(sep)).filter((c) => /\p{Nd}/u.test(c)).length;
+    const before = cs
+      .slice(0, cs.indexOf(sep))
+      .filter((character) => /\p{Nd}/u.test(character)).length;
     return `${sign}${family(String(hours).padStart(before, "0"))}${sep}${family(minutes)}`;
   }
   if (digits <= 2) {
-    const h = family(String(hours).padStart(mandatory.length, "0"));
-    return abs % 60 === 0 ? `${sign}${h}` : `${sign}${h}:${family(minutes)}`;
+    const familyText = family(String(hours).padStart(mandatory.length, "0"));
+    return abs % 60 === 0 ? `${sign}${familyText}` : `${sign}${familyText}:${family(minutes)}`;
   }
   return `${sign}${family(String(hours).padStart(Math.max(1, mandatory.length - 2), "0"))}${family(minutes)}`;
 };
@@ -385,18 +411,18 @@ const DAYLIGHT_ZONES = /*#__PURE__*/ HashMap.make(
 );
 
 /** Whether a date is in United States daylight saving time: the second Sunday in March to the first in November. */
-const isDaylight = (v: Value): boolean => {
+const isDaylight = (value: Value): boolean => {
   const sunday = (month: number, nth: number): bigint => {
-    const first = daysFromCivil(v.parts.year, month, 1);
+    const first = daysFromCivil(value.parts.year, month, 1);
     return first + BigInt((7 - weekday(first)) % 7) + BigInt(7 * (nth - 1));
   };
-  return v.hasDate && v.days >= sunday(3, 2) && v.days < sunday(11, 1);
+  return value.hasDate && value.days >= sunday(3, 2) && value.days < sunday(11, 1);
 };
 
 /** A timezone's name for `[ZN]`: the `$place` zone's, or the North American one for its offset. */
-const zoneNameOf = (tz: number, v: Value): string | undefined =>
-  v.zoneName ??
-  Option.getOrUndefined(HashMap.get(isDaylight(v) ? DAYLIGHT_ZONES : STANDARD_ZONES, tz));
+const zoneNameOf = (tz: number, value: Value): string | undefined =>
+  value.zoneName ??
+  Option.getOrUndefined(HashMap.get(isDaylight(value) ? DAYLIGHT_ZONES : STANDARD_ZONES, tz));
 
 /** A whole-hour offset of at most twelve hours as a military timezone letter. */
 const militaryOf = (tz: number): string | undefined => {
@@ -405,11 +431,11 @@ const militaryOf = (tz: number): string | undefined => {
 };
 
 /** The timezone components (§9.8.4.7). */
-const formatZone = (marker: Marker, v: Value): string => {
-  const tz = v.parts.tz;
+const formatZone = (marker: Marker, value: Value): string => {
+  const tz = value.parts.tz;
   const token = marker.first ?? "01:01";
   if (tz === undefined) return token === "Z" ? "J" : "";
-  const named = isNameToken(token) ? zoneNameOf(tz, v) : undefined;
+  const named = isNameToken(token) ? zoneNameOf(tz, value) : undefined;
   if (named !== undefined) return named.padEnd(marker.min ?? 0, " ");
   const zone =
     (token === "Z" ? militaryOf(tz) : undefined) ??
@@ -418,15 +444,18 @@ const formatZone = (marker: Marker, v: Value): string => {
   return prefixed.padEnd(marker.min ?? 0, " ");
 };
 
-const formatMarker = (marker: Marker, v: Value): string => {
-  const c = marker.component;
-  if (c === "f") return formatFraction(marker, v);
-  if (c === "Z" || c === "z") return formatZone(marker, v);
-  const token = marker.first ?? defaultOf(c);
-  const name = nameOf(c, v);
-  if (name !== undefined && (isNameToken(token) || c === "P" || c === "C" || c === "E"))
+const formatMarker = (marker: Marker, value: Value): string => {
+  const component = marker.component;
+  if (component === "f") return formatFraction(marker, value);
+  if (component === "Z" || component === "z") return formatZone(marker, value);
+  const token = marker.first ?? defaultOf(component);
+  const name = nameOf(component, value);
+  if (
+    name !== undefined &&
+    (isNameToken(token) || component === "P" || component === "C" || component === "E")
+  )
     return fitName(cased(name, isNameToken(token) ? token : "n"), marker.min, marker.max);
-  return formatInteger(marker, v);
+  return formatInteger(marker, value);
 };
 
 // -----------------------------------------------------------------------------
@@ -441,7 +470,7 @@ const CALENDARS =
 
 /** The calendar the argument names: `ISO`, `AD`, or (for any other valid one) `AD` with a fallback prefix. */
 const calendarOf = (calendar: Sequence, call: Call): readonly [iso: boolean, prefix: string] => {
-  if (Arr.isReadonlyArrayEmpty(calendar)) return [false, ""];
+  if (Array.isReadonlyArrayEmpty(calendar)) return [false, ""];
   const name = text(calendar);
   const clark = clarkOfEQName(name, call);
   if (clark === undefined) return pictureError(`the calendar "${name}"`, call.offset);
@@ -477,21 +506,21 @@ const zonePart = (
  * `undefined` when the value has no timezone or the zone is not known.
  */
 const inPlace = (
-  p: DateTimeParts,
+  dateTimeParts: DateTimeParts,
   place: string,
 ): readonly [DateTimeParts, string | undefined] | undefined => {
-  if (p.tz === undefined || !place.includes("/")) return undefined;
-  const seconds = timelineSeconds(p, 0);
+  if (dateTimeParts.tz === undefined || !place.includes("/")) return undefined;
+  const seconds = timelineSeconds(dateTimeParts, 0);
   const millis = BigDecimal.toNumberUnsafe(seconds) * 1000;
-  const offset = Option.flatMapNullishOr(zonePart(place, "en-US", "longOffset", millis), (o) =>
-    /^GMT(?:([+-])(\d\d):(\d\d))?$/.exec(o),
+  const offset = Option.flatMapNullishOr(zonePart(place, "en-US", "longOffset", millis), (output) =>
+    /^GMT(?:([+-])(\d\d):(\d\d))?$/.exec(output),
   );
   if (Option.isNone(offset)) return undefined;
   const [, sign = "+", hours = "0", minutes = "0"] = offset.value;
   const tz = (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes));
   const name = ["en-US", "en-GB"]
     .flatMap((locale) => Option.toArray(zonePart(place, locale, "short", millis)))
-    .find((n) => !/^(GMT|UTC)[+-]/.test(n) && n !== "");
+    .find((node) => !/^(GMT|UTC)[+-]/.test(node) && node !== "");
   return [partsAt(seconds, tz), name];
 };
 
@@ -508,8 +537,8 @@ const formatTemporal =
     const parts = parsePicture(text(arg(args, 1)), call.offset);
     const unavailable = kind === "date" ? TIME_ONLY : kind === "time" ? DATE_ONLY : "";
     const missing = parts
-      .filter((p): p is Marker => !P.isString(p))
-      .find((p) => unavailable.includes(p.component));
+      .filter((part): part is Marker => !Predicate.isString(part))
+      .find((part) => unavailable.includes(part.component));
     if (missing !== undefined)
       return raise(
         "FOFD1350",
@@ -523,16 +552,19 @@ const formatTemporal =
       onNone: () => [],
       onSome: (given) => {
         const moved = inPlace(given, text(arg(args, 4)));
-        const p = moved?.[0] ?? given;
-        const v: Value = {
-          parts: p,
-          days: daysFromCivil(p.year, p.month, p.day),
+        const movedEntry = moved?.[0] ?? given;
+        const innerValue: Value = {
+          parts: movedEntry,
+          days: daysFromCivil(movedEntry.year, movedEntry.month, movedEntry.day),
           iso,
           hasDate: kind !== "time",
           zoneName: moved?.[1],
         };
         return str(
-          prefix + parts.map((part) => (P.isString(part) ? part : formatMarker(part, v))).join(""),
+          prefix +
+            parts
+              .map((part) => (Predicate.isString(part) ? part : formatMarker(part, innerValue)))
+              .join(""),
         );
       },
     });

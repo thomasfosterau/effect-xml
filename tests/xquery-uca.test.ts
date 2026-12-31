@@ -21,6 +21,7 @@ const run = (query: string) => Effect.exit(XQuery.evaluate(query));
 const values = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isSuccess(exit), `${query}: ${Exit.isFailure(exit) ? String(exit.cause) : ""}`);
     return exit.value.map(show);
   });
@@ -33,13 +34,14 @@ const value = (query: string) =>
 const code = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isFailure(exit), `${query} should fail`);
     return some(Exit.findErrorOption(exit)).code.local;
   });
 
 /** `compare` of two strings under a UCA URI with the given parameters. */
-const compare = (a: string, b: string, params: string) =>
-  value(`compare("${a}", "${b}", "${uca}?${params}")`);
+const compare = (left: string, right: string, params: string) =>
+  value(`compare("${left}", "${right}", "${uca}?${params}")`);
 
 describe("UCA collations: parameters", () => {
   it.effect("strength is the Intl sensitivity", () =>
@@ -243,29 +245,29 @@ describe("UCA collations: functions", () => {
 });
 
 describe("UCA collations: substring matching", () => {
-  const c = `'${uca}?lang=en;strength=primary'`;
+  const character = `'${uca}?lang=en;strength=primary'`;
 
   it.effect("contains, starts-with and ends-with compare substrings with the collator", () =>
     Effect.gen(function* () {
-      expect(yield* value(`contains("Chapter", "APT", ${c})`)).toBe("true");
-      expect(yield* value(`contains("Chapter", "xyz", ${c})`)).toBe("false");
-      expect(yield* value(`contains("Chapter", "", ${c})`)).toBe("true");
-      expect(yield* value(`contains("", "a", ${c})`)).toBe("false");
-      expect(yield* value(`starts-with("Éclair", "ec", ${c})`)).toBe("true");
-      expect(yield* value(`starts-with("Éclair", "clair", ${c})`)).toBe("false");
-      expect(yield* value(`ends-with("Éclair", "AIR", ${c})`)).toBe("true");
-      expect(yield* value(`ends-with("Éclair", "ecl", ${c})`)).toBe("false");
+      expect(yield* value(`contains("Chapter", "APT", ${character})`)).toBe("true");
+      expect(yield* value(`contains("Chapter", "xyz", ${character})`)).toBe("false");
+      expect(yield* value(`contains("Chapter", "", ${character})`)).toBe("true");
+      expect(yield* value(`contains("", "a", ${character})`)).toBe("false");
+      expect(yield* value(`starts-with("Éclair", "ec", ${character})`)).toBe("true");
+      expect(yield* value(`starts-with("Éclair", "clair", ${character})`)).toBe("false");
+      expect(yield* value(`ends-with("Éclair", "AIR", ${character})`)).toBe("true");
+      expect(yield* value(`ends-with("Éclair", "ecl", ${character})`)).toBe("false");
     }),
   );
 
   it.effect("substring-before and substring-after cut at the first match", () =>
     Effect.gen(function* () {
-      expect(yield* value(`substring-before("Fooo bAr bar", "BAR", ${c})`)).toBe("Fooo ");
-      expect(yield* value(`substring-after("Fooo bAr bar", "BAR", ${c})`)).toBe(" bar");
-      expect(yield* value(`substring-before("abc", "x", ${c})`)).toBe("");
-      expect(yield* value(`substring-after("abc", "x", ${c})`)).toBe("");
-      expect(yield* value(`substring-after("abc", "", ${c})`)).toBe("abc");
-      expect(yield* value(`substring-before("abc", "", ${c})`)).toBe("");
+      expect(yield* value(`substring-before("Fooo bAr bar", "BAR", ${character})`)).toBe("Fooo ");
+      expect(yield* value(`substring-after("Fooo bAr bar", "BAR", ${character})`)).toBe(" bar");
+      expect(yield* value(`substring-before("abc", "x", ${character})`)).toBe("");
+      expect(yield* value(`substring-after("abc", "x", ${character})`)).toBe("");
+      expect(yield* value(`substring-after("abc", "", ${character})`)).toBe("abc");
+      expect(yield* value(`substring-before("abc", "", ${character})`)).toBe("");
     }),
   );
 

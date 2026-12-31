@@ -13,10 +13,10 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
@@ -103,7 +103,7 @@ export interface PlainOptions {
 const NO_CHILDREN: ReadonlyArray<PlainNode> = [];
 const NO_ATTRIBUTES: Readonly<Record<string, string>> = {};
 
-const isWhitespace = (s: string): boolean => /^\s*$/.test(s);
+const isWhitespace = (text: string): boolean => /^\s*$/.test(text);
 
 /**
  * Folds SAX events (strict reading), or what a lenient pass reads (as its
@@ -133,7 +133,7 @@ class PlainBuilder implements Visitor {
   accept(ev: SaxEvent): SaxError | null {
     switch (ev._tag) {
       case "StartElement": {
-        const attributes = Arr.isReadonlyArrayEmpty(ev.attributes)
+        const attributes = Array.isReadonlyArrayEmpty(ev.attributes)
           ? NO_ATTRIBUTES
           : record(ev.name, ev.attributes);
         if (isDuplicateAttribute(attributes)) return attributes;
@@ -193,7 +193,7 @@ class PlainBuilder implements Visitor {
 
   /** The position of a step's `at`. */
   private where(at: Position | number): Position {
-    return P.isNumber(at) ? positionAt(this.input, at) : at;
+    return Predicate.isNumber(at) ? positionAt(this.input, at) : at;
   }
 
   private open(
@@ -225,7 +225,7 @@ class PlainBuilder implements Visitor {
   }
 
   private addText(data: string, at: Position | number): SaxError | null {
-    if (Arr.isArrayEmpty(this.names)) {
+    if (Array.isArrayEmpty(this.names)) {
       // Top level: only whitespace.
       return isWhitespace(data)
         ? null
@@ -236,7 +236,7 @@ class PlainBuilder implements Visitor {
     }
     const last = this.count - 1;
     const prev = this.nodes[last];
-    if (last >= (this.froms.at(-1) ?? 0) && P.isString(prev)) {
+    if (last >= (this.froms.at(-1) ?? 0) && Predicate.isString(prev)) {
       this.nodes[last] = prev + data;
     } else {
       this.nodes[this.count++] = data;
@@ -245,7 +245,7 @@ class PlainBuilder implements Visitor {
   }
 
   private append(element: PlainElement, at: Position | number): SaxError | null {
-    if (Arr.isArrayNonEmpty(this.names)) {
+    if (Array.isArrayNonEmpty(this.names)) {
       this.nodes[this.count++] = element;
       return null;
     }
@@ -283,7 +283,8 @@ class PlainBuilder implements Visitor {
 /** A lenient pass's first `count` attributes by name (a repeated name: the last value). */
 const leniently = (attributes: Attributes, count: number) => {
   const out: Record<string, string> = {};
-  for (let k = 0; k < count; k++) set(out, attributes.names[k] ?? "", attributes.values[k] ?? "");
+  for (let position = 0; position < count; position++)
+    set(out, attributes.names[position] ?? "", attributes.values[position] ?? "");
   return out;
 };
 
@@ -305,11 +306,15 @@ const record = (
   attributes: ReadonlyArray<Attribute>,
 ): Readonly<Record<string, string>> | DuplicateAttribute => {
   const out: Record<string, string> = {};
-  for (const a of attributes) {
-    if (Object.hasOwn(out, a.name)) {
-      return new DuplicateAttribute({ element, attribute: a.name, position: a.span.start });
+  for (const attribute of attributes) {
+    if (Object.hasOwn(out, attribute.name)) {
+      return new DuplicateAttribute({
+        element,
+        attribute: attribute.name,
+        position: attribute.span.start,
+      });
     }
-    set(out, a.name, a.value);
+    set(out, attribute.name, attribute.value);
   }
   return out;
 };
@@ -358,7 +363,7 @@ export const parsePlain = (
 ): Effect.Effect<PlainElement, SaxError> =>
   withCurrentLimits((limits) => {
     const under = { ...options, limits };
-    const chunks: Chunks = P.isString(input)
+    const chunks: Chunks = Predicate.isString(input)
       ? { chunks: [input] }
       : decodeChunks(input, decodeOptions({ ...under, mode: "xml" }));
     const opts = resolveXmlOptions(under);

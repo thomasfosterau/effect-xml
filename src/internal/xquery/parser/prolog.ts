@@ -39,17 +39,17 @@ const setters = (shared: Shared): P<DeclT> => {
   const { kw, tok, at, lexeme, ncname, stringLiteral: uriLiteral, eqname } = lex;
   const name = lexeme(eqname);
   const declare = (...words: ReadonlyArray<string>): P<unknown> =>
-    Parser.seq(kw("declare"), ...words.map((w) => kw(w)));
+    Parser.seq(kw("declare"), ...words.map((word) => kw(word)));
   const decl = <A>(
     head: P<unknown>,
     body: P<A>,
     build: (a: A, offset: number) => DeclT,
   ): P<DeclT> =>
-    Parser.map(Parser.seq(at, Parser.preceded(head, Parser.cut(body))), ([offset, a]) =>
-      build(a, offset),
+    Parser.map(Parser.seq(at, Parser.preceded(head, Parser.cut(body))), ([offset, value]) =>
+      build(value, offset),
     );
-  const choice = (a: string, b: string): P<boolean> =>
-    Parser.alt(Parser.as(kw(a), true), Parser.as(kw(b), false));
+  const choice = (left: string, right: string): P<boolean> =>
+    Parser.alt(Parser.as(kw(left), true), Parser.as(kw(right), false));
   const atHints = Parser.map(
     Parser.opt(
       Parser.preceded(kw("at"), Parser.cut(Parser.separated(uriLiteral, tok(","), { min: 1 }))),
@@ -58,7 +58,9 @@ const setters = (shared: Shared): P<DeclT> => {
   );
   const properties = Parser.repeat(
     Parser.seq(
-      Parser.alt(...decimalFormatProperties.map((p) => kw(p))),
+      Parser.alt(
+        ...decimalFormatProperties.map((decimalFormatProperty) => kw(decimalFormatProperty)),
+      ),
       Parser.preceded(Parser.cut(tok("=")), Parser.cut(uriLiteral)),
     ),
   );
@@ -102,8 +104,8 @@ const setters = (shared: Shared): P<DeclT> => {
       ),
       ([preserve, inherit], offset) => Decl.CopyNamespaces({ preserve, inherit, offset }),
     ),
-    decl(declare("decimal-format"), Parser.seq(name, properties), ([n, props], offset) =>
-      Decl.DecimalFormat({ name: Option.some(n), properties: props, offset }),
+    decl(declare("decimal-format"), Parser.seq(name, properties), ([eqName, props], offset) =>
+      Decl.DecimalFormat({ name: Option.some(eqName), properties: props, offset }),
     ),
     decl(declare("default", "decimal-format"), properties, (props, offset) =>
       Decl.DecimalFormat({ name: Option.none(), properties: props, offset }),
@@ -116,10 +118,10 @@ const setters = (shared: Shared): P<DeclT> => {
     decl(
       Parser.seq(kw("import"), kw("schema")),
       Parser.seq(Parser.opt(schemaPrefix), uriLiteral, atHints),
-      ([p, uri, hints], offset) =>
+      ([option, uri, hints], offset) =>
         Decl.SchemaImport({
-          prefix: Option.flatMap(p, (x) => x.prefix),
-          defaultElement: Option.exists(p, (x) => x.defaultElement),
+          prefix: Option.flatMap(option, (item) => item.prefix),
+          defaultElement: Option.exists(option, (item) => item.defaultElement),
           uri,
           at: hints,
           offset,
@@ -149,9 +151,9 @@ const declarations = (shared: Shared): P<DeclT> => {
   );
   const varDecl: P<Annotated> = Parser.map(
     Parser.preceded(kw("variable"), Parser.cut(Parser.seq(varName, optionalType, initializer))),
-    ([n, type, init]): Annotated =>
+    ([eqName, type, init]): Annotated =>
       (annots, offset) =>
-        Decl.Variable({ annotations: annots, name: n, type, ...init, offset }),
+        Decl.Variable({ annotations: annots, name: eqName, type, ...init, offset }),
   );
   const functionDecl: P<Annotated> = Parser.map(
     Parser.preceded(
@@ -159,7 +161,7 @@ const declarations = (shared: Shared): P<DeclT> => {
       Parser.cut(
         Parser.seq(
           Parser.alt(
-            Parser.filter(name, (n) => !isReserved(n)),
+            Parser.filter(name, (eqName) => !isReserved(eqName)),
             syntax("a reserved function name can't name a declared function"),
           ),
           paramList,
@@ -171,9 +173,9 @@ const declarations = (shared: Shared): P<DeclT> => {
         ),
       ),
     ),
-    ([n, params, returnType, body]): Annotated =>
+    ([eqName, params, returnType, body]): Annotated =>
       (annots, offset) =>
-        Decl.Function({ annotations: annots, name: n, params, returnType, body, offset }),
+        Decl.Function({ annotations: annots, name: eqName, params, returnType, body, offset }),
   );
   return Parser.alt(
     Parser.map(
@@ -203,7 +205,7 @@ const declarations = (shared: Shared): P<DeclT> => {
           Parser.cut(Parser.seq(name, stringLiteral)),
         ),
       ),
-      ([offset, [n, value]]) => Decl.Option({ name: n, value, offset }),
+      ([offset, [eqName, value]]) => Decl.Option({ name: eqName, value, offset }),
     ),
   );
 };
@@ -246,7 +248,7 @@ export const prolog = (shared: Shared): P<ModuleT> => {
       ),
       separator,
     ),
-    ([offset, v]) => ({ ...v, offset }),
+    ([offset, value]) => ({ ...value, offset }),
   );
   type Build = (version: Option.Option<VersionDecl>) => ModuleT;
   const libraryModule: P<Build> = Parser.map(

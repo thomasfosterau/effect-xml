@@ -20,18 +20,18 @@ interface Parts {
 
 const split = (uri: string): Parts => {
   // The pattern matches every string (all its groups are optional or total).
-  const m = parts.exec(uri);
-  const group = (i: number) => Option.fromUndefinedOr(m?.[i]);
+  const match = parts.exec(uri);
+  const group = (index: number) => Option.fromUndefinedOr(match?.[index]);
   return {
     scheme: group(1),
     authority: group(2),
-    path: m?.[3] ?? "",
+    path: match?.[3] ?? "",
     query: group(4),
     fragment: group(5),
   };
 };
 
-const isScheme = (s: string): boolean => scheme.test(s);
+const isScheme = (text: string): boolean => scheme.test(text);
 
 /** Whether `uri` begins with a scheme (`scheme ":"`), as an absolute URI does. */
 export const hasScheme = (uri: string): boolean => Option.exists(split(uri).scheme, isScheme);
@@ -43,10 +43,12 @@ export const hasScheme = (uri: string): boolean => Option.exists(split(uri).sche
  */
 export const isReference = (reference: string): boolean => {
   if (/%(?![0-9A-Fa-f]{2})/.test(reference)) return false;
-  const p = split(reference);
-  if (Option.isSome(p.scheme)) return isScheme(p.scheme.value);
+  const splitResult = split(reference);
+  if (Option.isSome(splitResult.scheme)) return isScheme(splitResult.scheme.value);
   return (
-    Option.isSome(p.authority) || p.path.startsWith("/") || !p.path.split("/")[0]?.includes(":")
+    Option.isSome(splitResult.authority) ||
+    splitResult.path.startsWith("/") ||
+    !splitResult.path.split("/")[0]?.includes(":")
   );
 };
 
@@ -54,8 +56,8 @@ export const isReference = (reference: string): boolean => {
 const removeDotSegments = (path: string): string => {
   const out: Array<string> = [];
   const segments = path.split("/");
-  segments.forEach((segment, i) => {
-    const last = i === segments.length - 1;
+  segments.forEach((segment, index) => {
+    const last = index === segments.length - 1;
     if (segment === ".") {
       if (last) out.push("");
     } else if (segment === "..") {
@@ -73,10 +75,10 @@ const merge = (base: Parts, path: string): string =>
     : `${base.path.slice(0, base.path.lastIndexOf("/") + 1)}${path}`;
 
 const around = (part: Option.Option<string>, before: string, after: string): string =>
-  Option.match(part, { onNone: () => "", onSome: (v) => `${before}${v}${after}` });
+  Option.match(part, { onNone: () => "", onSome: (value) => `${before}${value}${after}` });
 
-const recompose = (p: Parts): string =>
-  `${around(p.scheme, "", ":")}${around(p.authority, "//", "")}${p.path}${around(p.query, "?", "")}${around(p.fragment, "#", "")}`;
+const recompose = (part: Parts): string =>
+  `${around(part.scheme, "", ":")}${around(part.authority, "//", "")}${part.path}${around(part.query, "?", "")}${around(part.fragment, "#", "")}`;
 
 /**
  * RFC 3986 §5.2.2: resolve `reference` against `base`; an absolute reference is
@@ -84,22 +86,36 @@ const recompose = (p: Parts): string =>
  */
 export const resolveReference = (reference: string, base: string): Option.Option<string> => {
   if (!isReference(reference)) return Option.none();
-  const r = split(reference);
+  const firstParts = split(reference);
   // An absolute reference stands as written (F&O 3.1 `fn:resolve-uri`).
-  if (Option.isSome(r.scheme)) return Option.some(reference);
-  const b = split(base);
-  if (!isReference(base) || !Option.exists(b.scheme, isScheme)) return Option.none();
+  if (Option.isSome(firstParts.scheme)) return Option.some(reference);
+  const secondParts = split(base);
+  if (!isReference(base) || !Option.exists(secondParts.scheme, isScheme)) return Option.none();
   const target = (): Parts => {
-    if (Option.isSome(r.authority)) {
-      return { ...r, scheme: b.scheme, path: removeDotSegments(r.path) };
+    if (Option.isSome(firstParts.authority)) {
+      return {
+        ...firstParts,
+        scheme: secondParts.scheme,
+        path: removeDotSegments(firstParts.path),
+      };
     }
-    if (r.path === "") {
-      return { ...b, query: Option.orElse(r.query, () => b.query), fragment: r.fragment };
+    if (firstParts.path === "") {
+      return {
+        ...secondParts,
+        query: Option.orElse(firstParts.query, () => secondParts.query),
+        fragment: firstParts.fragment,
+      };
     }
-    const path = r.path.startsWith("/")
-      ? removeDotSegments(r.path)
-      : removeDotSegments(merge(b, r.path));
-    return { scheme: b.scheme, authority: b.authority, path, query: r.query, fragment: r.fragment };
+    const path = firstParts.path.startsWith("/")
+      ? removeDotSegments(firstParts.path)
+      : removeDotSegments(merge(secondParts, firstParts.path));
+    return {
+      scheme: secondParts.scheme,
+      authority: secondParts.authority,
+      path,
+      query: firstParts.query,
+      fragment: firstParts.fragment,
+    };
   };
   return Option.some(recompose(target()));
 };

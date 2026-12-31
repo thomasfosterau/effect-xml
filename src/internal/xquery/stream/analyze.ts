@@ -43,12 +43,12 @@
  * A match nested in another match is matched too, as a path selects it:
  * both are evaluated, the outer one first, once the outer one ends.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import type { EQName, Expr as ExprT, ItemType, NodeTest as NodeTestT } from "../parser/ast.ts";
 import { Expr, ItemType as ItemTypes, NodeTest } from "../parser/ast.ts";
 import { isDescendantOrSelfNode } from "../eval/walk.ts";
@@ -131,7 +131,7 @@ const plan = (steps: ReadonlyArray<SelectionStep>, operations: ReadonlyArray<Ope
 
 /** Whether an analysis (or a part of one) failed. */
 export const failed = (result: Plan | Split | NotStreamable): result is NotStreamable =>
-  P.isTagged(result, "NotStreamable");
+  Predicate.isTagged(result, "NotStreamable");
 
 // -----------------------------------------------------------------------------
 // The focus: how an expression uses the item it is evaluated against
@@ -262,8 +262,8 @@ interface Rules {
 }
 
 const fnLocal = (rules: Rules, name: EQName): Option.Option<string> => {
-  const n = rules.resolve(name, "function");
-  return n.uri === FN ? Option.some(n.local) : Option.none();
+  const resolved = rules.resolve(name, "function");
+  return resolved.uri === FN ? Option.some(resolved.local) : Option.none();
 };
 
 /** Why an expression can't be streamed, if it can't. */
@@ -276,8 +276,8 @@ const cannot = (reason: string, offset: number): Problem =>
   Option.some(notStreamable(reason, offset));
 
 /** The first problem `f` finds among `values`. */
-const firstOf = <A>(values: ReadonlyArray<A>, f: (a: A) => Problem): Problem =>
-  Arr.reduce(values, fine, (found, v) => Option.orElse(found, () => f(v)));
+const firstOf = <A>(values: ReadonlyArray<A>, transform: (a: A) => Problem): Problem =>
+  Array.reduce(values, fine, (found, value) => Option.orElse(found, () => transform(value)));
 
 /**
  * Walk an expression (or any part of the syntax tree) whose focus is `top`
@@ -288,8 +288,9 @@ const firstOf = <A>(values: ReadonlyArray<A>, f: (a: A) => Problem): Problem =>
  * node is walked generically, field by field, as `eval/walk.ts` does.
  */
 const walk = (value: unknown, top: boolean, uses: Uses, rules: Rules): Problem => {
-  if (Arr.isArray(value)) return firstOf(value, (v) => walk(v, top, uses, rules));
-  if (!P.isObject(value)) return fine;
+  if (Array.isArray(value))
+    return firstOf(value, (innerValue) => walk(innerValue, top, uses, rules));
+  if (!Predicate.isObject(value)) return fine;
   if (Expr.$is("Path")(value)) return walkPath(value, top, uses, rules);
   if (Expr.$is("AxisStep")(value)) return walkStep(value, top, uses, rules);
   if (Expr.$is("Filter")(value))
@@ -308,7 +309,7 @@ const walk = (value: unknown, top: boolean, uses: Uses, rules: Rules): Problem =
     return callUses(value.name, value.arity, value.offset, top, uses, rules);
   if ((Expr.$is("ContextItem")(value) || Expr.$is("UnaryLookup")(value)) && top)
     uses.content = true;
-  return firstOf(R.values(value), (v) => walk(v, top, uses, rules));
+  return firstOf(Record.values(value), (innerValue) => walk(innerValue, top, uses, rules));
 };
 
 /** A path: its first step has the focus, the others the nodes before them. */
@@ -400,20 +401,20 @@ interface Usage {
   readonly problem: Problem;
 }
 
-const usesOf = (e: ExprT, rules: Rules): Usage => {
+const usesOf = (entry: ExprT, rules: Rules): Usage => {
   const uses: Uses = { content: false, position: false, last: false };
-  const problem = walk(e, true, uses, rules);
+  const problem = walk(entry, true, uses, rules);
   return { uses, problem };
 };
 
 /** Whether a selection predicate's value may be a number (which selects by position). */
-const mayBeNumeric = (e: ExprT, rules: Rules): boolean => {
-  if (Expr.$is("Binary")(e)) return HashSet.has(numericOperators, e.op);
-  if (Expr.$is("Path")(e)) return !e.steps.every((s) => Expr.$is("AxisStep")(s));
-  if (Expr.$is("FunctionCall")(e)) {
-    return !Option.exists(fnLocal(rules, e.name), (local) => HashSet.has(nonNumeric, local));
+const mayBeNumeric = (entry: ExprT, rules: Rules): boolean => {
+  if (Expr.$is("Binary")(entry)) return HashSet.has(numericOperators, entry.op);
+  if (Expr.$is("Path")(entry)) return !entry.steps.every((step) => Expr.$is("AxisStep")(step));
+  if (Expr.$is("FunctionCall")(entry)) {
+    return !Option.exists(fnLocal(rules, entry.name), (local) => HashSet.has(nonNumeric, local));
   }
-  return !HashSet.has(nonNumericExprs, e._tag);
+  return !HashSet.has(nonNumericExprs, entry._tag);
 };
 
 // -----------------------------------------------------------------------------
@@ -421,8 +422,8 @@ const mayBeNumeric = (e: ExprT, rules: Rules): boolean => {
 // -----------------------------------------------------------------------------
 
 const nameTest = (name: EQName, rules: Rules): ElementTest => {
-  const n = rules.resolve(name, "element");
-  return { _tag: "Name", namespace: n.uri, local: n.local };
+  const resolved = rules.resolve(name, "element");
+  return { _tag: "Name", namespace: resolved.uri, local: resolved.local };
 };
 
 /** A node test as an element test, if it only matches elements. */
@@ -431,13 +432,18 @@ const elementTest = (test: NodeTestT, rules: Rules): Option.Option<ElementTest> 
     Name: ({ name }) => Option.some(nameTest(name, rules)),
     Wildcard: ({ wildcard }): Option.Option<ElementTest> => {
       const uri = Option.match(wildcard.uri, {
-        onSome: (u) => Option.some(u),
+        onSome: (url) => Option.some(url),
         onNone: () =>
           Option.map(
             wildcard.prefix,
-            (p) =>
+            (path) =>
               rules.resolve(
-                { prefix: Option.some(p), local: "x", uri: Option.none(), offset: wildcard.offset },
+                {
+                  prefix: Option.some(path),
+                  local: "x",
+                  uri: Option.none(),
+                  offset: wildcard.offset,
+                },
                 "element",
               ).uri,
           ),
@@ -448,14 +454,14 @@ const elementTest = (test: NodeTestT, rules: Rules): Option.Option<ElementTest> 
         ...maybe("local", Option.getOrUndefined(wildcard.local)),
       });
     },
-    Kind: ({ test: t }) => kindTest(t, rules),
+    Kind: ({ test: itemType }) => kindTest(itemType, rules),
   });
 
 /** `element()` and `element(name)`, without a type: the kind tests that match elements by name. */
-const kindTest = (t: ItemType, rules: Rules): Option.Option<ElementTest> =>
-  ItemTypes.$is("Element")(t) && Option.isNone(t.type)
+const kindTest = (itemType: ItemType, rules: Rules): Option.Option<ElementTest> =>
+  ItemTypes.$is("Element")(itemType) && Option.isNone(itemType.type)
     ? Option.some(
-        Option.match(t.name, {
+        Option.match(itemType.name, {
           onNone: (): ElementTest => ({ _tag: "Any" }),
           onSome: (name) => nameTest(name, rules),
         }),
@@ -483,31 +489,31 @@ export interface Split {
 const emptySplit = (): Split | NotStreamable => ({ _tag: "Split", start: [], after: [] });
 
 /** Add one predicate to a step's split (or say why it can't be streamed). */
-const splitOne = (split: Split, p: ExprT, axis: string, rules: Rules): Split | NotStreamable => {
+const splitOne = (split: Split, part: ExprT, axis: string, rules: Rules): Split | NotStreamable => {
   // Predicates read after the end tag may fetch resources; start-tag ones are checked again below.
-  const { uses, problem } = usesOf(p, { ...rules, resources: true });
+  const { uses, problem } = usesOf(part, { ...rules, resources: true });
   if (Option.isSome(problem)) return problem.value;
   if (uses.last)
     return notStreamable(
       "last() can't be streamed in a selection predicate: it needs the siblings still to come",
-      p.offset,
+      part.offset,
     );
-  const positional = uses.position || mayBeNumeric(p, rules);
-  if (Arr.isReadonlyArrayNonEmpty(split.after) || uses.content)
+  const positional = uses.position || mayBeNumeric(part, rules);
+  if (Array.isReadonlyArrayNonEmpty(split.after) || uses.content)
     return positional
       ? notStreamable(
           "a predicate that reads an element's content must not depend on its position",
-          p.offset,
+          part.offset,
         )
-      : { ...split, after: [...split.after, p] };
+      : { ...split, after: [...split.after, part] };
   if (positional && axis !== "child")
     return notStreamable(
       `positions can only be streamed on child steps, not on the ${axis} axis`,
-      p.offset,
+      part.offset,
     );
-  return Option.getOrElse(usesOf(p, rules).problem, (): Split => ({
+  return Option.getOrElse(usesOf(part, rules).problem, (): Split => ({
     ...split,
-    start: [...split.start, { expr: p, positional }],
+    start: [...split.start, { expr: part, positional }],
   }));
 };
 
@@ -515,8 +521,8 @@ const splitPredicates = (
   step: Extract<ExprT, { readonly _tag: "AxisStep" }>,
   rules: Rules,
 ): Split | NotStreamable =>
-  Arr.reduce(step.predicates, emptySplit(), (split, p) =>
-    failed(split) ? split : splitOne(split, p, step.axis, rules),
+  Array.reduce(step.predicates, emptySplit(), (split, predicate) =>
+    failed(split) ? split : splitOne(split, predicate, step.axis, rules),
   );
 
 /** The operations a path's steps after the selection become. */
@@ -530,52 +536,52 @@ const noSelection = (offset: number): NotStreamable =>
   );
 
 /**
- * The selection a path starts with, from step `i` on (`pending` is the
+ * The selection a path starts with, from step `index` on (`pending` is the
  * `descendant-or-self::node()` step of a `//` waiting to fold into the next
  * step), and the operations the other steps become; or why it can't be
  * streamed.
  */
 const selection = (
   path: ReadonlyArray<ExprT>,
-  i: number,
+  index: number,
   pending: Option.Option<ExprT>,
   steps: ReadonlyArray<SelectionStep>,
   rules: Rules,
 ): Plan | NotStreamable => {
-  const s = path[i];
+  const pathEntry = path[index];
   const done = (operations: ReadonlyArray<Operation>, at: number): Plan | NotStreamable =>
-    Arr.isReadonlyArrayNonEmpty(steps) ? plan(steps, operations) : noSelection(at);
+    Array.isReadonlyArrayNonEmpty(steps) ? plan(steps, operations) : noSelection(at);
   const rest = (from: number) => stepOperations([...Option.toArray(pending), ...path.slice(from)]);
-  if (s === undefined) return done(rest(i), path.at(-1)?.offset ?? 0);
-  if (isDescendantOrSelfNode(s))
+  if (pathEntry === undefined) return done(rest(index), path.at(-1)?.offset ?? 0);
+  if (isDescendantOrSelfNode(pathEntry))
     return selection(
       path,
-      i + 1,
-      Option.orElseSome(pending, () => s),
+      index + 1,
+      Option.orElseSome(pending, () => pathEntry),
       steps,
       rules,
     );
-  const test = Expr.$is("AxisStep")(s) ? elementTest(s.test, rules) : Option.none();
-  if (!Expr.$is("AxisStep")(s) || !isStepAxis(s.axis) || Option.isNone(test))
-    return done(rest(i), s.offset);
-  const split = splitPredicates(s, rules);
+  const test = Expr.$is("AxisStep")(pathEntry) ? elementTest(pathEntry.test, rules) : Option.none();
+  if (!Expr.$is("AxisStep")(pathEntry) || !isStepAxis(pathEntry.axis) || Option.isNone(test))
+    return done(rest(index), pathEntry.offset);
+  const split = splitPredicates(pathEntry, rules);
   if (failed(split)) return split;
   const next: ReadonlyArray<SelectionStep> = [
     ...steps,
     {
-      axis: foldedAxis(s.axis, Option.isSome(pending)),
+      axis: foldedAxis(pathEntry.axis, Option.isSome(pending)),
       test: test.value,
       predicates: split.start,
-      positional: split.start.some((p) => p.positional),
-      source: s,
+      positional: split.start.some((startPredicate) => startPredicate.positional),
+      source: pathEntry,
     },
   ];
-  return Arr.isReadonlyArrayNonEmpty(split.after)
+  return Array.isReadonlyArrayNonEmpty(split.after)
     ? plan(next, [
         ...split.after.map((expr): Operation => ({ kind: "filter", expr })),
-        ...stepOperations(path.slice(i + 1)),
+        ...stepOperations(path.slice(index + 1)),
       ])
-    : selection(path, i + 1, Option.none(), next, rules);
+    : selection(path, index + 1, Option.none(), next, rules);
 };
 
 /** Check what runs on each match: it must stay within the match, and not read the matches' positions. */
@@ -596,8 +602,10 @@ interface Spine {
   readonly maps: ReadonlyArray<ExprT>;
 }
 
-const spineOf = (e: ExprT, maps: ReadonlyArray<ExprT>): Spine =>
-  Expr.$is("Binary")(e) && e.op === "!" ? spineOf(e.left, [e.right, ...maps]) : { base: e, maps };
+const spineOf = (entry: ExprT, maps: ReadonlyArray<ExprT>): Spine =>
+  Expr.$is("Binary")(entry) && entry.op === "!"
+    ? spineOf(entry.left, [entry.right, ...maps])
+    : { base: entry, maps };
 
 const dosNode = {
   axis: "descendant-or-self",

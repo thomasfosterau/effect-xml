@@ -7,11 +7,11 @@
  * types, so calling one applies the function conversion rules to what it is
  * given and returns. `fn:sort` and `array:sort` are stable.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { QName } from "../../../../Name.ts";
 import { AtomicValue } from "../../atomic.ts";
@@ -35,47 +35,67 @@ import { arg, arrayOf, atomOf, isEmpty, mapOf, text } from "./values.ts";
 const isQName = Schema.is(QName);
 
 /** The function of a `function(…)` argument. */
-const functionOf = (s: Sequence): FunctionItem | MapItem | ArrayItem => {
-  const [f] = s;
-  return f !== undefined && isCallable(f)
-    ? f
+const functionOf = (sequence: Sequence): FunctionItem | MapItem | ArrayItem => {
+  const [item] = sequence;
+  return item !== undefined && isCallable(item)
+    ? item
     : raise("XPTY0004", "an argument does not have its declared function type");
 };
 
 const call1 = (
-  f: FunctionItem | MapItem | ArrayItem,
+  item: FunctionItem | MapItem | ArrayItem,
   call: Call,
   ...args: ReadonlyArray<Sequence>
-) => callFunction(f, args, call.offset);
+) => callFunction(item, args, call.offset);
 
 /** A predicate's result, which its type makes a single `xs:boolean`. */
-const truth = (s: Sequence, call: Call): boolean => unwrap(effectiveBooleanValue(s), call.offset);
+const truth = (sequence: Sequence, call: Call): boolean =>
+  unwrap(effectiveBooleanValue(sequence), call.offset);
 
 // -----------------------------------------------------------------------------
 // Sorting
 // -----------------------------------------------------------------------------
 
-const isNaNValue = (a: AtomicValue): boolean => P.isNumber(a.value) && Number.isNaN(a.value);
+const isNaNValue = (atomicValue: AtomicValue): boolean =>
+  Predicate.isNumber(atomicValue.value) && Number.isNaN(atomicValue.value);
 
 /** Compare two sort keys item by item: NaN first, a shorter key before a longer one it starts. */
 const compareKeys = (
-  x: ReadonlyArray<AtomicValue>,
-  y: ReadonlyArray<AtomicValue>,
+  firstAtomicValues: ReadonlyArray<AtomicValue>,
+  secondAtomicValues: ReadonlyArray<AtomicValue>,
   collation: Collation,
   call: Call,
 ): number => {
-  const differing = Arr.findFirst(Arr.zip(x, y), ([a, b]) => {
-    if (isNaNValue(a) || isNaNValue(b)) return isNaNValue(a) !== isNaNValue(b);
-    return orderAtomic(a, b, call.ctx.dyn.implicitTimezone, collation.compare, call.offset) !== 0;
-  });
+  const differing = Array.findFirst(
+    Array.zip(firstAtomicValues, secondAtomicValues),
+    ([firstAtomicValue, secondAtomicValue]) => {
+      if (isNaNValue(firstAtomicValue) || isNaNValue(secondAtomicValue))
+        return isNaNValue(firstAtomicValue) !== isNaNValue(secondAtomicValue);
+      return (
+        orderAtomic(
+          firstAtomicValue,
+          secondAtomicValue,
+          call.ctx.dyn.implicitTimezone,
+          collation.compare,
+          call.offset,
+        ) !== 0
+      );
+    },
+  );
   return Option.match(differing, {
-    onNone: () => x.length - y.length,
-    onSome: ([a, b]) =>
-      isNaNValue(a)
+    onNone: () => firstAtomicValues.length - secondAtomicValues.length,
+    onSome: ([firstAtomicValue, secondAtomicValue]) =>
+      isNaNValue(firstAtomicValue)
         ? -1
-        : isNaNValue(b)
+        : isNaNValue(secondAtomicValue)
           ? 1
-          : orderAtomic(a, b, call.ctx.dyn.implicitTimezone, collation.compare, call.offset),
+          : orderAtomic(
+              firstAtomicValue,
+              secondAtomicValue,
+              call.ctx.dyn.implicitTimezone,
+              collation.compare,
+              call.offset,
+            ),
   });
 };
 
@@ -88,9 +108,9 @@ const sortBy = (
 ): ReadonlyArray<Sequence> => {
   const keyed = items.map((item) => [unwrap(atomize(key(item)), call.offset), item] as const);
   type Keyed = (typeof keyed)[number];
-  return Arr.sort(keyed, (p: Keyed, q: Keyed) => {
-    const c = compareKeys(p[0], q[0], collation, call);
-    return c < 0 ? -1 : c > 0 ? 1 : 0;
+  return Array.sort(keyed, (left: Keyed, right: Keyed) => {
+    const compareKeysValue = compareKeys(left[0], right[0], collation, call);
+    return compareKeysValue < 0 ? -1 : compareKeysValue > 0 ? 1 : 0;
   }).map(([, item]) => item);
 };
 
@@ -109,7 +129,7 @@ const sortCollation = (args: ReadonlyArray<Sequence>, call: Call): Collation =>
 const sortFunctions = (name: string, wrap: boolean): ReadonlyArray<BuiltinSpec> => {
   const input = wrap ? "array(*)" : "item()*";
   const impl: BuiltinSpec["impl"] = (args, call) => {
-    const members = wrap ? arrayOf(arg(args, 0)).members : arg(args, 0).map((i) => [i]);
+    const members = wrap ? arrayOf(arg(args, 0)).members : arg(args, 0).map((item) => [item]);
     const sorted = sortBy(members, sortKey(args, call), sortCollation(args, call), call);
     return wrap ? [new ArrayItem(sorted)] : sorted.flat();
   };
@@ -132,16 +152,16 @@ const sortFunctions = (name: string, wrap: boolean): ReadonlyArray<BuiltinSpec> 
 const foldLeft = (
   items: ReadonlyArray<Sequence>,
   zero: Sequence,
-  f: FunctionItem | MapItem | ArrayItem,
+  field: FunctionItem | MapItem | ArrayItem,
   call: Call,
-): Sequence => Arr.reduce(items, zero, (acc, item) => call1(f, call, acc, item));
+): Sequence => Array.reduce(items, zero, (acc, item) => call1(field, call, acc, item));
 
 const foldRight = (
   items: ReadonlyArray<Sequence>,
   zero: Sequence,
-  f: FunctionItem | MapItem | ArrayItem,
+  field: FunctionItem | MapItem | ArrayItem,
   call: Call,
-): Sequence => Arr.reduceRight(items, zero, (acc, item) => call1(f, call, item, acc));
+): Sequence => Array.reduceRight(items, zero, (acc, item) => call1(field, call, item, acc));
 
 /** `fn:fold-left` or `fn:fold-right`: a fold over a sequence's items, each a sequence of one. */
 const sequenceFold = (name: string, type: string, fold: typeof foldLeft): BuiltinSpec => ({
@@ -150,7 +170,7 @@ const sequenceFold = (name: string, type: string, fold: typeof foldLeft): Builti
   result: "item()*",
   impl: (args, call) =>
     fold(
-      arg(args, 0).map((i) => [i]),
+      arg(args, 0).map((item) => [item]),
       arg(args, 1),
       functionOf(arg(args, 2)),
       call,
@@ -168,7 +188,7 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
       const lookup = call.statics.lookup;
       return lookup === undefined || !isQName(name)
         ? []
-        : Arr.fromOption(lookup(name, arity, call.ctx, call.offset));
+        : Array.fromOption(lookup(name, arity, call.ctx, call.offset));
     },
   },
   {
@@ -176,9 +196,9 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
     params: ["function(*)"],
     result: "xs:QName?",
     impl: (args) => {
-      const f = functionOf(arg(args, 0));
-      return f instanceof FunctionItem
-        ? Arr.fromOption(Option.map(f.name, (q) => AtomicValue.qname(q)))
+      const item = functionOf(arg(args, 0));
+      return item instanceof FunctionItem
+        ? Array.fromOption(Option.map(item.name, (qName) => AtomicValue.qname(qName)))
         : [];
     },
   },
@@ -187,8 +207,8 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
     params: ["item()*", "function(item()) as item()*"],
     result: "item()*",
     impl: (args, call) => {
-      const f = functionOf(arg(args, 1));
-      return gatherMap(arg(args, 0), (item) => call1(f, call, [item])).flat();
+      const functionOfResult = functionOf(arg(args, 1));
+      return gatherMap(arg(args, 0), (item) => call1(functionOfResult, call, [item])).flat();
     },
   },
   {
@@ -196,8 +216,10 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
     params: ["item()*", "function(item()) as xs:boolean"],
     result: "item()*",
     impl: (args, call) => {
-      const f = functionOf(arg(args, 1));
-      return gatherFilter(arg(args, 0), (item) => truth(call1(f, call, [item]), call));
+      const functionOfResult = functionOf(arg(args, 1));
+      return gatherFilter(arg(args, 0), (item) =>
+        truth(call1(functionOfResult, call, [item]), call),
+      );
     },
   },
   sequenceFold("fn:fold-left", "function(item()*, item()) as item()*", foldLeft),
@@ -207,9 +229,9 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
     params: ["item()*", "item()*", "function(item(), item()) as item()*"],
     result: "item()*",
     impl: (args, call) => {
-      const f = functionOf(arg(args, 2));
-      return gatherMap(Arr.zip(arg(args, 0), arg(args, 1)), ([a, b]) =>
-        call1(f, call, [a], [b]),
+      const item = functionOf(arg(args, 2));
+      return gatherMap(Array.zip(arg(args, 0), arg(args, 1)), ([firstItem, secondItem]) =>
+        call1(item, call, [firstItem], [secondItem]),
       ).flat();
     },
   },
@@ -219,11 +241,11 @@ const fnHigherOrder: ReadonlyArray<BuiltinSpec> = [
     params: ["function(*)", "array(*)"],
     result: "item()*",
     impl: (args, call) => {
-      const f = functionOf(arg(args, 0));
+      const item = functionOf(arg(args, 0));
       const members = arrayOf(arg(args, 1)).members;
-      const arity = f instanceof FunctionItem ? f.arity : 1;
+      const arity = item instanceof FunctionItem ? item.arity : 1;
       return arity === members.length
-        ? callFunction(f, members, call.offset)
+        ? callFunction(item, members, call.offset)
         : raise(
             "FOAP0001",
             `the function takes ${arity} arguments, and the array has ${members.length} members`,
@@ -242,15 +264,15 @@ type Duplicates = "use-first" | "use-last" | "use-any" | "combine" | "reject";
 const duplicatesOption = (options: MapItem, call: Call): Duplicates => {
   const value = options.get(AtomicValue.string("duplicates"));
   if (Option.isNone(value)) return "use-first";
-  const [v] = value.value;
-  const s = v instanceof AtomicValue ? String(v.value) : "";
-  return s === "use-first" ||
-    s === "use-last" ||
-    s === "use-any" ||
-    s === "combine" ||
-    s === "reject"
-    ? s
-    : raise("FOJS0005", `"${s}" is not a value of the duplicates option`, call.offset);
+  const [item] = value.value;
+  const stringText = item instanceof AtomicValue ? String(item.value) : "";
+  return stringText === "use-first" ||
+    stringText === "use-last" ||
+    stringText === "use-any" ||
+    stringText === "combine" ||
+    stringText === "reject"
+    ? stringText
+    : raise("FOJS0005", `"${stringText}" is not a value of the duplicates option`, call.offset);
 };
 
 /**
@@ -261,28 +283,30 @@ const duplicatesOption = (options: MapItem, call: Call): Duplicates => {
 const merge = (maps: ReadonlyArray<MapItem>, duplicates: Duplicates, call: Call): MapItem => {
   const [only] = maps;
   if (maps.length === 1 && only !== undefined) return only;
-  const entries = maps.flatMap((m) => m.toEntries());
+  const entries = maps.flatMap((map) => map.toEntries());
   // A later entry replaces an earlier one with the same key.
   if (duplicates === "use-last" || duplicates === "use-any") return MapItem.fromEntries(entries);
-  if (duplicates === "use-first") return MapItem.fromEntries(Arr.reverse(entries));
-  const groups = R.values(Arr.groupBy(entries, ([k]) => sameKey(k)));
-  if (duplicates === "reject" && groups.some((g) => g.length > 1))
+  if (duplicates === "use-first") return MapItem.fromEntries(Array.reverse(entries));
+  const groups = Record.values(Array.groupBy(entries, ([key]) => sameKey(key)));
+  if (duplicates === "reject" && groups.some((group) => group.length > 1))
     return raise("FOJS0003", "map:merge was given duplicate keys", call.offset);
-  return MapItem.fromEntries(groups.map((g) => [g[0][0], g.flatMap(([, v]) => v)] as const));
+  return MapItem.fromEntries(
+    groups.map((group) => [group[0][0], group.flatMap(([, value]) => value)] as const),
+  );
 };
 
-const mapsOf = (s: Sequence): ReadonlyArray<MapItem> =>
-  s.filter((i): i is MapItem => i instanceof MapItem);
+const mapsOf = (sequence: Sequence): ReadonlyArray<MapItem> =>
+  sequence.filter((item): item is MapItem => item instanceof MapItem);
 
 /** Every value of `key` in the maps anywhere inside `items`, outer ones first. */
 const find = (items: Sequence, key: AtomicValue): ReadonlyArray<Sequence> =>
   items.flatMap((item): ReadonlyArray<Sequence> => {
     if (item instanceof MapItem)
       return [
-        ...Arr.fromOption(item.get(key)),
-        ...item.toEntries().flatMap(([, v]) => find(v, key)),
+        ...Array.fromOption(item.get(key)),
+        ...item.toEntries().flatMap(([, value]) => find(value, key)),
       ];
-    if (item instanceof ArrayItem) return item.members.flatMap((m) => find(m, key));
+    if (item instanceof ArrayItem) return item.members.flatMap((member) => find(member, key));
     return [];
   });
 
@@ -318,8 +342,8 @@ const mapFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["map(*)", "xs:anyAtomicType*"],
     result: "map(*)",
     impl: (args) => [
-      Arr.reduce(arg(args, 1), mapOf(arg(args, 0)), (m, k) =>
-        k instanceof AtomicValue ? m.remove(k) : m,
+      Array.reduce(arg(args, 1), mapOf(arg(args, 0)), (accumulated, item) =>
+        item instanceof AtomicValue ? accumulated.remove(item) : accumulated,
       ),
     ],
   },
@@ -328,8 +352,10 @@ const mapFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["map(*)", "function(xs:anyAtomicType, item()*) as item()*"],
     result: "item()*",
     impl: (args, call) => {
-      const f = functionOf(arg(args, 1));
-      return gatherMap(mapOf(arg(args, 0)).toEntries(), ([k, v]) => call1(f, call, [k], v)).flat();
+      const item = functionOf(arg(args, 1));
+      return gatherMap(mapOf(arg(args, 0)).toEntries(), ([key, value]) =>
+        call1(item, call, [key], value),
+      ).flat();
     },
   },
 ];
@@ -342,10 +368,10 @@ const outOfBounds = (position: bigint | number, size: number, call: Call): never
   raise("FOAY0001", `the array has no member ${position} (its size is ${size})`, call.offset);
 
 /** A 1-based position argument, checked to be within `1` to `max`. */
-const positionIn = (s: Sequence, max: number, size: number, call: Call): number => {
-  const v = atomOf(s).value;
-  const n = P.isBigInt(v) ? v : 0n;
-  return n >= 1n && n <= BigInt(max) ? Number(n) : outOfBounds(n, size, call);
+const positionIn = (sequence: Sequence, max: number, size: number, call: Call): number => {
+  const value = atomOf(sequence).value;
+  const count = Predicate.isBigInt(value) ? value : 0n;
+  return count >= 1n && count <= BigInt(max) ? Number(count) : outOfBounds(count, size, call);
 };
 
 const subarray = (array: ArrayItem, start: Sequence, length: Sequence | undefined, call: Call) => {
@@ -360,7 +386,7 @@ const subarray = (array: ArrayItem, start: Sequence, length: Sequence | undefine
 /** The members of items, arrays flattened at every depth. */
 const flatten = (items: Sequence): Sequence =>
   items.flatMap((item): Sequence =>
-    item instanceof ArrayItem ? item.members.flatMap((m) => flatten(m)) : [item],
+    item instanceof ArrayItem ? item.members.flatMap((member) => flatten(member)) : [item],
   );
 
 const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
@@ -371,7 +397,11 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     impl: (args, call) => {
       const array = arrayOf(arg(args, 0));
       const at = positionIn(arg(args, 1), array.size, array.size, call);
-      return [new ArrayItem(array.members.map((m, i) => (i + 1 === at ? arg(args, 2) : m)))];
+      return [
+        new ArrayItem(
+          array.members.map((member, index) => (index + 1 === at ? arg(args, 2) : member)),
+        ),
+      ];
     },
   },
   {
@@ -399,9 +429,11 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     impl: (args, call) => {
       const array = arrayOf(arg(args, 0));
       const positions = HashSet.fromIterable(
-        arg(args, 1).map((p) => positionIn([p], array.size, array.size, call)),
+        arg(args, 1).map((item) => positionIn([item], array.size, array.size, call)),
       );
-      return [new ArrayItem(array.members.filter((_, i) => !HashSet.has(positions, i + 1)))];
+      return [
+        new ArrayItem(array.members.filter((_, index) => !HashSet.has(positions, index + 1))),
+      ];
     },
   },
   {
@@ -411,8 +443,8 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     impl: (args, call) => {
       const array = arrayOf(arg(args, 0));
       const at = positionIn(arg(args, 1), array.size + 1, array.size, call) - 1;
-      const m = array.members;
-      return [new ArrayItem([...m.slice(0, at), arg(args, 2), ...m.slice(at)])];
+      const members = array.members;
+      return [new ArrayItem([...members.slice(0, at), arg(args, 2), ...members.slice(at)])];
     },
   },
   {
@@ -437,14 +469,16 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     name: "array:reverse",
     params: ["array(*)"],
     result: "array(*)",
-    impl: (args) => [new ArrayItem(Arr.reverse(arrayOf(arg(args, 0)).members))],
+    impl: (args) => [new ArrayItem(Array.reverse(arrayOf(arg(args, 0)).members))],
   },
   {
     name: "array:join",
     params: ["array(*)*"],
     result: "array(*)",
     impl: (args) => [
-      new ArrayItem(arg(args, 0).flatMap((a) => (a instanceof ArrayItem ? a.members : []))),
+      new ArrayItem(
+        arg(args, 0).flatMap((item) => (item instanceof ArrayItem ? item.members : [])),
+      ),
     ],
   },
   {
@@ -452,8 +486,12 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["array(*)", "function(item()*) as item()*"],
     result: "array(*)",
     impl: (args, call) => {
-      const f = functionOf(arg(args, 1));
-      return [new ArrayItem(gatherMap(arrayOf(arg(args, 0)).members, (m) => call1(f, call, m)))];
+      const item = functionOf(arg(args, 1));
+      return [
+        new ArrayItem(
+          gatherMap(arrayOf(arg(args, 0)).members, (sequence) => call1(item, call, sequence)),
+        ),
+      ];
     },
   },
   {
@@ -461,10 +499,12 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["array(*)", "function(item()*) as xs:boolean"],
     result: "array(*)",
     impl: (args, call) => {
-      const f = functionOf(arg(args, 1));
+      const item = functionOf(arg(args, 1));
       return [
         new ArrayItem(
-          gatherFilter(arrayOf(arg(args, 0)).members, (m) => truth(call1(f, call, m), call)),
+          gatherFilter(arrayOf(arg(args, 0)).members, (sequence) =>
+            truth(call1(item, call, sequence), call),
+          ),
         ),
       ];
     },
@@ -488,12 +528,12 @@ const arrayFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["array(*)", "array(*)", "function(item()*, item()*) as item()*"],
     result: "array(*)",
     impl: (args, call) => {
-      const f = functionOf(arg(args, 2));
+      const item = functionOf(arg(args, 2));
       return [
         new ArrayItem(
           gatherMap(
-            Arr.zip(arrayOf(arg(args, 0)).members, arrayOf(arg(args, 1)).members),
-            ([a, b]) => call1(f, call, a, b),
+            Array.zip(arrayOf(arg(args, 0)).members, arrayOf(arg(args, 1)).members),
+            ([firstSequence, secondSequence]) => call1(item, call, firstSequence, secondSequence),
           ),
         ),
       ];

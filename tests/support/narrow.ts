@@ -4,7 +4,7 @@
  * follow (or crashing on a non-null assertion).
  */
 import { assert } from "vite-plus/test";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -48,7 +48,7 @@ export const narrowAt = <T, A extends T>(
 
 /** The first item matching `predicate`, failing the test when there is none. */
 const findOrFail = <T>(items: ReadonlyArray<T>, predicate: (item: T) => boolean): T => {
-  const found = Arr.findFirst(items, predicate);
+  const found = Array.findFirst(items, predicate);
   assert(Option.isSome(found), "expected a matching item");
   return found.value;
 };
@@ -59,7 +59,7 @@ export const isHtmlText = Schema.is(Html.HtmlText);
 
 /** The first direct child element of an HTML element with this name (in any namespace). */
 export const htmlChild = (parent: Html.HtmlElement, name: string): Html.HtmlElement =>
-  findOrFail(parent.elements, (e) => e.name === name);
+  findOrFail(parent.elements, (htmlElement) => htmlElement.name === name);
 
 /**
  * The first element named `name` (in any namespace) at or under `root`, in
@@ -67,8 +67,8 @@ export const htmlChild = (parent: Html.HtmlElement, name: string): Html.HtmlElem
  * is none. Walks without recursion.
  */
 export const htmlDescendantOrFail = (root: Html.HtmlElement, name: string): Html.HtmlElement => {
-  const elements = Arr.unfold([root], (pending: ReadonlyArray<Html.HtmlElement>) =>
-    Arr.match(pending, {
+  const elements = Array.unfold([root], (pending: ReadonlyArray<Html.HtmlElement>) =>
+    Array.match(pending, {
       onEmpty: () => Option.none(),
       onNonEmpty: ([el, ...rest]) =>
         Option.some([

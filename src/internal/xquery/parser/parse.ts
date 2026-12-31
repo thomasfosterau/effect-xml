@@ -3,7 +3,7 @@
  * and syntax failures turned into {@link StaticError}s.
  */
 import { lazy } from "../../optional.ts";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { Compiler, Parser, ParseError } from "@thomasfosterau/effect-parse";
@@ -26,19 +26,19 @@ const entries: () => Compiled = lazy(() => ({
 /** The expectations of whitespace and comments, as effect-parse renders them. */
 const skippable: ReadonlyArray<string> = ['one of " \\t\\r\\n"', '"(:"', "whitespace"];
 
-const toStaticError = (e: ParseError.ParseError<Issue>): StaticError => {
-  if (Option.isSome(e.cause))
-    return staticError(e.cause.value.code, e.cause.value.description, e.offset);
-  if (e.kind === "TooDeep")
-    return staticError("XPST0003", "the query is nested too deeply", e.offset);
+const toStaticError = (error: ParseError.ParseError<Issue>): StaticError => {
+  if (Option.isSome(error.cause))
+    return staticError(error.cause.value.code, error.cause.value.description, error.offset);
+  if (error.kind === "TooDeep")
+    return staticError("XPST0003", "the query is nested too deeply", error.offset);
   // Whitespace and comments may stand almost anywhere: saying so adds nothing.
-  const expected = e.expected.filter((x) => !Arr.contains(skippable, x));
-  const description = Option.getOrElse(e.description, () =>
-    Arr.isReadonlyArrayNonEmpty(expected)
+  const expected = error.expected.filter((text) => !Array.contains(skippable, text));
+  const description = Option.getOrElse(error.description, () =>
+    Array.isReadonlyArrayNonEmpty(expected)
       ? `expected ${ParseError.formatExpected(expected)}`
       : "invalid syntax",
   );
-  return staticError("XPST0003", description, e.offset);
+  return staticError("XPST0003", description, error.offset);
 };
 
 /** Parse an XQuery 3.1 module (main or library). */

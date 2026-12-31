@@ -10,11 +10,11 @@
  */
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Exit from "effect/Exit";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Stream from "effect/Stream";
 import { Sax, Xml } from "../src/index.ts";
 import { origin } from "../src/Position.ts";
@@ -28,7 +28,9 @@ import { plain } from "./support/plain.ts";
 const tokenize = (doc: string, options: Sax.SaxOptions, size: number) =>
   Effect.exit(
     Stream.fromIterable(
-      Arr.makeBy(Math.ceil(doc.length / size), (i) => doc.slice(i * size, i * size + size)),
+      Array.makeBy(Math.ceil(doc.length / size), (index) =>
+        doc.slice(index * size, index * size + size),
+      ),
     ).pipe(Sax.tokenize(options), Stream.runCollect),
   );
 
@@ -38,7 +40,7 @@ const grammars = (doc: string, options: Sax.SaxOptions, size: number) =>
 
 /** An exit's events as plain data: lazy spans resolved, so a comparison sees every position. */
 const located = <E>(exit: Exit.Exit<Iterable<Sax.SaxEvent>, E>) =>
-  Exit.map(exit, (events) => plain(Arr.fromIterable(events)));
+  Exit.map(exit, (events) => plain(Array.fromIterable(events)));
 
 /** How `effect` ends: its value or its error (without the trace its entry point's span adds). */
 const outcome = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -52,6 +54,7 @@ const each = (doc: string | Uint8Array, options: Sax.SaxBytesOptions) =>
   Effect.gen(function* () {
     const events: Array<Sax.SaxEvent> = [];
     const exit = yield* outcome(Sax.forEach(doc, (event) => events.push(event), options));
+
     return Exit.map(exit, () => events);
   });
 
@@ -60,6 +63,7 @@ const reported = (doc: string, options: Sax.ForEachOptions) =>
   Effect.gen(function* () {
     const out: Array<unknown> = [];
     yield* Effect.exit(Sax.forEach(doc, (_, position) => out.push(plain(position())), options));
+
     return out;
   });
 
@@ -68,6 +72,7 @@ const starts = (doc: string) =>
   Effect.gen(function* () {
     const out: Array<unknown> = [];
     yield* Effect.exit(Sax.forEach(doc, (ev) => out.push(plain(ev.span.start))));
+
     return out;
   });
 
@@ -80,7 +85,7 @@ const unplaced = (ev: Sax.SaxEvent): Sax.SaxEvent =>
   Sax.isStartElement(ev)
     ? Sax.SaxEvent.StartElement({
         ...ev,
-        attributes: ev.attributes.map((a) => ({ ...a, span: nowhere })),
+        attributes: ev.attributes.map((attribute) => ({ ...attribute, span: nowhere })),
         span: nowhere,
       })
     : { ...ev, span: nowhere };
@@ -159,7 +164,7 @@ describe("the XML scanner", () => {
           (size) =>
             Effect.gen(function* () {
               return expect(yield* tokenize(doc, { positions: false }, size), doc).toStrictEqual(
-                Exit.map(yield* tokenize(doc, {}, size), (events) => Arr.map(events, unplaced)),
+                Exit.map(yield* tokenize(doc, {}, size), (events) => Array.map(events, unplaced)),
               );
             }),
           { concurrency: 1, discard: true },
@@ -175,9 +180,10 @@ describe("the XML scanner", () => {
         Effect.flip(Sax.collect(doc, { positions, limits: { maxTextLength: 10 } }));
       const at = (positions: boolean) =>
         Effect.gen(function* () {
-          const e = yield* failure(positions);
-          assert(P.isTagged(e, "LimitExceeded"), "expected a limit failure");
-          return some(e.position);
+          const saxError = yield* failure(positions);
+
+          assert(Predicate.isTagged(saxError, "LimitExceeded"), "expected a limit failure");
+          return some(saxError.position);
         });
       expect(yield* at(true)).toMatchObject({ line: 2, column: 12 });
       expect(yield* at(false)).toMatchObject({ line: 2, column: 3 });

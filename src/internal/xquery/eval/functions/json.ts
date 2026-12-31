@@ -8,11 +8,11 @@
  * `null` is the empty sequence (`parse-json`) or an `fn:null` element
  * (`json-to-xml`). The `liberal` option accepts nothing beyond RFC 7159.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type { XmlAttribute, XmlElement } from "../../../../Xml/Node.ts";
 import { attribute, document, element, qname, text as textNode } from "../../../nodes.ts";
 import { quote } from "../../../quote.ts";
@@ -45,57 +45,65 @@ const badOption = (what: string, call: Call): never =>
   raise("XPTY0004", `the JSON option ${what} has the wrong type`, call.offset);
 
 /** An option's one atomic value: the map's value atomized, as F&O 3.1 §17.4 has options converted. */
-const optionAtom = (v: Sequence, name: string, call: Call): AtomicValue => {
-  const atoms = unwrap(atomize(v), call.offset);
-  const [a] = atoms;
-  return atoms.length === 1 && a !== undefined ? a : badOption(name, call);
+const optionAtom = (sequence: Sequence, name: string, call: Call): AtomicValue => {
+  const atoms = unwrap(atomize(sequence), call.offset);
+  const [atomicValue] = atoms;
+  return atoms.length === 1 && atomicValue !== undefined ? atomicValue : badOption(name, call);
 };
 
-const booleanOption = (m: MapItem, name: string, fallback: boolean, call: Call): boolean =>
-  Option.match(m.get(AtomicValue.string(name)), {
+const booleanOption = (mapItem: MapItem, name: string, fallback: boolean, call: Call): boolean =>
+  Option.match(mapItem.get(AtomicValue.string(name)), {
     onNone: () => fallback,
-    onSome: (v) => {
-      const { value } = optionAtom(v, name, call);
-      return P.isBoolean(value) ? value : badOption(name, call);
+    onSome: (sequence) => {
+      const { value } = optionAtom(sequence, name, call);
+      return Predicate.isBoolean(value) ? value : badOption(name, call);
     },
   });
 
 const optionsOf = (
-  s: Sequence | undefined,
+  sequence: Sequence | undefined,
   call: Call,
   duplicates: Options["duplicates"],
   allowRetain: boolean,
 ): Options => {
-  const m = s === undefined || Arr.isReadonlyArrayEmpty(s) ? MapItem.empty : mapOf(s);
-  const dup = Option.match(m.get(AtomicValue.string("duplicates")), {
+  const empty =
+    sequence === undefined || Array.isReadonlyArrayEmpty(sequence)
+      ? MapItem.empty
+      : mapOf(sequence);
+  const dup = Option.match(empty.get(AtomicValue.string("duplicates")), {
     onNone: () => duplicates,
-    onSome: (v) => {
-      const d = atomicString(optionAtom(v, "duplicates", call));
+    onSome: (value) => {
+      const atomicStringText = atomicString(optionAtom(value, "duplicates", call));
       // F&O 3.1 §17.4 and §17.5.1: `retain` is for json-to-xml, `use-last` for parse-json.
-      return d === "reject" ||
-        d === "use-first" ||
-        (allowRetain && d === "retain") ||
-        (!allowRetain && d === "use-last")
-        ? d
-        : raise("FOJS0005", `"${d}" is not a value of the duplicates option`, call.offset);
+      return atomicStringText === "reject" ||
+        atomicStringText === "use-first" ||
+        (allowRetain && atomicStringText === "retain") ||
+        (!allowRetain && atomicStringText === "use-last")
+        ? atomicStringText
+        : raise(
+            "FOJS0005",
+            `"${atomicStringText}" is not a value of the duplicates option`,
+            call.offset,
+          );
     },
   });
-  const fallback = Option.map(m.get(AtomicValue.string("fallback")), (v) => {
-    const [f] = v;
-    if (v.length !== 1 || f === undefined || !isCallable(f) || arityOf(f) !== 1)
+  const fallback = Option.map(empty.get(AtomicValue.string("fallback")), (value) => {
+    const [item] = value;
+    if (value.length !== 1 || item === undefined || !isCallable(item) || arityOf(item) !== 1)
       return badOption("fallback", call);
-    return (escaped: string) => text(callFunction(f, [[AtomicValue.string(escaped)]], call.offset));
+    return (escaped: string) =>
+      text(callFunction(item, [[AtomicValue.string(escaped)]], call.offset));
   });
-  const escape = booleanOption(m, "escape", false, call);
+  const escape = booleanOption(empty, "escape", false, call);
   if (escape && Option.isSome(fallback))
     raise("FOJS0005", "the escape and fallback options cannot both be given", call.offset);
   return {
-    liberal: booleanOption(m, "liberal", false, call),
+    liberal: booleanOption(empty, "liberal", false, call),
     duplicates: dup,
     escape,
-    validate: booleanOption(m, "validate", false, call),
+    validate: booleanOption(empty, "validate", false, call),
     fallback: Option.getOrUndefined(fallback),
-    indent: booleanOption(m, "indent", false, call),
+    indent: booleanOption(empty, "indent", false, call),
   };
 };
 
@@ -103,15 +111,15 @@ const optionsOf = (
 // Strings
 // -----------------------------------------------------------------------------
 
-const isXmlCode = (c: number): boolean =>
-  c === 0x9 ||
-  c === 0xa ||
-  c === 0xd ||
-  (c >= 0x20 && c <= 0xd7ff) ||
-  (c >= 0xe000 && c <= 0xfffd) ||
-  (c >= 0x10000 && c <= 0x10ffff);
+const isXmlCode = (code: number): boolean =>
+  code === 0x9 ||
+  code === 0xa ||
+  code === 0xd ||
+  (code >= 0x20 && code <= 0xd7ff) ||
+  (code >= 0xe000 && code <= 0xfffd) ||
+  (code >= 0x10000 && code <= 0x10ffff);
 
-const hex4 = (c: number): string => `\\u${c.toString(16).toUpperCase().padStart(4, "0")}`;
+const hex4 = (code: number): string => `\\u${code.toString(16).toUpperCase().padStart(4, "0")}`;
 
 /** The characters of JSON's two-character escapes, by the letter after the backslash. */
 const shortEscapes: HashMap.HashMap<string, string> = /*#__PURE__*/ HashMap.make(
@@ -141,19 +149,19 @@ const controlEscape = (ch: string): string | undefined =>
 
 /** The decoded code units of a JSON string's body, `err:FOJS0001` for a bad escape or a raw control character. */
 const decodeUnits = (body: string, call: Call): ReadonlyArray<number | string> =>
-  Arr.fromIterable(body.matchAll(/\\u([0-9a-fA-F]{4})|\\(.)|\\$|[^\\]+/gsu)).flatMap(
-    (m): ReadonlyArray<number | string> => {
-      const [whole, code, short] = m;
+  Array.fromIterable(body.matchAll(/\\u([0-9a-fA-F]{4})|\\(.)|\\$|[^\\]+/gsu)).flatMap(
+    (match): ReadonlyArray<number | string> => {
+      const [whole, code, short] = match;
       if (code !== undefined) return [Number.parseInt(code, 16)];
       if (short !== undefined) {
         return Option.match(HashMap.get(shortEscapes, short), {
           onNone: () => raise("FOJS0001", `\\${short} is not a JSON escape`, call.offset),
-          onSome: (c) => [c],
+          onSome: (character) => [character],
         });
       }
       if (whole === "\\")
         return raise("FOJS0001", "a JSON string ends in a backslash", call.offset);
-      return Arr.fromIterable(whole).some((c) => (c.codePointAt(0) ?? 0) < 0x20)
+      return Array.fromIterable(whole).some((character) => (character.codePointAt(0) ?? 0) < 0x20)
         ? raise("FOJS0001", "a JSON string has an unescaped control character", call.offset)
         : [whole];
     },
@@ -167,20 +175,22 @@ const decodeUnits = (body: string, call: Call): ReadonlyArray<number | string> =
 const jsonString = (body: string, options: Options, call: Call): string => {
   const units = decodeUnits(body, call);
   // Join the \uXXXX units first, so escaped surrogate pairs become one character.
-  const joined = units.map((u) => (P.isNumber(u) ? String.fromCharCode(u) : u)).join("");
-  return Arr.fromIterable(joined)
+  const joined = units
+    .map((unit) => (Predicate.isNumber(unit) ? String.fromCharCode(unit) : unit))
+    .join("");
+  return Array.fromIterable(joined)
     .map((ch) => {
-      const c = ch.codePointAt(0) ?? 0;
-      const bad = !isXmlCode(c);
+      const codePoint = ch.codePointAt(0) ?? 0;
+      const bad = !isXmlCode(codePoint);
       if (options.escape) {
         if (ch === "\\") return "\\\\";
-        if (bad || c < 0x20 || c === 0x7f) {
-          return controlEscape(ch) ?? hex4(c);
+        if (bad || codePoint < 0x20 || codePoint === 0x7f) {
+          return controlEscape(ch) ?? hex4(codePoint);
         }
         return ch;
       }
       if (!bad) return ch;
-      return options.fallback === undefined ? "�" : options.fallback(hex4(c));
+      return options.fallback === undefined ? "�" : options.fallback(hex4(codePoint));
     })
     .join("");
 };
@@ -233,18 +243,18 @@ interface Reader {
 }
 
 /** Whether the innermost open container (or the top level) takes a value next. */
-const takesValue = (r: Reader): boolean => {
-  const top = r.stack.at(-1);
-  if (top === undefined) return Arr.isArrayEmpty(r.done);
+const takesValue = (reader: Reader): boolean => {
+  const top = reader.stack.at(-1);
+  if (top === undefined) return Array.isArrayEmpty(reader.done);
   return top.expect === "value" || (top.kind === "array" && top.expect === "first");
 };
 
 /** A finished value, put where the reader is. */
-const put = (r: Reader, value: Json): void => {
-  if (!takesValue(r)) r.syntax("a value where none is allowed");
-  const top = r.stack.at(-1);
+const put = (reader: Reader, value: Json): void => {
+  if (!takesValue(reader)) reader.syntax("a value where none is allowed");
+  const top = reader.stack.at(-1);
   if (top === undefined) {
-    r.done.push(value);
+    reader.done.push(value);
     return;
   }
   top.items.push(value);
@@ -252,58 +262,66 @@ const put = (r: Reader, value: Json): void => {
 };
 
 /** `}` or `]`: the innermost container, finished. */
-const close = (r: Reader, token: string): void => {
+const close = (reader: Reader, token: string): void => {
   const want = token === "}" ? "object" : "array";
-  const top = r.stack.pop();
+  const top = reader.stack.pop();
   if (top === undefined || top.kind !== want || (top.expect !== "comma" && top.expect !== "first"))
-    r.syntax(`an unexpected ${token}`);
+    reader.syntax(`an unexpected ${token}`);
   put(
-    r,
+    reader,
     want === "array"
       ? Json.JArray({ members: top.items })
       : Json.JObject({
-          entries: top.keys.map(([k, raw], i) => [k, raw, top.items[i] ?? jsonNull] as const),
+          entries: top.keys.map(
+            ([key, raw], index) => [key, raw, top.items[index] ?? jsonNull] as const,
+          ),
         }),
   );
 };
 
 /** `:` or `,`: what the innermost container expects next. */
-const separator = (r: Reader, token: string): void => {
-  const top = r.stack.at(-1);
-  if (top === undefined) r.syntax(`an unexpected ${token}`);
+const separator = (reader: Reader, token: string): void => {
+  const top = reader.stack.at(-1);
+  if (top === undefined) reader.syntax(`an unexpected ${token}`);
   if (token === ":" && top.kind === "object" && top.expect === "colon") top.expect = "value";
   else if (token === "," && top.expect === "comma")
     top.expect = top.kind === "object" ? "key" : "value";
-  else r.syntax(`an unexpected ${token}`);
+  else reader.syntax(`an unexpected ${token}`);
 };
 
 /** A string token: a key in an object that expects one, a value otherwise. */
-const stringToken = (r: Reader, body: string, options: Options, call: Call): void => {
-  const top = r.stack.at(-1);
+const stringToken = (reader: Reader, body: string, options: Options, call: Call): void => {
+  const top = reader.stack.at(-1);
   if (top?.kind === "object" && (top.expect === "key" || top.expect === "first")) {
     top.keys.push([jsonString(body, options, call), body]);
     top.expect = "colon";
     return;
   }
-  put(r, Json.JString({ value: jsonString(body, options, call) }));
+  put(reader, Json.JString({ value: jsonString(body, options, call) }));
 };
 
 /** A literal or number token, as its value. */
-const scalar = (r: Reader, token: string): Json => {
+const scalar = (reader: Reader, token: string): Json => {
   if (token === "true" || token === "false") return Json.JBoolean({ value: token === "true" });
   if (token === "null") return jsonNull;
   return /^-?\d/.test(token)
     ? Json.JNumber({ value: token })
-    : r.syntax(`unexpected ${quote(token)}`);
+    : reader.syntax(`unexpected ${quote(token)}`);
 };
 
 /** Read one token. */
-const step = (r: Reader, token: string, body: string | undefined, options: Options, call: Call) => {
+const step = (
+  reader: Reader,
+  token: string,
+  body: string | undefined,
+  options: Options,
+  call: Call,
+) => {
   if (/^[ \t\n\r]/.test(token)) return;
-  if (body !== undefined) return stringToken(r, body, options, call);
+  if (body !== undefined) return stringToken(reader, body, options, call);
   if (token === "{" || token === "[") {
-    if (!takesValue(r)) r.syntax(`an unexpected ${token}`);
-    r.stack.push({
+    if (!takesValue(reader)) reader.syntax(`an unexpected ${token}`);
+    reader.stack.push({
       kind: token === "{" ? "object" : "array",
       items: [],
       keys: [],
@@ -311,23 +329,24 @@ const step = (r: Reader, token: string, body: string | undefined, options: Optio
     });
     return;
   }
-  if (token === "}" || token === "]") return close(r, token);
-  if (token === ":" || token === ",") return separator(r, token);
-  return put(r, scalar(r, token));
+  if (token === "}" || token === "]") return close(reader, token);
+  if (token === ":" || token === ",") return separator(reader, token);
+  return put(reader, scalar(reader, token));
 };
 
 /** Read JSON text into its value: `err:FOJS0001` when it is not JSON. */
 const readJson = (input: string, options: Options, call: Call): Json => {
-  const r: Reader = {
+  const reader: Reader = {
     stack: [],
     done: [],
     syntax: (what) => raise("FOJS0001", `invalid JSON: ${what}`, call.offset),
   };
-  Arr.fromIterable(input.matchAll(tokens)).forEach(([token, body]) =>
-    step(r, token, body, options, call),
+  Array.fromIterable(input.matchAll(tokens)).forEach(([token, body]) =>
+    step(reader, token, body, options, call),
   );
-  if (Arr.isArrayNonEmpty(r.stack)) return r.syntax("the input ends inside an object or array");
-  return r.done[0] ?? r.syntax("there is no value");
+  if (Array.isArrayNonEmpty(reader.stack))
+    return reader.syntax("the input ends inside an object or array");
+  return reader.done[0] ?? reader.syntax("there is no value");
 };
 
 /** An object's entries with duplicate keys resolved as the option says: `err:FOJS0003` to reject them. */
@@ -339,7 +358,7 @@ const deduplicate = (
   if (options.duplicates === "retain") return entries;
   // A `HashMap`, not a record: `__proto__` is a key like any other.
   const kept = HashMap.fromIterable(
-    (options.duplicates === "use-last" ? entries : Arr.reverse(entries)).map(
+    (options.duplicates === "use-last" ? entries : Array.reverse(entries)).map(
       (entry) => [entry[0], entry] as const,
     ),
   );
@@ -355,19 +374,21 @@ const toXdm = (json: Json, options: Options, call: Call): Sequence =>
     JNumber: ({ value }) => [AtomicValue.double(Number(value))],
     JBoolean: ({ value }) => [AtomicValue.boolean(value)],
     JNull: () => [],
-    JArray: ({ members }) => [new ArrayItem(members.map((m) => toXdm(m, options, call)))],
+    JArray: ({ members }) => [new ArrayItem(members.map((member) => toXdm(member, options, call)))],
     JObject: ({ entries }) => [
       MapItem.fromEntries(
         deduplicate(entries, options, call).map(
-          ([k, , v]) => [AtomicValue.string(k), toXdm(v, options, call)] as const,
+          ([key, , value]) => [AtomicValue.string(key), toXdm(value, options, call)] as const,
         ),
       ),
     ],
   });
 
 const parseJson = (input: Sequence, options: Options, call: Call): Sequence => {
-  const a = optionalAtom(input);
-  return a === undefined ? [] : toXdm(readJson(atomicString(a), options, call), options, call);
+  const atomicValue = optionalAtom(input);
+  return atomicValue === undefined
+    ? []
+    : toXdm(readJson(atomicString(atomicValue), options, call), options, call);
 };
 
 /** The text of a JSON document, fetched as `fn:unparsed-text` fetches it. */
@@ -379,12 +400,12 @@ const fetchJson = (href: string, call: Call): string => {
   // err:FOUT1200 (the encoding cannot be determined), not unparsed-text's FOUT1190.
   const got = catching(
     () => fetchResource(call.ctx.dyn, { kind: "text", uri, encoding: undefined }, call.offset),
-    (e) =>
-      e.code.local === "FOUT1190"
-        ? raise("FOUT1200", e.description, call.offset)
-        : raiseError(e, call.offset),
+    (error) =>
+      error.code.local === "FOUT1190"
+        ? raise("FOUT1200", error.description, call.offset)
+        : raiseError(error, call.offset),
   );
-  return P.isString(got)
+  return Predicate.isString(got)
     ? got.replace(/^﻿/, "")
     : raise("FOUT1170", `${href} is not a text`, call.offset);
 };
@@ -396,7 +417,7 @@ const fetchJson = (href: string, call: Call): string => {
 const fn = (local: string) => qname(null, local, Namespaces.fn);
 
 /** Whether a string's escaped form (with `escape`) has any escape in it. */
-const hasEscape = (s: string): boolean => s.includes("\\");
+const hasEscape = (state: string): boolean => state.includes("\\");
 
 const jsonElement = (
   json: Json,
@@ -432,29 +453,34 @@ const jsonElement = (
       element(
         fn("array"),
         keyAttributes,
-        members.map((m) => jsonElement(m, undefined, options, call)),
+        members.map((member) => jsonElement(member, undefined, options, call)),
       ),
     JObject: ({ entries }) =>
       element(
         fn("map"),
         keyAttributes,
-        deduplicate(entries, options, call).map(([k, raw, v]) =>
-          jsonElement(v, [k, raw], options, call),
+        deduplicate(entries, options, call).map(([value, raw, innerValue]) =>
+          jsonElement(innerValue, [value, raw], options, call),
         ),
       ),
   });
 };
 
 const jsonToXml = (input: Sequence, options: Options, call: Call): Sequence => {
-  const a = optionalAtom(input);
-  if (a === undefined) return [];
+  const atomicValue = optionalAtom(input);
+  if (atomicValue === undefined) return [];
   if (options.validate)
     return raise(
       "FOJS0004",
       "json-to-xml cannot validate: schema validation is not supported",
       call.offset,
     );
-  const root = jsonElement(readJson(atomicString(a), options, call), undefined, options, call);
+  const root = jsonElement(
+    readJson(atomicString(atomicValue), options, call),
+    undefined,
+    options,
+    call,
+  );
   const withNamespace = element(
     root.name,
     [attribute(qname(null, "xmlns", null), Namespaces.fn), ...root.attributes],
@@ -475,87 +501,88 @@ const jsonToXml = (input: Sequence, options: Options, call: Call): Sequence => {
 const invalidXml = (what: string, call: Call): never =>
   raise("FOJS0006", `the XML is not a JSON representation: ${what}`, call.offset);
 
-const isFn = (n: XdmNode): boolean =>
-  Option.exists(n.name, (q) => Option.contains(q.namespace, Namespaces.fn));
+const isFn = (xdmNode: XdmNode): boolean =>
+  Option.exists(xdmNode.name, (qName) => Option.contains(qName.namespace, Namespaces.fn));
 
-const localName = (n: XdmNode): string =>
-  Option.match(n.name, { onNone: () => "", onSome: (q) => q.local });
+const localName = (xdmNode: XdmNode): string =>
+  Option.match(xdmNode.name, { onNone: () => "", onSome: (qName) => qName.local });
 
 /** A string as JSON writes it: `"` and `\` escaped, control characters as escapes, `/` as `\/`. */
-const writeString = (s: string): string =>
-  `"${Arr.fromIterable(s)
+const writeString = (state: string): string =>
+  `"${Array.fromIterable(state)
     .map((ch) => {
-      const c = ch.codePointAt(0) ?? 0;
+      const codePoint = ch.codePointAt(0) ?? 0;
       if (ch === '"') return '\\"';
       if (ch === "\\") return "\\\\";
       if (ch === "/") return "\\/";
-      if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) {
-        return controlEscape(ch) ?? hex4(c);
+      if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) {
+        return controlEscape(ch) ?? hex4(codePoint);
       }
       return ch;
     })
     .join("")}"`;
 
 /** An escaped string (`escaped="true"`) as JSON: its escapes kept, checked, and other characters written as `writeString` would. */
-const writeEscaped = (s: string, call: Call): string => {
+const writeEscaped = (state: string, call: Call): string => {
   // Escapes are consumed whole, so `\\` is one escape and the backslash after it starts the next.
-  if (s.replace(/\\(?:[bfnrt"\\/]|u[0-9a-fA-F]{4})/g, "").includes("\\"))
-    return raise("FOJS0007", `"${s}" has an invalid JSON escape`, call.offset);
-  return `"${Arr.fromIterable(s.matchAll(/\\(?:u[0-9a-fA-F]{4}|.)|[^\\]+/gsu))
+  if (state.replace(/\\(?:[bfnrt"\\/]|u[0-9a-fA-F]{4})/g, "").includes("\\"))
+    return raise("FOJS0007", `"${state}" has an invalid JSON escape`, call.offset);
+  return `"${Array.fromIterable(state.matchAll(/\\(?:u[0-9a-fA-F]{4}|.)|[^\\]+/gsu))
     .map(([part]) => (part.startsWith("\\") ? part : writeString(part).slice(1, -1)))
     .join("")}"`;
 };
 
-const attributeValue = (n: XdmNode, local: string): string | undefined =>
-  n.attributes.find((a) =>
-    Option.exists(a.name, (q) => q.local === local && Option.isNone(q.namespace)),
+const attributeValue = (xdmNode: XdmNode, local: string): string | undefined =>
+  xdmNode.attributes.find((value) =>
+    Option.exists(value.name, (qName) => qName.local === local && Option.isNone(qName.namespace)),
   )?.stringValue;
 
-const isTrue = (s: string | undefined, call: Call): boolean => {
-  if (s === undefined) return false;
-  const v = s.trim();
-  if (v === "true" || v === "1") return true;
-  if (v === "false" || v === "0") return false;
-  return invalidXml(`"${s}" is not a boolean`, call);
+const isTrue = (state: string | undefined, call: Call): boolean => {
+  if (state === undefined) return false;
+  const trimText = state.trim();
+  if (trimText === "true" || trimText === "1") return true;
+  if (trimText === "false" || trimText === "0") return false;
+  return invalidXml(`"${state}" is not a boolean`, call);
 };
 
 /** The element children of a map or array, checking that there is only whitespace text besides. */
-const memberElements = (n: XdmNode, call: Call): ReadonlyArray<XdmNode> =>
-  n.children.flatMap((c) => {
-    if (c.kind === "element") return [c];
-    if (c.kind === "text" && c.stringValue.trim() !== "")
-      return invalidXml(`${localName(n)} has text content`, call);
+const memberElements = (xdmNode: XdmNode, call: Call): ReadonlyArray<XdmNode> =>
+  xdmNode.children.flatMap((child) => {
+    if (child.kind === "element") return [child];
+    if (child.kind === "text" && child.stringValue.trim() !== "")
+      return invalidXml(`${localName(xdmNode)} has text content`, call);
     return [];
   });
 
-const writeJson = (n: XdmNode, call: Call, inMap: boolean): string => {
-  if (n.kind === "document") {
-    const [root] = memberElements(n, call);
+const writeJson = (xdmNode: XdmNode, call: Call, inMap: boolean): string => {
+  if (xdmNode.kind === "document") {
+    const [root] = memberElements(xdmNode, call);
     return root === undefined
       ? invalidXml("there is no element", call)
       : writeJson(root, call, false);
   }
-  if (n.kind !== "element" || !isFn(n))
+  if (xdmNode.kind !== "element" || !isFn(xdmNode))
     return invalidXml("an element not in the fn namespace", call);
-  const kind = localName(n);
-  const foreign = n.attributes.some((a) =>
+  const kind = localName(xdmNode);
+  const foreign = xdmNode.attributes.some((value) =>
     Option.exists(
-      a.name,
+      value.name,
       // F&O 3.1 §17.5.3: attributes in no namespace other than these are errors,
       // as are any in the fn namespace; the three are accepted (and ignored)
       // wherever they don't apply.
-      (q) =>
-        Option.contains(q.namespace, Namespaces.fn) ||
-        (Option.isNone(q.namespace) && !["key", "escaped-key", "escaped"].includes(q.local)),
+      (qName) =>
+        Option.contains(qName.namespace, Namespaces.fn) ||
+        (Option.isNone(qName.namespace) &&
+          !["key", "escaped-key", "escaped"].includes(qName.local)),
     ),
   );
   if (foreign) return invalidXml(`an attribute on ${kind} is not allowed`, call);
-  if (inMap && attributeValue(n, "key") === undefined)
+  if (inMap && attributeValue(xdmNode, "key") === undefined)
     return invalidXml("a map member has no key", call);
   const write = writers[kind];
   return write === undefined
     ? invalidXml(`fn:${kind} is not a JSON element`, call)
-    : write(n, call);
+    : write(xdmNode, call);
 };
 
 /** A map member's key, compared by `value` and written as `json`. */
@@ -565,9 +592,9 @@ interface JsonKey {
 }
 
 /** A map member's key: its string value (for comparing keys) and as JSON, an escaped key (`escaped-key`) keeping its escapes. */
-const keyOf = (m: XdmNode, call: Call): JsonKey => {
-  const key = attributeValue(m, "key") ?? "";
-  if (!isTrue(attributeValue(m, "escaped-key"), call))
+const keyOf = (xdmNode: XdmNode, call: Call): JsonKey => {
+  const key = attributeValue(xdmNode, "key") ?? "";
+  if (!isTrue(attributeValue(xdmNode, "escaped-key"), call))
     return { value: key, json: writeString(key) };
   const json = writeEscaped(key, call);
   return { value: jsonString(json.slice(1, -1), defaults, call), json };
@@ -580,40 +607,42 @@ interface Writers {
 }
 
 const writers: Writers = {
-  null: (n, call) =>
-    Arr.isReadonlyArrayEmpty(
-      n.children.filter((c) => c.kind !== "comment" && c.kind !== "processing-instruction"),
+  null: (xdmNode, call) =>
+    Array.isReadonlyArrayEmpty(
+      xdmNode.children.filter(
+        (child) => child.kind !== "comment" && child.kind !== "processing-instruction",
+      ),
     )
       ? "null"
       : invalidXml("null has content", call),
-  boolean: (n, call) => (isTrue(n.stringValue, call) ? "true" : "false"),
-  number: (n, call) => {
-    const v = orElse(
-      () => castAtomic(AtomicValue.string(n.stringValue), AtomicTypes.double).value,
+  boolean: (xdmNode, call) => (isTrue(xdmNode.stringValue, call) ? "true" : "false"),
+  number: (xdmNode, call) => {
+    const atomicData = orElse(
+      () => castAtomic(AtomicValue.string(xdmNode.stringValue), AtomicTypes.double).value,
       Number.NaN,
     );
-    const d = P.isNumber(v) ? v : Number.NaN;
-    return Number.isFinite(d)
-      ? atomicString(AtomicValue.double(d))
-      : invalidXml(`"${n.stringValue}" is not a JSON number`, call);
+    const naN = Predicate.isNumber(atomicData) ? atomicData : Number.NaN;
+    return Number.isFinite(naN)
+      ? atomicString(AtomicValue.double(naN))
+      : invalidXml(`"${xdmNode.stringValue}" is not a JSON number`, call);
   },
-  string: (n, call) => {
-    if (n.children.some((c) => c.kind === "element"))
+  string: (xdmNode, call) => {
+    if (xdmNode.children.some((child) => child.kind === "element"))
       return invalidXml("string has element content", call);
-    return isTrue(attributeValue(n, "escaped"), call)
-      ? writeEscaped(n.stringValue, call)
-      : writeString(n.stringValue);
+    return isTrue(attributeValue(xdmNode, "escaped"), call)
+      ? writeEscaped(xdmNode.stringValue, call)
+      : writeString(xdmNode.stringValue);
   },
-  array: (n, call) =>
-    `[${memberElements(n, call)
-      .map((m) => writeJson(m, call, false))
+  array: (xdmNode, call) =>
+    `[${memberElements(xdmNode, call)
+      .map((memberElement) => writeJson(memberElement, call, false))
       .join(",")}]`,
-  map: (n, call) => {
-    const members = memberElements(n, call);
-    const keys = members.map((m) => keyOf(m, call));
-    if (Arr.dedupe(keys.map((k) => k.value)).length !== keys.length)
+  map: (xdmNode, call) => {
+    const members = memberElements(xdmNode, call);
+    const keys = members.map((member) => keyOf(member, call));
+    if (Array.dedupe(keys.map((key) => key.value)).length !== keys.length)
       return invalidXml("a map has duplicate keys", call);
-    return `{${members.map((m, i) => `${keys[i]?.json ?? '""'}:${writeJson(m, call, true)}`).join(",")}}`;
+    return `{${members.map((member, index) => `${keys[index]?.json ?? '""'}:${writeJson(member, call, true)}`).join(",")}}`;
   },
 };
 
@@ -627,18 +656,18 @@ const line = (depth: number): string => `\n${"  ".repeat(depth)}`;
  * whole, so their punctuation is never taken for structure.
  */
 const indentJson = (compact: string): string => {
-  const pieces = Arr.map(
-    Arr.fromIterable(compact.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]:,]|[^"{}[\]:,]+/gsu)),
+  const pieces = Array.map(
+    Array.fromIterable(compact.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]:,]|[^"{}[\]:,]+/gsu)),
     ([token]) => token,
   );
-  const [, laidOut] = Arr.mapAccum(pieces, 0, (depth, token, i) => {
+  const [, laidOut] = Array.mapAccum(pieces, 0, (depth, token, index) => {
     // An empty map or array stays `{}` / `[]`.
     if (opens(token))
-      return closes(pieces[i + 1])
+      return closes(pieces[index + 1])
         ? ([depth, token] as const)
         : ([depth + 1, token + line(depth + 1)] as const);
     if (closes(token))
-      return opens(pieces[i - 1])
+      return opens(pieces[index - 1])
         ? ([depth, token] as const)
         : ([depth - 1, line(depth - 1) + token] as const);
     if (token === ",") return [depth, token + line(depth)] as const;
@@ -648,10 +677,10 @@ const indentJson = (compact: string): string => {
 };
 
 const xmlToJson = (input: Sequence, options: Options, call: Call): Sequence => {
-  const [n] = input;
-  if (n === undefined) return [];
-  if (!isNode(n)) return invalidXml("not a node", call);
-  const compact = writeJson(n, call, false);
+  const [item] = input;
+  if (item === undefined) return [];
+  if (!isNode(item)) return invalidXml("not a node", call);
+  const compact = writeJson(item, call, false);
   return [AtomicValue.string(options.indent ? indentJson(compact) : compact)];
 };
 

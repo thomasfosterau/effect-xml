@@ -1,11 +1,11 @@
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { Sax, Xml } from "../src/index.ts";
@@ -22,26 +22,32 @@ const parseOk = (input: string, extra?: Xml.ParseOptions) =>
 
 const parseErr = (input: string, extra?: Xml.ParseOptions) =>
   Effect.gen(function* () {
-    const r = yield* Effect.result(Xml.parse(input, { ...options, ...extra }));
-    assert(Result.isFailure(r), "expected a parse error");
-    return r.failure;
+    const result = yield* Effect.result(Xml.parse(input, { ...options, ...extra }));
+
+    assert(Result.isFailure(result), "expected a parse error");
+    return result.failure;
   });
 
 /** Each node as a small object: an element's name, or the kind and data of the rest. */
 const outline = (nodes: ReadonlyArray<Xml.XmlNode>) =>
   nodes.map(
     Match.valueTags({
-      XmlElement: (e) => ({ element: e.name.local, namespace: Option.getOrNull(e.name.namespace) }),
-      XmlText: (t) => ({ XmlText: t.data }),
-      XmlCData: (t) => ({ XmlCData: t.data }),
-      XmlComment: (c) => ({ XmlComment: c.data }),
+      XmlElement: (xmlElement) => ({
+        element: xmlElement.name.local,
+        namespace: Option.getOrNull(xmlElement.name.namespace),
+      }),
+      XmlText: (xmlText) => ({ XmlText: xmlText.data }),
+      XmlCData: (xmlCData) => ({ XmlCData: xmlCData.data }),
+      XmlComment: (xmlComment) => ({ XmlComment: xmlComment.data }),
       XmlProcessingInstruction: (pi) => ({ XmlProcessingInstruction: pi.data }),
     }),
   );
 
 /** An element's attributes as a local name → value record. */
 const attributesOf = (element: Xml.XmlElement) =>
-  R.fromEntries(element.attributes.map((a) => [a.name.local, a.value] as const));
+  Record.fromEntries(
+    element.attributes.map((attribute) => [attribute.name.local, attribute.value] as const),
+  );
 
 /** The SAX events of `input` with `dtd: "internal"`, written one character at a time. */
 const charByChar = (input: string) =>
@@ -51,28 +57,30 @@ const charByChar = (input: string) =>
 const serializeChunks = (chunks: ReadonlyArray<string>) =>
   Stream.fromIterable(chunks).pipe(
     Xml.parseStream(options),
-    Effect.map((d) => Xml.serialize(d.root)),
+    Effect.map((xmlDocument) => Xml.serialize(xmlDocument.root)),
   );
 
 /** A billion-laughs document: ten levels of entities, each ten of the one below, over `body`. */
 const laughs = (body: string) =>
-  `<!DOCTYPE a [<!ENTITY l0 "${body}">${Array.from(
+  `<!DOCTYPE a [<!ENTITY l0 "${body}">${globalThis.Array.from(
     { length: 9 },
-    (_, i) => `<!ENTITY l${i + 1} "${`&l${i};`.repeat(10)}">`,
+    (_, index) => `<!ENTITY l${index + 1} "${`&l${index};`.repeat(10)}">`,
   ).join("")}]><a>&l9;</a>`;
 
-/** `n` elements that take `value` as an attribute default; `&t;` is ten characters. */
-const defaulted = (n: number, value: string) =>
-  `<!DOCTYPE r [<!ENTITY t "0123456789"><!ATTLIST e x CDATA "${value}">]><r>${"<e/>".repeat(n)}</r>`;
+/** `count` elements that take `value` as an attribute default; `&t;` is ten characters. */
+const defaulted = (count: number, value: string) =>
+  `<!DOCTYPE r [<!ENTITY t "0123456789"><!ATTLIST e x CDATA "${value}">]><r>${"<e/>".repeat(count)}</r>`;
 
 /** The limit an error exceeded, or its tag if it is not a `LimitExceeded`. */
-const limit = (e: SaxError): string => (P.isTagged(e, "LimitExceeded") ? e.limit : e._tag);
+const limit = (saxError: SaxError): string =>
+  Predicate.isTagged(saxError, "LimitExceeded") ? saxError.limit : saxError._tag;
 
-/** A DOCTYPE of `n` entities, each wrapping the next in `open` … `close`. */
-const chain = (n: number, open: string, close: string) =>
-  `<!DOCTYPE a [${Array.from(
-    { length: n },
-    (_, i) => `<!ENTITY e${i} "${open}${i + 1 < n ? `&e${i + 1};` : ""}${close}">`,
+/** A DOCTYPE of `count` entities, each wrapping the next in `open` … `close`. */
+const chain = (count: number, open: string, close: string) =>
+  `<!DOCTYPE a [${globalThis.Array.from(
+    { length: count },
+    (_, index) =>
+      `<!ENTITY e${index} "${open}${index + 1 < count ? `&e${index + 1};` : ""}${close}">`,
   ).join("")}]>`;
 
 describe("dtd: internal", () => {
@@ -96,7 +104,7 @@ describe("dtd: internal", () => {
   <!ATTLIST r kind CDATA "default" tok NMTOKEN #IMPLIED>
 ]>
 <r tok="  a  " a="&greeting;">&greeting;! &markup; &amp2;</r>`);
-      expect(Option.map(doc.doctype, (d) => d.name)).toEqual(Option.some("r"));
+      expect(Option.map(doc.doctype, (xmlDoctype) => xmlDoctype.name)).toEqual(Option.some("r"));
       const attrs = attributesOf(doc.root);
       expect(attrs).toEqual({ tok: "a", a: "Hello World", kind: "default" });
       expect(outline(doc.root.children)).toEqual([
@@ -110,8 +118,8 @@ describe("dtd: internal", () => {
 
   it.effect("the default is to ignore the subset", () =>
     Effect.gen(function* () {
-      const e = yield* parseErr(`<!DOCTYPE a [<!ENTITY x "y">]><a>&x;</a>`, { dtd: "ignore" });
-      expect(e._tag).toBe("InvalidEntity");
+      const err = yield* parseErr(`<!DOCTYPE a [<!ENTITY x "y">]><a>&x;</a>`, { dtd: "ignore" });
+      expect(err._tag).toBe("InvalidEntity");
       expect(
         (yield* Xml.parse(`<!DOCTYPE a [<!ATTLIST a k CDATA "v">]><a/>`)).root.attributes,
       ).toEqual([]);
@@ -140,12 +148,17 @@ describe("dtd: internal", () => {
 
   it.effect("defaults appear in declaration order, after the attributes written in the tag", () =>
     Effect.gen(function* () {
-      const n = 48;
-      const decls = Array.from({ length: n }, (_, i) => `a${i} CDATA "v${i}"`).join(" ");
+      const count = 48;
+      const decls = globalThis.Array.from(
+        { length: count },
+        (_, index) => `a${index} CDATA "v${index}"`,
+      ).join(" ");
       const doc = yield* parseOk(`<!DOCTYPE r [<!ATTLIST r ${decls}>]><r written="w"/>`);
-      expect(doc.root.attributes.map((a) => [a.name.qualified, a.value])).toEqual([
+      expect(
+        doc.root.attributes.map((attribute) => [attribute.name.qualified, attribute.value]),
+      ).toEqual([
         ["written", "w"],
-        ...Array.from({ length: n }, (_, i) => [`a${i}`, `v${i}`]),
+        ...globalThis.Array.from({ length: count }, (_, index) => [`a${index}`, `v${index}`]),
       ]);
     }),
   );
@@ -156,7 +169,9 @@ describe("dtd: internal", () => {
         `<!DOCTYPE r [<!ATTLIST r a CDATA "one" b CDATA "two" a CDATA "ignored">` +
           `<!ATTLIST r b CDATA "also ignored" c CDATA "three">]><r/>`,
       );
-      expect(doc.root.attributes.map((a) => [a.name.qualified, a.value])).toEqual([
+      expect(
+        doc.root.attributes.map((attribute) => [attribute.name.qualified, attribute.value]),
+      ).toEqual([
         ["a", "one"],
         ["b", "two"],
         ["c", "three"],
@@ -178,7 +193,9 @@ describe("dtd: internal", () => {
       const doc = yield* parseOk(`<!DOCTYPE a [<!ATTLIST a : CDATA "x" p:q CDATA "y">]><a/>`, {
         namespaces: false,
       });
-      expect(doc.root.attributes.map((a) => [a.name.qualified, a.value])).toEqual([
+      expect(
+        doc.root.attributes.map((attribute) => [attribute.name.qualified, attribute.value]),
+      ).toEqual([
         [":", "x"],
         ["p:q", "y"],
       ]);
@@ -212,20 +229,23 @@ describe("dtd: internal", () => {
       const whole = yield* serializeChunks([input]);
       expect(whole).toBe(`<a><m k="val"/>-val</a>`);
       const chunked = yield* Effect.forEach(
-        Arr.range(1, 12),
+        Array.range(1, 12),
         (size) => serializeChunks(splitEvery(input, size)),
         { concurrency: 1 },
       );
-      expect(chunked).toEqual(Arr.replicate(whole, 12));
+      expect(chunked).toEqual(Array.replicate(whole, 12));
     }),
   );
 
   it.effect("events from a markup entity carry the reference's span", () =>
     Effect.gen(function* () {
       const evs = yield* Sax.collect(`<!DOCTYPE a [<!ENTITY m "<m/>">]><a>&m;</a>`, options);
-      const m = Arr.findFirst(evs, (e) => Sax.isStartElement(e) && e.name === "m");
-      assert(Option.isSome(m), "expected an <m> start tag");
-      expect(m.value.span.start.offset).toBe(`<!DOCTYPE a [<!ENTITY m "<m/>">]><a>`.length);
+      const first = Array.findFirst(
+        evs,
+        (entry) => Sax.isStartElement(entry) && entry.name === "m",
+      );
+      assert(Option.isSome(first), "expected an <m> start tag");
+      expect(first.value.span.start.offset).toBe(`<!DOCTYPE a [<!ENTITY m "<m/>">]><a>`.length);
     }),
   );
 
@@ -367,8 +387,10 @@ describe("dtd: internal", () => {
 
   it.effect("external entities are reported as such", () =>
     Effect.gen(function* () {
-      const e = yield* parseErr(`<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>`);
-      expect(e.message).toContain(`external entity "x" is not supported`);
+      const err = yield* parseErr(
+        `<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>`,
+      );
+      expect(err.message).toContain(`external entity "x" is not supported`);
     }),
   );
 
@@ -378,13 +400,16 @@ describe("dtd: internal", () => {
       // tokens must still resolve each document's entities from its own subset.
       const one = `<!DOCTYPE r [<!ENTITY e "one"><!ENTITY m "<b/>">]><r a="&e;">&e; &m;</r>`;
       const two = `<!DOCTYPE r [<!ENTITY e "two"><!ENTITY m "<i/>">]><r a="&e;">&e; &m;</r>`;
-      const [left, right] = Arr.unzip(
+      const [left, right] = Array.unzip(
         yield* Stream.runCollect(Stream.zip(charByChar(one), charByChar(two))),
       );
       expect(left).toEqual(yield* Stream.runCollect(charByChar(one)));
       expect(right).toEqual(yield* Stream.runCollect(charByChar(two)));
-      expect(right.filter(Sax.isText).map((t) => t.data)).toEqual(["two "]);
-      expect(right.filter(Sax.isStartElement).map((e) => e.name)).toEqual(["r", "i"]);
+      expect(right.filter(Sax.isText).map((text) => text.data)).toEqual(["two "]);
+      expect(right.filter(Sax.isStartElement).map((startElement) => startElement.name)).toEqual([
+        "r",
+        "i",
+      ]);
     }),
   );
 
@@ -446,7 +471,10 @@ describe("dtd: internal", () => {
 
     it.effect("many references to entities with markup parse in linear time", () =>
       Effect.gen(function* () {
-        const entities = Array.from({ length: 3000 }, (_, i) => `<!ENTITY e${i} "<b/>">`).join("");
+        const entities = globalThis.Array.from(
+          { length: 3000 },
+          (_, index) => `<!ENTITY e${index} "<b/>">`,
+        ).join("");
         const start = performance.now();
         const doc = yield* parseOk(`<!DOCTYPE a [${entities}]><a>${"&e0;".repeat(20_000)}</a>`);
         expect(doc.root.children).toHaveLength(20_000);

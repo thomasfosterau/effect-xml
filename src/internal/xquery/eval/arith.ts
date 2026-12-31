@@ -9,7 +9,7 @@
  */
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { AtomicValue } from "../atomic.ts";
 import { atomize, type Sequence } from "../item.ts";
 import { AtomicTypes, derivesFrom, isNumericType, type AtomicType } from "../types.ts";
@@ -34,20 +34,20 @@ export type ArithOp = "+" | "-" | "*" | "div" | "idiv" | "mod";
 
 type Kind = "integer" | "decimal" | "float" | "double";
 
-const kindOf = (t: AtomicType): Kind =>
-  t.primitive === "double"
+const kindOf = (atomicType: AtomicType): Kind =>
+  atomicType.primitive === "double"
     ? "double"
-    : t.primitive === "float"
+    : atomicType.primitive === "float"
       ? "float"
-      : derivesFrom(t, AtomicTypes.integer)
+      : derivesFrom(atomicType, AtomicTypes.integer)
         ? "integer"
         : "decimal";
 
 const ranks: Readonly<Record<Kind, number>> = { integer: 0, decimal: 1, float: 2, double: 3 };
 
-const promoted = (a: AtomicType, b: AtomicType): Kind => {
-  const [x, y] = [kindOf(a), kindOf(b)];
-  return ranks[x] >= ranks[y] ? x : y;
+const promoted = (left: AtomicType, right: AtomicType): Kind => {
+  const [firstKind, secondKind] = [kindOf(left), kindOf(right)];
+  return ranks[firstKind] >= ranks[secondKind] ? firstKind : secondKind;
 };
 
 const divByZero = (offset?: number): never => raise("FOAR0001", "division by zero", offset);
@@ -56,51 +56,69 @@ const divByZero = (offset?: number): never => raise("FOAR0001", "division by zer
 const QUOTIENT_SCALE = 18;
 
 const decimalDivide = (
-  x: BigDecimal.BigDecimal,
-  y: BigDecimal.BigDecimal,
+  firstBigDecimal: BigDecimal.BigDecimal,
+  secondBigDecimal: BigDecimal.BigDecimal,
   offset?: number,
 ): BigDecimal.BigDecimal => {
-  if (BigDecimal.isZero(y)) return divByZero(offset);
-  const q = Option.getOrElse(BigDecimal.divide(x, y), () => divByZero(offset));
-  const scale = Math.max(QUOTIENT_SCALE, x.scale, y.scale);
-  return BigDecimal.normalize(q).scale > scale
-    ? BigDecimal.round(q, { scale, mode: "half-even" })
-    : q;
+  if (BigDecimal.isZero(secondBigDecimal)) return divByZero(offset);
+  const orElse = Option.getOrElse(BigDecimal.divide(firstBigDecimal, secondBigDecimal), () =>
+    divByZero(offset),
+  );
+  const scale = Math.max(QUOTIENT_SCALE, firstBigDecimal.scale, secondBigDecimal.scale);
+  return BigDecimal.normalize(orElse).scale > scale
+    ? BigDecimal.round(orElse, { scale, mode: "half-even" })
+    : orElse;
 };
 
-const integerOf = (d: BigDecimal.BigDecimal): bigint => {
-  const t = BigDecimal.truncate(d);
-  return t.scale >= 0 ? t.value / 10n ** BigInt(t.scale) : t.value * 10n ** BigInt(-t.scale);
+const integerOf = (bigDecimal: BigDecimal.BigDecimal): bigint => {
+  const truncateResult = BigDecimal.truncate(bigDecimal);
+  return truncateResult.scale >= 0
+    ? truncateResult.value / 10n ** BigInt(truncateResult.scale)
+    : truncateResult.value * 10n ** BigInt(-truncateResult.scale);
 };
 
-const integerArith = (op: ArithOp, x: bigint, y: bigint, offset?: number): AtomicValue => {
+const integerArith = (
+  op: ArithOp,
+  xValue: bigint,
+  yValue: bigint,
+  offset?: number,
+): AtomicValue => {
   if (op === "div")
     return AtomicValue.decimal(
-      decimalDivide(BigDecimal.fromBigInt(x), BigDecimal.fromBigInt(y), offset),
+      decimalDivide(BigDecimal.fromBigInt(xValue), BigDecimal.fromBigInt(yValue), offset),
     );
-  if ((op === "idiv" || op === "mod") && y === 0n) return divByZero(offset);
+  if ((op === "idiv" || op === "mod") && yValue === 0n) return divByZero(offset);
   // Conditions, not a table of closures: this runs once per integer operation.
   return AtomicValue.integer(
-    op === "+" ? x + y : op === "-" ? x - y : op === "*" ? x * y : op === "idiv" ? x / y : x % y,
+    op === "+"
+      ? xValue + yValue
+      : op === "-"
+        ? xValue - yValue
+        : op === "*"
+          ? xValue * yValue
+          : op === "idiv"
+            ? xValue / yValue
+            : xValue % yValue,
   );
 };
 
 const decimalArith = (
   op: ArithOp,
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   offset?: number,
 ): AtomicValue => {
-  const x = toDecimal(a, offset);
-  const y = toDecimal(b, offset);
-  if (op === "div") return AtomicValue.decimal(decimalDivide(x, y, offset));
-  if ((op === "idiv" || op === "mod") && BigDecimal.isZero(y)) return divByZero(offset);
-  if (op === "idiv") return AtomicValue.integer(integerOf(decimalDivide(x, y, offset)));
+  const firstDecimal = toDecimal(firstAtomicValue, offset);
+  const secondDecimal = toDecimal(secondAtomicValue, offset);
+  if (op === "div") return AtomicValue.decimal(decimalDivide(firstDecimal, secondDecimal, offset));
+  if ((op === "idiv" || op === "mod") && BigDecimal.isZero(secondDecimal)) return divByZero(offset);
+  if (op === "idiv")
+    return AtomicValue.integer(integerOf(decimalDivide(firstDecimal, secondDecimal, offset)));
   const results: Readonly<Record<"+" | "-" | "*" | "mod", () => BigDecimal.BigDecimal>> = {
-    "+": () => BigDecimal.sum(x, y),
-    "-": () => BigDecimal.subtract(x, y),
-    "*": () => BigDecimal.multiply(x, y),
-    mod: () => BigDecimal.remainderUnsafe(x, y),
+    "+": () => BigDecimal.sum(firstDecimal, secondDecimal),
+    "-": () => BigDecimal.subtract(firstDecimal, secondDecimal),
+    "*": () => BigDecimal.multiply(firstDecimal, secondDecimal),
+    mod: () => BigDecimal.remainderUnsafe(firstDecimal, secondDecimal),
   };
   return AtomicValue.decimal(BigDecimal.normalize(results[op]()));
 };
@@ -108,44 +126,52 @@ const decimalArith = (
 const floatingArith = (
   op: ArithOp,
   kind: Kind,
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   offset?: number,
 ) => {
   // Promotion to xs:float rounds a decimal operand to single precision first.
-  const x = kind === "float" ? Math.fround(toNumber(a)) : toNumber(a);
-  const y = kind === "float" ? Math.fround(toNumber(b)) : toNumber(b);
+  const rounded =
+    kind === "float" ? Math.fround(toNumber(firstAtomicValue)) : toNumber(firstAtomicValue);
+  const yValue =
+    kind === "float" ? Math.fround(toNumber(secondAtomicValue)) : toNumber(secondAtomicValue);
   if (op === "idiv") {
-    if (y === 0) return divByZero(offset);
-    if (!Number.isFinite(x) || Number.isNaN(y))
+    if (yValue === 0) return divByZero(offset);
+    if (!Number.isFinite(rounded) || Number.isNaN(yValue))
       return raise("FOAR0002", "idiv of NaN or an infinity", offset);
-    const q = Math.trunc(x / y);
-    if (!Number.isFinite(q)) return raise("FOAR0002", "the quotient of idiv overflows", offset);
-    return AtomicValue.integer(BigInt(q));
+    const truncated = Math.trunc(rounded / yValue);
+    if (!Number.isFinite(truncated))
+      return raise("FOAR0002", "the quotient of idiv overflows", offset);
+    return AtomicValue.integer(BigInt(truncated));
   }
   const results: Readonly<Record<Exclude<ArithOp, "idiv">, () => number>> = {
-    "+": () => x + y,
-    "-": () => x - y,
-    "*": () => x * y,
-    div: () => x / y,
-    mod: () => x % y,
+    "+": () => rounded + yValue,
+    "-": () => rounded - yValue,
+    "*": () => rounded * yValue,
+    div: () => rounded / yValue,
+    mod: () => rounded % yValue,
   };
-  const r = results[op]();
-  return kind === "float" ? AtomicValue.float(r) : AtomicValue.double(r);
+  const result = results[op]();
+  return kind === "float" ? AtomicValue.float(result) : AtomicValue.double(result);
 };
 
 /** Arithmetic on two numbers, after promotion to their common type. */
 const numericArith = (
   op: ArithOp,
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   offset?: number,
 ): AtomicValue => {
-  const kind = promoted(a.type, b.type);
-  if (kind === "integer" && P.isBigInt(a.value) && P.isBigInt(b.value))
-    return integerArith(op, a.value, b.value, offset);
-  if (kind === "integer" || kind === "decimal") return decimalArith(op, a, b, offset);
-  return floatingArith(op, kind, a, b, offset);
+  const kind = promoted(firstAtomicValue.type, secondAtomicValue.type);
+  if (
+    kind === "integer" &&
+    Predicate.isBigInt(firstAtomicValue.value) &&
+    Predicate.isBigInt(secondAtomicValue.value)
+  )
+    return integerArith(op, firstAtomicValue.value, secondAtomicValue.value, offset);
+  if (kind === "integer" || kind === "decimal")
+    return decimalArith(op, firstAtomicValue, secondAtomicValue, offset);
+  return floatingArith(op, kind, firstAtomicValue, secondAtomicValue, offset);
 };
 
 // -----------------------------------------------------------------------------
@@ -155,31 +181,40 @@ const numericArith = (
 const YM = AtomicTypes.yearMonthDuration;
 const DT = AtomicTypes.dayTimeDuration;
 
-const noArith = (op: ArithOp, a: AtomicValue, b: AtomicValue, offset?: number): never =>
-  raise("XPTY0004", `xs:${a.type.name} ${op} xs:${b.type.name} is not defined`, offset);
+const noArith = (
+  op: ArithOp,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
+  offset?: number,
+): never =>
+  raise(
+    "XPTY0004",
+    `xs:${firstAtomicValue.type.name} ${op} xs:${secondAtomicValue.type.name} is not defined`,
+    offset,
+  );
 
 /** A duration times or divided by a number (months rounded half up, as F&O §8.2.3 says). */
 const scaleDuration = (
   op: ArithOp,
-  d: AtomicValue,
-  n: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   offset?: number,
 ): AtomicValue => {
-  const factor = toNumber(n);
+  const factor = toNumber(secondAtomicValue);
   if (Number.isNaN(factor)) return raise("FOCA0005", "a duration cannot be scaled by NaN", offset);
   if (op === "div" && factor === 0) return raise("FODT0002", "a duration divided by zero", offset);
   if (!Number.isFinite(op === "div" ? 1 / factor : factor))
     return raise("FODT0002", "a duration scaled by an infinity", offset);
-  const parts = durationOf(d);
+  const parts = durationOf(firstAtomicValue);
   if (op === "div" && !Number.isFinite(factor))
-    return durationValue(d.type === YM ? YM : DT, {
+    return durationValue(firstAtomicValue.type === YM ? YM : DT, {
       months: 0n,
       seconds: BigDecimal.fromBigInt(0n),
     });
-  const by = toDecimal(n, offset);
-  const apply = (x: BigDecimal.BigDecimal) =>
-    op === "div" ? decimalDivide(x, by, offset) : BigDecimal.multiply(x, by);
-  if (d.type === YM) {
+  const by = toDecimal(secondAtomicValue, offset);
+  const apply = (bigDecimal: BigDecimal.BigDecimal) =>
+    op === "div" ? decimalDivide(bigDecimal, by, offset) : BigDecimal.multiply(bigDecimal, by);
+  if (firstAtomicValue.type === YM) {
     const months = BigDecimal.round(apply(BigDecimal.fromBigInt(parts.months)), {
       scale: 0,
       mode: "half-ceil",
@@ -191,77 +226,100 @@ const scaleDuration = (
 
 const durationArith = (
   op: ArithOp,
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   offset?: number,
 ): AtomicValue => {
-  const same = a.type === b.type && (a.type === YM || a.type === DT);
-  if (!same) return noArith(op, a, b, offset);
-  const [x, y] = [durationOf(a), durationOf(b)];
+  const same =
+    firstAtomicValue.type === secondAtomicValue.type &&
+    (firstAtomicValue.type === YM || firstAtomicValue.type === DT);
+  if (!same) return noArith(op, firstAtomicValue, secondAtomicValue, offset);
+  const [firstDurationParts, secondDurationParts] = [
+    durationOf(firstAtomicValue),
+    durationOf(secondAtomicValue),
+  ];
   if (op === "div") {
-    const [p, q] =
-      a.type === YM
-        ? [BigDecimal.fromBigInt(x.months), BigDecimal.fromBigInt(y.months)]
-        : [x.seconds, y.seconds];
-    return AtomicValue.decimal(decimalDivide(p, q, offset));
+    const [firstBigDecimal, secondBigDecimal] =
+      firstAtomicValue.type === YM
+        ? [
+            BigDecimal.fromBigInt(firstDurationParts.months),
+            BigDecimal.fromBigInt(secondDurationParts.months),
+          ]
+        : [firstDurationParts.seconds, secondDurationParts.seconds];
+    return AtomicValue.decimal(decimalDivide(firstBigDecimal, secondBigDecimal, offset));
   }
-  if (op !== "+" && op !== "-") return noArith(op, a, b, offset);
-  const s = op === "+" ? 1n : -1n;
-  return durationValue(a.type, {
-    months: x.months + s * y.months,
+  if (op !== "+" && op !== "-") return noArith(op, firstAtomicValue, secondAtomicValue, offset);
+  const scale = op === "+" ? 1n : -1n;
+  return durationValue(firstAtomicValue.type, {
+    months: firstDurationParts.months + scale * secondDurationParts.months,
     seconds:
-      s > 0n ? BigDecimal.sum(x.seconds, y.seconds) : BigDecimal.subtract(x.seconds, y.seconds),
+      scale > 0n
+        ? BigDecimal.sum(firstDurationParts.seconds, secondDurationParts.seconds)
+        : BigDecimal.subtract(firstDurationParts.seconds, secondDurationParts.seconds),
   });
 };
 
 /** Add months to a date, keeping the day within the month it lands in. */
-const addMonths = (p: DateTimeParts, months: bigint): DateTimeParts => {
-  const total = p.year * 12n + BigInt(p.month - 1) + months;
+const addMonths = (dateTimeParts: DateTimeParts, months: bigint): DateTimeParts => {
+  const total = dateTimeParts.year * 12n + BigInt(dateTimeParts.month - 1) + months;
   const year = total >= 0n ? total / 12n : -((-total + 11n) / 12n);
   const month = Number(total - year * 12n) + 1;
-  return { ...p, year, month, day: Math.min(p.day, daysInMonth(year, month)) };
+  return {
+    ...dateTimeParts,
+    year,
+    month,
+    day: Math.min(dateTimeParts.day, daysInMonth(year, month)),
+  };
 };
 
 const temporalPlus = (
-  t: AtomicValue,
-  d: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   negate: boolean,
   offset?: number,
 ): AtomicValue => {
-  const p = Option.getOrElse(partsOf(t), () => noArith("+", t, d, offset));
-  const parts = durationOf(d);
-  const primitive = AtomicTypes[t.type.primitive];
-  if (d.type === YM) {
-    if (primitive === AtomicTypes.time) return noArith("+", t, d, offset);
+  const orElse = Option.getOrElse(partsOf(firstAtomicValue), () =>
+    noArith("+", firstAtomicValue, secondAtomicValue, offset),
+  );
+  const parts = durationOf(secondAtomicValue);
+  const primitive = AtomicTypes[firstAtomicValue.type.primitive];
+  if (secondAtomicValue.type === YM) {
+    if (primitive === AtomicTypes.time)
+      return noArith("+", firstAtomicValue, secondAtomicValue, offset);
     return new AtomicValue(
       primitive,
-      formatParts(primitive, addMonths(p, negate ? -parts.months : parts.months)),
+      formatParts(primitive, addMonths(orElse, negate ? -parts.months : parts.months)),
     );
   }
-  if (d.type !== DT) return noArith("+", t, d, offset);
+  if (secondAtomicValue.type !== DT)
+    return noArith("+", firstAtomicValue, secondAtomicValue, offset);
   const seconds = negate ? BigDecimal.negate(parts.seconds) : parts.seconds;
-  const moved = partsAt(BigDecimal.sum(timelineSeconds({ ...p, tz: p.tz ?? 0 }, 0), seconds), p.tz);
+  const moved = partsAt(
+    BigDecimal.sum(timelineSeconds({ ...orElse, tz: orElse.tz ?? 0 }, 0), seconds),
+    orElse.tz,
+  );
   const keep =
     primitive === AtomicTypes.time ? { ...moved, year: 1972n, month: 12, day: 31 } : moved;
   return new AtomicValue(primitive, formatParts(primitive, keep));
 };
 
 const temporalMinus = (
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   implicit: number,
   offset?: number,
 ): AtomicValue => {
   if (
-    a.type.primitive !== b.type.primitive ||
-    !["dateTime", "date", "time"].includes(a.type.primitive)
+    firstAtomicValue.type.primitive !== secondAtomicValue.type.primitive ||
+    !["dateTime", "date", "time"].includes(firstAtomicValue.type.primitive)
   )
-    return noArith("-", a, b, offset);
-  const [x, y] = [partsOf(a), partsOf(b)];
-  if (Option.isNone(x) || Option.isNone(y)) return noArith("-", a, b, offset);
+    return noArith("-", firstAtomicValue, secondAtomicValue, offset);
+  const [firstOption, secondOption] = [partsOf(firstAtomicValue), partsOf(secondAtomicValue)];
+  if (Option.isNone(firstOption) || Option.isNone(secondOption))
+    return noArith("-", firstAtomicValue, secondAtomicValue, offset);
   const seconds = BigDecimal.subtract(
-    timelineSeconds(x.value, implicit),
-    timelineSeconds(y.value, implicit),
+    timelineSeconds(firstOption.value, implicit),
+    timelineSeconds(secondOption.value, implicit),
   );
   const difference = { months: 0n, seconds };
   // A difference beyond the supported durations is a date and time overflow, not a duration one.
@@ -270,44 +328,51 @@ const temporalMinus = (
   return durationValue(DT, difference);
 };
 
-const isScalable = (t: AtomicType): boolean => t === YM || t === DT;
+const isScalable = (atomicType: AtomicType): boolean => atomicType === YM || atomicType === DT;
 
-const isDateOrTime = (t: AtomicType): boolean =>
-  t.primitive === "dateTime" || t.primitive === "date" || t.primitive === "time";
+const isDateOrTime = (atomicType: AtomicType): boolean =>
+  atomicType.primitive === "dateTime" ||
+  atomicType.primitive === "date" ||
+  atomicType.primitive === "time";
 
 /** Arithmetic where an operand is a date, time or duration. */
 const temporalArith = (
   op: ArithOp,
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   implicit: number,
   offset?: number,
 ) => {
-  const [da, db] = [isDuration(a.type), isDuration(b.type)];
-  if (da && db) return durationArith(op, a, b, offset);
+  const [da, db] = [isDuration(firstAtomicValue.type), isDuration(secondAtomicValue.type)];
+  if (da && db) return durationArith(op, firstAtomicValue, secondAtomicValue, offset);
   // Only xs:yearMonthDuration and xs:dayTimeDuration scale (F&O 3.1 §8.2.3, §8.2.4).
-  if (isScalable(a.type) && isNumericType(b.type) && (op === "*" || op === "div"))
-    return scaleDuration(op, a, b, offset);
-  if (isScalable(b.type) && isNumericType(a.type) && op === "*")
-    return scaleDuration(op, b, a, offset);
+  if (
+    isScalable(firstAtomicValue.type) &&
+    isNumericType(secondAtomicValue.type) &&
+    (op === "*" || op === "div")
+  )
+    return scaleDuration(op, firstAtomicValue, secondAtomicValue, offset);
+  if (isScalable(secondAtomicValue.type) && isNumericType(firstAtomicValue.type) && op === "*")
+    return scaleDuration(op, secondAtomicValue, firstAtomicValue, offset);
   // Durations are added to and subtracted from dateTimes, dates and times only (§9.7).
-  if (isDateOrTime(a.type) && db && (op === "+" || op === "-"))
-    return temporalPlus(a, b, op === "-", offset);
-  if (da && isDateOrTime(b.type) && op === "+") return temporalPlus(b, a, false, offset);
-  if (isTemporal(a.type) && isTemporal(b.type) && op === "-")
-    return temporalMinus(a, b, implicit, offset);
-  return noArith(op, a, b, offset);
+  if (isDateOrTime(firstAtomicValue.type) && db && (op === "+" || op === "-"))
+    return temporalPlus(firstAtomicValue, secondAtomicValue, op === "-", offset);
+  if (da && isDateOrTime(secondAtomicValue.type) && op === "+")
+    return temporalPlus(secondAtomicValue, firstAtomicValue, false, offset);
+  if (isTemporal(firstAtomicValue.type) && isTemporal(secondAtomicValue.type) && op === "-")
+    return temporalMinus(firstAtomicValue, secondAtomicValue, implicit, offset);
+  return noArith(op, firstAtomicValue, secondAtomicValue, offset);
 };
 
 /** One operand of an arithmetic operator: empty, or one atomic value with `xs:untypedAtomic` cast to `xs:double`. */
-const operand = (s: Sequence, offset?: number): AtomicValue | undefined => {
-  const atoms = unwrap(atomize(s), offset);
+const operand = (sequence: Sequence, offset?: number): AtomicValue | undefined => {
+  const atoms = unwrap(atomize(sequence), offset);
   if (atoms.length > 1)
     return raise("XPTY0004", "an arithmetic operand must be a single value", offset);
-  const [a] = atoms;
-  return a !== undefined && a.type === AtomicTypes.untypedAtomic
-    ? castAtomic(a, AtomicTypes.double, undefined, offset)
-    : a;
+  const [atomicValue] = atoms;
+  return atomicValue !== undefined && atomicValue.type === AtomicTypes.untypedAtomic
+    ? castAtomic(atomicValue, AtomicTypes.double, undefined, offset)
+    : atomicValue;
 };
 
 /** An arithmetic expression's value: empty if either operand is. */
@@ -318,26 +383,27 @@ export const arithmetic = (
   implicitTimezone: number,
   offset?: number,
 ): Sequence => {
-  const a = operand(left, offset);
-  const b = operand(right, offset);
-  if (a === undefined || b === undefined) return [];
-  if (isNumericType(a.type) && isNumericType(b.type)) return [numericArith(op, a, b, offset)];
-  return [temporalArith(op, a, b, implicitTimezone, offset)];
+  const firstAtomicValue = operand(left, offset);
+  const secondAtomicValue = operand(right, offset);
+  if (firstAtomicValue === undefined || secondAtomicValue === undefined) return [];
+  if (isNumericType(firstAtomicValue.type) && isNumericType(secondAtomicValue.type))
+    return [numericArith(op, firstAtomicValue, secondAtomicValue, offset)];
+  return [temporalArith(op, firstAtomicValue, secondAtomicValue, implicitTimezone, offset)];
 };
 
 /** Unary minus or plus. */
 export const unary = (op: "+" | "-", operandValue: Sequence, offset?: number): Sequence => {
-  const a = operand(operandValue, offset);
-  if (a === undefined) return [];
-  if (!isNumericType(a.type))
-    return raise("XPTY0004", `unary ${op} needs a number, not xs:${a.type.name}`, offset);
-  if (op === "+") return [a];
-  const v = a.value;
-  if (P.isBigInt(v)) return [AtomicValue.integer(-v)];
-  if (BigDecimal.isBigDecimal(v)) return [AtomicValue.decimal(BigDecimal.negate(v))];
+  const atomicValue = operand(operandValue, offset);
+  if (atomicValue === undefined) return [];
+  if (!isNumericType(atomicValue.type))
+    return raise("XPTY0004", `unary ${op} needs a number, not xs:${atomicValue.type.name}`, offset);
+  if (op === "+") return [atomicValue];
+  const value = atomicValue.value;
+  if (Predicate.isBigInt(value)) return [AtomicValue.integer(-value)];
+  if (BigDecimal.isBigDecimal(value)) return [AtomicValue.decimal(BigDecimal.negate(value))];
   return [
-    a.type.primitive === "float"
-      ? AtomicValue.float(-toNumber(a))
-      : AtomicValue.double(-toNumber(a)),
+    atomicValue.type.primitive === "float"
+      ? AtomicValue.float(-toNumber(atomicValue))
+      : AtomicValue.double(-toNumber(atomicValue)),
   ];
 };

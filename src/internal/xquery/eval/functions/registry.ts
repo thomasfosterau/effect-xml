@@ -8,7 +8,7 @@
  * changes. A name the static context knows (`parser/builtins.ts`) but no
  * library implements yet compiles, and fails when it is called.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -87,13 +87,13 @@ type Table = HashMap.HashMap<string, ReadonlyArray<Builtin>>;
 
 const build = (): Table => {
   const types = HashMap.fromIterable(
-    Arr.dedupe(libraries.flat().flatMap((spec) => Arr.append(spec.params, spec.result))).map(
+    Array.dedupe(libraries.flat().flatMap((spec) => Array.append(spec.params, spec.result))).map(
       (text) => [text, parseType(text)] as const,
     ),
   );
   const typeOf = (text: string): SeqType =>
     Option.getOrElse(HashMap.get(types, text), () => parseType(text));
-  return Arr.reduce(
+  return Array.reduce(
     libraries.flat(),
     HashMap.empty<string, ReadonlyArray<Builtin>>(),
     (table, spec) => {
@@ -126,12 +126,15 @@ export const lookupBuiltin = (
   registry ??= build();
   const candidates = Option.getOrElse(HashMap.get(registry, `{${uri}}${local}`), () => []);
   return Option.fromUndefinedOr(
-    candidates.find((b) =>
-      b.spec.variadic === true ? arity >= b.spec.params.length : b.spec.params.length === arity,
+    candidates.find((candidate) =>
+      candidate.spec.variadic === true
+        ? arity >= candidate.spec.params.length
+        : candidate.spec.params.length === arity,
     ),
   );
 };
 
 /** The parameter type of a built-in's `i`th argument (a variadic function's last type repeats). */
-export const paramType = (b: Builtin, i: number): SeqType =>
-  b.signature.params[Math.min(i, b.signature.params.length - 1)] ?? b.signature.result;
+export const paramType = (builtin: Builtin, index: number): SeqType =>
+  builtin.signature.params[Math.min(index, builtin.signature.params.length - 1)] ??
+  builtin.signature.result;

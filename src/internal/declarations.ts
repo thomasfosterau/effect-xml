@@ -22,7 +22,7 @@ import { QNameGrammar } from "./names.ts";
 const whitespace = " \t\r\n";
 
 /** `S ::= (#x20 | #x9 | #xD | #xA)+` */
-const S = Token.takeWhile(whitespace, { min: 1 }).pipe(Parser.expected("whitespace"));
+const parser = Token.takeWhile(whitespace, { min: 1 }).pipe(Parser.expected("whitespace"));
 
 /** `S?` */
 const S0 = Token.takeWhile(whitespace);
@@ -68,7 +68,7 @@ const YesNo = Parser.alt(
 
 /** `S 'version' Eq ('"' VersionNum '"' | "'" VersionNum "'")` */
 const VersionInfo = Parser.preceded(
-  S,
+  parser,
   keyword(
     "version",
     Parser.preceded(
@@ -80,7 +80,7 @@ const VersionInfo = Parser.preceded(
 
 /** `S 'encoding' Eq ('"' EncName '"' | "'" EncName "'")` */
 const EncodingDecl = Parser.preceded(
-  S,
+  parser,
   keyword(
     "encoding",
     Parser.preceded(
@@ -92,7 +92,7 @@ const EncodingDecl = Parser.preceded(
 
 /** `S 'standalone' Eq (("'" ('yes' | 'no') "'") | ('"' ('yes' | 'no') '"'))` */
 const SDDecl = Parser.preceded(
-  S,
+  parser,
   keyword(
     "standalone",
     Parser.preceded(
@@ -116,6 +116,7 @@ const XmlDeclarationRest: Parser.Parser<XmlDeclarationBody> = Parser.gen(functio
   const standalone = yield* Parser.optional(SDDecl);
   yield* S0;
   yield* Parser.cut(Token.literal("?>"));
+
   return {
     _tag: "XmlDeclaration" as const,
     version,
@@ -153,7 +154,7 @@ const PITarget = Parser.flatMap(Parser.peek(Name), (name) =>
 
 /** `(S (Char* - (Char* '?>' Char*)))? '?>'` */
 const PIRest: Parser.Parser<string> = Parser.terminated(
-  Parser.alt(Parser.preceded(S, Token.takeUntil("?>")), Parser.succeed("")),
+  Parser.alt(Parser.preceded(parser, Token.takeUntil("?>")), Parser.succeed("")),
   Parser.cut(Token.literal("?>")),
 );
 
@@ -165,6 +166,7 @@ export const processingInstruction: Parser.Parser<XmlDeclarationBody | Processin
     const target = yield* PITarget;
     if (target === "xml") return yield* XmlDeclarationRest;
     const data = yield* PIRest;
+
     return { _tag: "ProcessingInstruction" as const, target, data };
   }).pipe(Parser.context("processing instruction"));
 
@@ -173,7 +175,7 @@ export const processingInstruction: Parser.Parser<XmlDeclarationBody | Processin
 // -----------------------------------------------------------------------------
 
 /** `SystemLiteral ::= ('"' [^"]* '"') | ("'" [^']* "'")` */
-export const SystemLiteral: Parser.Parser<string> = quoted((q) => Token.takeTill(q)).pipe(
+export const SystemLiteral: Parser.Parser<string> = quoted((query) => Token.takeTill(query)).pipe(
   Parser.expected("system literal"),
 );
 
@@ -186,8 +188,8 @@ const pubidChars = (quote: '"' | "'") => [
 ];
 
 /** `PubidLiteral ::= '"' PubidChar* '"' | "'" (PubidChar - "'")* "'"` */
-export const PubidLiteral: Parser.Parser<string> = quoted((q) =>
-  Token.takeWhile(pubidChars(q)),
+export const PubidLiteral: Parser.Parser<string> = quoted((query) =>
+  Token.takeWhile(pubidChars(query)),
 ).pipe(Parser.expected("public identifier"));
 
 interface ExternalId {
@@ -199,13 +201,13 @@ interface ExternalId {
 export const ExternalID: Parser.Parser<ExternalId> = Parser.alt(
   keyword(
     "SYSTEM",
-    Parser.preceded(S, SystemLiteral).pipe(
+    Parser.preceded(parser, SystemLiteral).pipe(
       Parser.map((systemId) => ({ publicId: null, systemId })),
     ),
   ),
   keyword(
     "PUBLIC",
-    Parser.seq(Parser.preceded(S, PubidLiteral), Parser.preceded(S, SystemLiteral)).pipe(
+    Parser.seq(Parser.preceded(parser, PubidLiteral), Parser.preceded(parser, SystemLiteral)).pipe(
       Parser.map(([publicId, systemId]) => ({ publicId, systemId })),
     ),
   ),
@@ -262,12 +264,13 @@ export interface DoctypeBody {
  */
 export const doctype: Parser.Parser<DoctypeBody> = Parser.gen(function* () {
   yield* Token.literal("DOCTYPE");
-  yield* S;
+  yield* parser;
   const name = yield* Parser.cut(Name.pipe(Parser.expected("document type name")));
-  const externalId = yield* Parser.optional(Parser.preceded(S, ExternalID));
+  const externalId = yield* Parser.optional(Parser.preceded(parser, ExternalID));
   yield* S0;
   const subset = yield* Parser.optional(InternalSubset);
   yield* Parser.cut(Token.literal(">"));
+
   return {
     name,
     publicId: externalId?.publicId ?? null,

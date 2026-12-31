@@ -1,7 +1,7 @@
 import * as Option from "effect/Option";
 import { describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
@@ -65,7 +65,7 @@ describe("Xml.parse({ recover: true })", () => {
         `<a x="1" x="2" p:y="3" q:y="4" xmlns:p="urn:n" xmlns:q="urn:n"/>`,
       )).root;
       expect(root.attribute("x")).toEqual(Option.some("1"));
-      expect(root.attributes.map((a) => a.name.qualified)).toStrictEqual([
+      expect(root.attributes.map((attribute) => attribute.name.qualified)).toStrictEqual([
         "x",
         "p:y",
         "xmlns:p",
@@ -112,11 +112,11 @@ describe("Xml.parse({ recover: true })", () => {
       const input = `<doc><p>one<p>two</doc><extra a="1">x</extra>tail<!--c-->`;
       const whole = Xml.serializeDocument(yield* recover(input));
       yield* Effect.forEach(
-        Arr.range(1, input.length),
+        Array.range(1, input.length),
         (size) =>
           Effect.gen(function* () {
-            const chunks = Arr.makeBy(Math.ceil(input.length / size), (i) =>
-              input.slice(i * size, i * size + size),
+            const chunks = Array.makeBy(Math.ceil(input.length / size), (index) =>
+              input.slice(index * size, index * size + size),
             );
             const doc = yield* Stream.fromIterable(chunks).pipe(Xml.parseStream({ recover: true }));
             expect(Xml.serializeDocument(doc)).toBe(whole);

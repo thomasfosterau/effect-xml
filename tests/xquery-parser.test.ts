@@ -14,16 +14,16 @@ import { XQuery } from "../src/index.ts";
 
 /** Compile an XQuery module, which must succeed. */
 const expectQuery = (query: string, options?: XQuery.CompileOptions): XQuery.Query => {
-  const r = XQuery.compile(query, options);
-  assert(Result.isSuccess(r), Result.isFailure(r) ? r.failure.message : "");
-  return r.success;
+  const result = XQuery.compile(query, options);
+  assert(Result.isSuccess(result), Result.isFailure(result) ? result.failure.message : "");
+  return result.success;
 };
 
 /** Compile an XPath expression, which must succeed. */
 const expectXPath = (expression: string, options?: XQuery.CompileOptions): XQuery.Query => {
-  const r = XQuery.XPath.compile(expression, options);
-  assert(Result.isSuccess(r), Result.isFailure(r) ? r.failure.message : "");
-  return r.success;
+  const result = XQuery.XPath.compile(expression, options);
+  assert(Result.isSuccess(result), Result.isFailure(result) ? result.failure.message : "");
+  return result.success;
 };
 
 /** Compile a query (XPath with `xpath`), which must fail with `code`. */
@@ -32,18 +32,18 @@ const expectError = (
   code: string,
   options?: XQuery.CompileOptions & { readonly xpath?: boolean },
 ): XQuery.XQueryError => {
-  const r =
+  const result =
     options?.xpath === true ? XQuery.XPath.compile(query, options) : XQuery.compile(query, options);
-  assert(Result.isFailure(r), `expected ${code} for ${query}`);
-  expect(r.failure.code.local, r.failure.message).toBe(code);
-  return r.failure;
+  assert(Result.isFailure(result), `expected ${code} for ${query}`);
+  expect(result.failure.code.local, result.failure.message).toBe(code);
+  return result.failure;
 };
 
 /** The body of a main module, or the XPath expression. */
-const body = (q: XQuery.Query) => {
-  if (q.language === "XPath") return q.expr;
-  assert(q.module._tag === "Main");
-  return q.module.body;
+const body = (query: XQuery.Query) => {
+  if (query.language === "XPath") return query.expr;
+  assert(query.module._tag === "Main");
+  return query.module.body;
 };
 
 /** The body of an XQuery main module. */
@@ -370,9 +370,9 @@ describe("types", () => {
 
 describe("static errors", () => {
   it("XPST0003 carries the offset of the problem and says what was expected", () => {
-    const e = expectError("for $x in (1, 2) retrun $x", "XPST0003");
-    expect(e.offset).toBe(17);
-    expect(e.description).toContain('"return"');
+    const error = expectError("for $x in (1, 2) retrun $x", "XPST0003");
+    expect(error.offset).toBe(17);
+    expect(error.description).toContain('"return"');
   });
 
   it("XPST0081, XPST0008 and XPST0017", () => {
@@ -417,11 +417,11 @@ describe("static errors", () => {
   });
 
   it("the static context records the prolog's settings", () => {
-    const q = expectQuery(
+    const query = expectQuery(
       "declare boundary-space preserve; declare default element namespace 'urn:e'; declare namespace p = 'urn:p'; 1",
     );
-    expect(q.context.boundarySpace).toBe("preserve");
-    expect(q.context.defaultElementNamespace).toBe("urn:e");
-    expect(Option.getOrNull(HashMap.get(q.context.namespaces, "p"))).toBe("urn:p");
+    expect(query.context.boundarySpace).toBe("preserve");
+    expect(query.context.defaultElementNamespace).toBe("urn:e");
+    expect(Option.getOrNull(HashMap.get(query.context.namespaces, "p"))).toBe("urn:p");
   });
 });

@@ -32,8 +32,10 @@ const reservedFunctionNames: HashSet.HashSet<string> = /*#__PURE__*/ HashSet.mak
 );
 
 /** Whether `n` is a reserved function name: unprefixed, and in the list of A.3. */
-export const isReserved = (n: EQName): boolean =>
-  Option.isNone(n.prefix) && Option.isNone(n.uri) && HashSet.has(reservedFunctionNames, n.local);
+export const isReserved = (eqName: EQName): boolean =>
+  Option.isNone(eqName.prefix) &&
+  Option.isNone(eqName.uri) &&
+  HashSet.has(reservedFunctionNames, eqName.local);
 
 /** What the clause and prolog grammars share with the expression grammar. */
 export interface Shared {

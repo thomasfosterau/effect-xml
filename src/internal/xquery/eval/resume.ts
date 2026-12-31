@@ -32,11 +32,11 @@ export const fetchFor = (
 ): Effect.Effect<void, XQueryError> => {
   return Option.match(resolver, {
     onNone: () => Effect.fail(xqueryError("FODC0002", `${urisOf(suspended)} is not available`)),
-    onSome: (r) =>
+    onSome: (resourceResolver) =>
       Effect.forEach(
         HashMap.values(suspended.requests),
         (request) =>
-          fetchWith(r, request).pipe(
+          fetchWith(resourceResolver, request).pipe(
             Effect.result,
             Effect.map((fetched) => resources.set(resourceKey(request), fetched)),
           ),

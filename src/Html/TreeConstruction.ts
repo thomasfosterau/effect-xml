@@ -71,6 +71,7 @@ export const buildDocument = <E, R>(
       Effect.gen(function* () {
         const state = Tree.start(resolveLimits(limits), options?.scripting ?? false);
         yield* acceptAll(events, (ev) => Tree.accept(state, ev));
+
         return Tree.finish(state);
       }),
     options?.limits,
@@ -122,13 +123,13 @@ class Coupled {
     const failed = tryDrive(() => {
       // One token at a time, so the builder can switch raw text off in between.
       for (let outs = lexer.pull(); outs !== null; outs = lexer.pull()) {
-        for (const o of outs) {
-          if (isFault(o)) continue; // HTML mode never faults
-          const limit = guard.event(o);
+        for (const out of outs) {
+          if (isFault(out)) continue; // HTML mode never faults
+          const limit = guard.event(out);
           if (limit !== null) return limit;
           // The lexer's event is the builder's input unless a whitespace
           // policy rewrites (or drops) text.
-          const ev = plainText ? o : convertLexEvent(o, opts);
+          const ev = plainText ? out : convertLexEvent(out, opts);
           if (ev !== null) Tree.accept(state, ev);
           lexer.suppressRawText = currentIsForeignContent(state);
         }

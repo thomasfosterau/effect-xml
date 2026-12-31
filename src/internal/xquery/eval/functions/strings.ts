@@ -6,9 +6,9 @@
  *
  * Positions and lengths count characters (code points), not UTF-16 units.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { AtomicValue } from "../../atomic.ts";
 import { stringValue, type Sequence } from "../../item.ts";
 import { AtomicTypes } from "../../types.ts";
@@ -28,24 +28,24 @@ import { analyzeString, compileRegex, matches, replace, tokenize } from "./regex
 import { arg, atomOf, atomsOf, bool, chars, int, isEmpty, str, text } from "./values.ts";
 
 /** Whether a code point is an XML 1.0 `Char`. */
-const isXmlChar = (c: bigint): boolean =>
-  c === 0x9n ||
-  c === 0xan ||
-  c === 0xdn ||
-  (c >= 0x20n && c <= 0xd7ffn) ||
-  (c >= 0xe000n && c <= 0xfffdn) ||
-  (c >= 0x10000n && c <= 0x10ffffn);
+const isXmlChar = (code: bigint): boolean =>
+  code === 0x9n ||
+  code === 0xan ||
+  code === 0xdn ||
+  (code >= 0x20n && code <= 0xd7ffn) ||
+  (code >= 0xe000n && code <= 0xfffdn) ||
+  (code >= 0x10000n && code <= 0x10ffffn);
 
 const codepointsToString = (args: ReadonlyArray<Sequence>, call: Call): Sequence =>
   str(
     atomsOf(arg(args, 0))
-      .map((a) => {
-        const c = P.isBigInt(a.value) ? a.value : -1n;
-        return isXmlChar(c)
-          ? String.fromCodePoint(Number(c))
+      .map((atomicValue) => {
+        const value = Predicate.isBigInt(atomicValue.value) ? atomicValue.value : -1n;
+        return isXmlChar(value)
+          ? String.fromCodePoint(Number(value))
           : raise(
               "FOCH0001",
-              `${String(a.value)} is not the code point of an XML character`,
+              `${String(atomicValue.value)} is not the code point of an XML character`,
               call.offset,
             );
       })
@@ -58,27 +58,29 @@ const substring = (source: string, start: number, length: number): string => {
   const to = from + Math.round(length);
   if (Number.isNaN(from) || Number.isNaN(to)) return "";
   return chars(source)
-    .filter((_, i) => i + 1 >= from && i + 1 < to)
+    .filter((_, index) => index + 1 >= from && index + 1 < to)
     .join("");
 };
 
 /** XML whitespace, as `fn:normalize-space` takes it. */
-const normalizeSpace = (s: string): string => s.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "");
+const normalizeSpace = (state: string): string =>
+  state.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "");
 
-const normalizeUnicode = (s: string, form: string, call: Call): string => {
-  const f = form.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "").toUpperCase();
-  if (f === "") return s;
-  if (f === "NFC" || f === "NFD" || f === "NFKC" || f === "NFKD") return s.normalize(f);
+const normalizeUnicode = (state: string, form: string, call: Call): string => {
+  const upperCase = form.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "").toUpperCase();
+  if (upperCase === "") return state;
+  if (upperCase === "NFC" || upperCase === "NFD" || upperCase === "NFKC" || upperCase === "NFKD")
+    return state.normalize(upperCase);
   return raise("FOCH0003", `the normalization form ${form} is not supported`, call.offset);
 };
 
-const translate = (s: string, map: string, trans: string): string => {
+const translate = (state: string, map: string, trans: string): string => {
   const from = chars(map);
   const to = chars(trans);
-  return chars(s)
-    .map((c) => {
-      const i = from.indexOf(c);
-      return i < 0 ? c : (to[i] ?? "");
+  return chars(state)
+    .map((char) => {
+      const found = from.indexOf(char);
+      return found < 0 ? char : (to[found] ?? "");
     })
     .join("");
 };
@@ -87,34 +89,41 @@ const translate = (s: string, map: string, trans: string): string => {
 const substringMatch = (
   name: string,
   anchor: Anchor,
-  f: (s: string, found: Option.Option<Span>) => Sequence,
+  transform: (s: string, found: Option.Option<Span>) => Sequence,
 ): ReadonlyArray<BuiltinSpec> =>
   [2, 3].map((arity): BuiltinSpec => ({
     name,
     params: arity === 2 ? ["xs:string?", "xs:string?"] : ["xs:string?", "xs:string?", "xs:string"],
     result: name.includes("substring") ? "xs:string" : "xs:boolean",
     impl: (args, call) => {
-      const s = text(arg(args, 0));
-      return f(s, collationArg(args, 2, call).find(s, text(arg(args, 1)), anchor));
+      const textText = text(arg(args, 0));
+      return transform(
+        textText,
+        collationArg(args, 2, call).find(textText, text(arg(args, 1)), anchor),
+      );
     },
   }));
 
 /** `%XX` for each UTF-8 byte of a character. */
-const percentEncode = (c: string): string =>
-  Arr.fromIterable(new TextEncoder().encode(c))
-    .map((b) => `%${b.toString(16).toUpperCase().padStart(2, "0")}`)
+const percentEncode = (character: string): string =>
+  Array.fromIterable(new TextEncoder().encode(character))
+    .map((bound) => `%${bound.toString(16).toUpperCase().padStart(2, "0")}`)
     .join("");
 
-const escapeUri = (s: string, keep: (c: string) => boolean): string =>
-  chars(s)
-    .map((c) => (keep(c) ? c : percentEncode(c)))
+const escapeUri = (state: string, keep: (c: string) => boolean): string =>
+  chars(state)
+    .map((char) => (keep(char) ? char : percentEncode(char)))
     .join("");
 
 /** Printable ASCII, U+0020 to U+007E. */
-const printable = (c: string): boolean => c >= " " && c <= "~";
+const printable = (character: string): boolean => character >= " " && character <= "~";
 
-const regexArgs = (args: ReadonlyArray<Sequence>, i: number, call: Call) =>
-  compileRegex(text(arg(args, i)), args.length > i + 1 ? text(arg(args, i + 1)) : "", call.offset);
+const regexArgs = (args: ReadonlyArray<Sequence>, index: number, call: Call) =>
+  compileRegex(
+    text(arg(args, index)),
+    args.length > index + 1 ? text(arg(args, index + 1)) : "",
+    call.offset,
+  );
 
 /** A regex function at its two arities, with and without flags. */
 const withFlags = (
@@ -149,13 +158,13 @@ const regexFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["xs:string?"],
     result: "xs:string*",
     impl: (args) => {
-      const s = normalizeSpace(text(arg(args, 0)));
-      return s === "" ? [] : s.split(" ").map((t) => AtomicValue.string(t));
+      const space = normalizeSpace(text(arg(args, 0)));
+      return space === "" ? [] : space.split(" ").map((part) => AtomicValue.string(part));
     },
   },
   ...withFlags("fn:tokenize", ["xs:string?", "xs:string"], "xs:string*", (args, call) =>
-    tokenize(text(arg(args, 0)), regexArgs(args, 1, call), call.offset).map((t) =>
-      AtomicValue.string(t),
+    tokenize(text(arg(args, 0)), regexArgs(args, 1, call), call.offset).map((target) =>
+      AtomicValue.string(target),
     ),
   ),
   ...withFlags("fn:analyze-string", ["xs:string?", "xs:string"], "element()", (args, call) => [
@@ -164,14 +173,14 @@ const regexFunctions: ReadonlyArray<BuiltinSpec> = [
 ];
 
 const containsToken = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
-  const c = collationArg(args, 2, call);
+  const collation = collationArg(args, 2, call);
   const token = text(arg(args, 1)).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
   return bool(
     token !== "" &&
-      atomsOf(arg(args, 0)).some((a) =>
-        unwrap(stringValue(a))
+      atomsOf(arg(args, 0)).some((atomicValue) =>
+        unwrap(stringValue(atomicValue))
           .split(/[\t\n\r ]+/)
-          .some((t) => c.compare(t, token) === 0),
+          .some((part) => collation.compare(part, token) === 0),
       ),
   );
 };
@@ -182,19 +191,23 @@ const containsToken = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
  * comparison (UCA, over `Intl.Collator`, which gives no sort keys) has none:
  * `err:FOCH0004`, as F&O allows.
  */
-const collationKey = (s: string, c: Collation, call: Call): Sequence => [
+const collationKey = (state: string, collation: Collation, call: Call): Sequence => [
   new AtomicValue(
     AtomicTypes.base64Binary,
     new Uint8Array(
       chars(
-        Option.match(c.key, {
+        Option.match(collation.key, {
           onNone: () =>
-            raise("FOCH0004", `the collation ${c.uri} cannot produce collation keys`, call.offset),
-          onSome: (key) => key(s),
+            raise(
+              "FOCH0004",
+              `the collation ${collation.uri} cannot produce collation keys`,
+              call.offset,
+            ),
+          onSome: (key) => key(state),
         }),
       ).flatMap((ch) => {
-        const n = ch.codePointAt(0) ?? 0;
-        return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+        const codePoint = ch.codePointAt(0) ?? 0;
+        return [(codePoint >> 16) & 0xff, (codePoint >> 8) & 0xff, codePoint & 0xff];
       }),
     ),
   ),
@@ -219,7 +232,7 @@ export const strings: ReadonlyArray<BuiltinSpec> = [
     name: "fn:string-to-codepoints",
     params: ["xs:string?"],
     result: "xs:integer*",
-    impl: (args) => chars(text(arg(args, 0))).flatMap((c) => int(c.codePointAt(0) ?? 0)),
+    impl: (args) => chars(text(arg(args, 0))).flatMap((char) => int(char.codePointAt(0) ?? 0)),
   },
   {
     name: "fn:compare",
@@ -308,11 +321,11 @@ export const strings: ReadonlyArray<BuiltinSpec> = [
   ...substringMatch("fn:contains", "first", (_, found) => bool(Option.isSome(found))),
   ...substringMatch("fn:starts-with", "start", (_, found) => bool(Option.isSome(found))),
   ...substringMatch("fn:ends-with", "end", (_, found) => bool(Option.isSome(found))),
-  ...substringMatch("fn:substring-before", "first", (s, found) =>
-    str(Option.match(found, { onNone: () => "", onSome: (m) => s.slice(0, m.start) })),
+  ...substringMatch("fn:substring-before", "first", (state, found) =>
+    str(Option.match(found, { onNone: () => "", onSome: (span) => state.slice(0, span.start) })),
   ),
-  ...substringMatch("fn:substring-after", "first", (s, found) =>
-    str(Option.match(found, { onNone: () => "", onSome: (m) => s.slice(m.end) })),
+  ...substringMatch("fn:substring-after", "first", (state, found) =>
+    str(Option.match(found, { onNone: () => "", onSome: (span) => state.slice(span.end) })),
   ),
   ...regexFunctions,
   {
@@ -350,14 +363,20 @@ export const strings: ReadonlyArray<BuiltinSpec> = [
     name: "fn:encode-for-uri",
     params: ["xs:string?"],
     result: "xs:string",
-    impl: (args) => str(escapeUri(text(arg(args, 0)), (c) => /^[A-Za-z0-9\-_.~]$/.test(c))),
+    impl: (args) =>
+      str(escapeUri(text(arg(args, 0)), (character) => /^[A-Za-z0-9\-_.~]$/.test(character))),
   },
   {
     name: "fn:iri-to-uri",
     params: ["xs:string?"],
     result: "xs:string",
     impl: (args) =>
-      str(escapeUri(text(arg(args, 0)), (c) => printable(c) && !/^[ <>"{}|\\^`]$/.test(c))),
+      str(
+        escapeUri(
+          text(arg(args, 0)),
+          (character) => printable(character) && !/^[ <>"{}|\\^`]$/.test(character),
+        ),
+      ),
   },
   {
     name: "fn:escape-html-uri",

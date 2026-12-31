@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { HTML_NS, SVG_NS } from "../../Html/Namespaces.ts";
 import type { HtmlElement, HtmlNamespace, HtmlNode } from "../../Html/Node.ts";
@@ -7,7 +7,7 @@ import { type MElement, type MNode, isElementNode, isHtmlTemplate } from "./work
 
 /** Are all of `children` final nodes (none a working element)? */
 const isFrozen = (children: ReadonlyArray<MNode>): children is ReadonlyArray<HtmlNode> =>
-  !Arr.some(children, isElementNode);
+  !Array.some(children, isElementNode);
 
 /** The {@link HtmlNamespace} of a namespace URI. */
 const namespaceOf = (ns: string): HtmlNamespace =>
@@ -46,11 +46,11 @@ export const freeze = (root: MNode): HtmlNode => {
     const el = elements[depth];
     if (el === undefined) break;
     const children = el.children;
-    let i = positions[depth] ?? 0;
-    let next = children[i];
-    while (next !== undefined && !isElementNode(next)) next = children[++i];
+    let position = positions[depth] ?? 0;
+    let next = children[position];
+    while (next !== undefined && !isElementNode(next)) next = children[++position];
     if (next !== undefined) {
-      positions[depth] = i;
+      positions[depth] = position;
       elements[++depth] = next;
       positions[depth] = 0;
       continue;

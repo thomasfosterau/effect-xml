@@ -1,7 +1,7 @@
 /**
  * Compiling XML Schema documents into a {@link Model}.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HashSet from "effect/HashSet";
@@ -111,10 +111,10 @@ const scheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
 /** Collapse `.` and `..` segments of a `/`-separated path. */
 const normalizePath = (path: string): string =>
-  Arr.reduce(path.split("/"), Arr.empty<string>(), (out, segment, i) =>
-    segment === "." && i > 0
+  Array.reduce(path.split("/"), Array.empty<string>(), (out, segment, index) =>
+    segment === "." && index > 0
       ? out
-      : segment === ".." && Arr.isReadonlyArrayNonEmpty(out) && out.at(-1) !== ".."
+      : segment === ".." && Array.isReadonlyArrayNonEmpty(out) && out.at(-1) !== ".."
         ? out.slice(0, -1)
         : [...out, segment],
   ).join("/");
@@ -166,8 +166,8 @@ const referencesOf = (
 ): Result.Result<ReadonlyArray<Pending>, XsdSchemaError> => {
   const own = ownNamespace(doc.root);
   const tns = own === "" ? (doc.chameleon ?? "") : own;
-  const located = Arr.getSomes(
-    Arr.map(Arr.filter(doc.root.elements, isReference), (el) =>
+  const located = Array.getSomes(
+    Array.map(Array.filter(doc.root.elements, isReference), (el) =>
       Option.map(el.attributeNS(Option.none(), "schemaLocation"), (location) =>
         Result.map(resolveLocation(doc.location, location.trim()), (resolved): Pending => ({
           location: Option.some(resolved),
@@ -241,7 +241,8 @@ export const compile = <E = never, R = never>(
       (text) =>
         parse(text).pipe(
           Effect.mapError(
-            (e) => new XsdSchemaError({ reason: e.message, location: pending.location }),
+            (saxError) =>
+              new XsdSchemaError({ reason: saxError.message, location: pending.location }),
           ),
           Effect.map((doc) => ({
             location: pending.location,
@@ -250,14 +251,14 @@ export const compile = <E = never, R = never>(
           })),
         ),
     );
-  const keyOf = (p: Pending) =>
-    `${Option.getOrElse(p.location, () => "")}\u0000${p.chameleon ?? ""}`;
+  const keyOf = (pending: Pending) =>
+    `${Option.getOrElse(pending.location, () => "")}\u0000${pending.chameleon ?? ""}`;
   const gather = (
     todo: ReadonlyArray<Pending>,
     done: ReadonlyArray<SchemaDocument>,
     seen: HashSet.HashSet<string>,
   ): Effect.Effect<ReadonlyArray<SchemaDocument>, XsdSchemaError | E, R> =>
-    Arr.matchLeft(todo, {
+    Array.matchLeft(todo, {
       onEmpty: () => Effect.succeed(done),
       onNonEmpty: (head, tail) =>
         HashSet.has(seen, keyOf(head))

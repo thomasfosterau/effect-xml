@@ -12,11 +12,11 @@
  * evaluation ({@link Run}), so a FLWOR re-entered by a recursive call keeps
  * its tuples apart.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { AtomicValue, atomicString } from "../atomic.ts";
 import { atomize, effectiveBooleanValue, type Item, type Sequence } from "../item.ts";
 import type {
@@ -44,21 +44,26 @@ type CompileExpr = (e: ExprT, scope: Scope) => Code;
 
 const empty: Sequence = [];
 
-const ebv = (s: Sequence, offset: number): boolean => unwrap(effectiveBooleanValue(s), offset);
+const ebv = (sequence: Sequence, offset: number): boolean =>
+  unwrap(effectiveBooleanValue(sequence), offset);
 
-const integerValue = (n: number): Sequence => [AtomicValue.integer(BigInt(n))];
+const integerValue = (count: number): Sequence => [AtomicValue.integer(BigInt(count))];
 
-const seqTypeOf = (t: SequenceTypeT, scope: Scope): SeqType =>
-  sequenceType(t, (n, k) => resolve(scope, n, k));
+const seqTypeOf = (target: SequenceTypeT, scope: Scope): SeqType =>
+  sequenceType(target, (eqName, nameKind) => resolve(scope, eqName, nameKind));
 
-const optionalType = (t: Option.Option<SequenceTypeT>, scope: Scope): SeqType | undefined =>
-  Option.getOrUndefined(Option.map(t, (x) => seqTypeOf(x, scope)));
+const optionalType = (option: Option.Option<SequenceTypeT>, scope: Scope): SeqType | undefined =>
+  Option.getOrUndefined(Option.map(option, (item) => seqTypeOf(item, scope)));
 
 /** A value checked against a variable's declared type: `err:XPTY0004` if it doesn't match. */
-export const checkType = <S extends Held>(t: SeqType | undefined, v: S, offset: number): S =>
-  t === undefined || heldMatches(t, v)
-    ? v
-    : raise("XPTY0004", `a value does not match ${t.text}`, offset);
+export const checkType = <S extends Held>(
+  seqType: SeqType | undefined,
+  value: S,
+  offset: number,
+): S =>
+  seqType === undefined || heldMatches(seqType, value)
+    ? value
+    : raise("XPTY0004", `a value does not match ${seqType.text}`, offset);
 
 /** A binding of `for`, `some` or `every`: its sequence's code, its slot and its declared type. */
 export interface Bound {
@@ -72,18 +77,18 @@ export interface Bound {
 
 /** Compile a `for`, `some` or `every` binding, and bind its variables. */
 export const bindFor = (
-  b: ForBinding,
+  forBinding: ForBinding,
   scope: Scope,
   compileExpr: CompileExpr,
 ): readonly [Scope, Bound] => {
-  const items = asLazy(compileExpr(b.in, scope));
-  const type = optionalType(b.type, scope);
-  const [s1, slot] = bindLocal(scope, b.name);
-  const [s2, position] = Option.match(b.position, {
+  const items = asLazy(compileExpr(forBinding.in, scope));
+  const type = optionalType(forBinding.type, scope);
+  const [s1, slot] = bindLocal(scope, forBinding.name);
+  const [s2, position] = Option.match(forBinding.position, {
     onNone: (): readonly [Scope, number | undefined] => [s1, undefined],
-    onSome: (p) => bindLocal(s1, p),
+    onSome: (eqName) => bindLocal(s1, eqName),
   });
-  return [s2, { items, slot, position, type, allowingEmpty: b.allowingEmpty }];
+  return [s2, { items, slot, position, type, allowingEmpty: forBinding.allowingEmpty }];
 };
 
 // -----------------------------------------------------------------------------
@@ -129,16 +134,16 @@ const gatherItems = (items: Held, step: (item: Item, index: number) => void): vo
   let at = 0;
   suspending(
     () => {
-      iterate(items, (item, i) => {
-        at = i;
-        step(item, i);
+      iterate(items, (item, index) => {
+        at = index;
+        step(item, index);
         return true;
       });
     },
     (suspended) =>
       gatherRest(suspended, at, (run) =>
-        iterate(sliceOf(items, BigInt(at + 1), heldSize(items)), (item, i) =>
-          run(() => step(item, at + 1 + i)),
+        iterate(sliceOf(items, BigInt(at + 1), heldSize(items)), (item, index) =>
+          run(() => step(item, at + 1 + index)),
         ),
       ),
   );
@@ -151,14 +156,14 @@ const streaming = (next: Stage, each: (ctx: Ctx, run: Run) => void): Stage => ({
 });
 
 const forStage = (
-  b: ForBinding,
+  forBinding: ForBinding,
   scope: Scope,
   slots: ReadonlyArray<number>,
   rest: Rest,
-  c: Compiling,
+  compiling: Compiling,
   offset: number,
 ): Stage => {
-  const [inner, bound] = bindFor(b, scope, c.compileExpr);
+  const [inner, bound] = bindFor(forBinding, scope, compiling.compileExpr);
   const next = rest(inner, [
     ...slots,
     bound.slot,
@@ -170,9 +175,9 @@ const forStage = (
     if (bound.position !== undefined) ctx.frame[bound.position] = integerValue(0);
     next.tuple(ctx, run);
   };
-  const bind = (ctx: Ctx, run: Run, item: Item, i: number): void => {
+  const bind = (ctx: Ctx, run: Run, item: Item, index: number): void => {
     ctx.frame[bound.slot] = checkType(bound.type, [item], offset);
-    if (bound.position !== undefined) ctx.frame[bound.position] = integerValue(i + 1);
+    if (bound.position !== undefined) ctx.frame[bound.position] = integerValue(index + 1);
     next.tuple(ctx, run);
   };
   return streaming(next, (ctx, run) => {
@@ -181,12 +186,12 @@ const forStage = (
       emptyTuple(ctx, run);
       return;
     }
-    gatherItems(items, (item, i) => bind(ctx, run, item, i));
+    gatherItems(items, (item, index) => bind(ctx, run, item, index));
   });
 };
 
 const letStage = (
-  b: {
+  second: {
     readonly name: ForBinding["name"];
     readonly type: Option.Option<SequenceTypeT>;
     readonly value: ExprT;
@@ -194,12 +199,12 @@ const letStage = (
   scope: Scope,
   slots: ReadonlyArray<number>,
   rest: Rest,
-  c: Compiling,
+  compiling: Compiling,
   offset: number,
 ): Stage => {
-  const code = asLazy(c.compileExpr(b.value, scope));
-  const type = optionalType(b.type, scope);
-  const [inner, slot] = bindLocal(scope, b.name);
+  const code = asLazy(compiling.compileExpr(second.value, scope));
+  const type = optionalType(second.type, scope);
+  const [inner, slot] = bindLocal(scope, second.name);
   const next = rest(inner, [...slots, slot]);
   return streaming(next, (ctx, run) => {
     ctx.frame[slot] = checkType(type, code(ctx), offset);
@@ -215,11 +220,11 @@ const chainBindings = <B>(
   rest: Rest,
   one: (b: B, s: Scope, slots: ReadonlyArray<number>, r: Rest) => Stage,
 ): Stage => {
-  const go = (i: number, s: Scope, bound: ReadonlyArray<number>): Stage => {
-    const b = bindings[i];
-    return b === undefined
-      ? rest(s, bound)
-      : one(b, s, bound, (next, more) => go(i + 1, next, more));
+  const go = (index: number, state: Scope, bound: ReadonlyArray<number>): Stage => {
+    const binding = bindings[index];
+    return binding === undefined
+      ? rest(state, bound)
+      : one(binding, state, bound, (next, more) => go(index + 1, next, more));
   };
   return go(0, scope, slots);
 };
@@ -229,16 +234,16 @@ const countStage = (
   scope: Scope,
   slots: ReadonlyArray<number>,
   rest: Rest,
-  c: Compiling,
+  compiling: Compiling,
 ): Stage => {
   const [inner, slot] = bindLocal(scope, name);
-  const index = c.indices.counts;
-  c.indices.counts += 1;
+  const index = compiling.indices.counts;
+  compiling.indices.counts += 1;
   const next = rest(inner, [...slots, slot]);
   return streaming(next, (ctx, run) => {
-    const n = (run.counts[index] ?? 0) + 1;
-    run.counts[index] = n;
-    ctx.frame[slot] = integerValue(n);
+    const sum = (run.counts[index] ?? 0) + 1;
+    run.counts[index] = sum;
+    ctx.frame[slot] = integerValue(sum);
     next.tuple(ctx, run);
   });
 };
@@ -263,47 +268,51 @@ const bindOptional = (
 ): readonly [Scope, number | undefined] =>
   Option.match(name, {
     onNone: (): readonly [Scope, number | undefined] => [scope, undefined],
-    onSome: (n) => bindLocal(scope, n),
+    onSome: (eqName) => bindLocal(scope, eqName),
   });
 
-const condition = (cond: ConditionT, scope: Scope, c: Compiling): readonly [Scope, Condition] => {
+const condition = (
+  cond: ConditionT,
+  scope: Scope,
+  compiling: Compiling,
+): readonly [Scope, Condition] => {
   const [s1, current] = bindOptional(scope, cond.vars.current);
   const [s2, position] = bindOptional(s1, cond.vars.position);
   const [s3, previous] = bindOptional(s2, cond.vars.previous);
   const [s4, next] = bindOptional(s3, cond.vars.next);
-  return [s4, { current, position, previous, next, when: c.compileExpr(cond.when, s4) }];
+  return [s4, { current, position, previous, next, when: compiling.compileExpr(cond.when, s4) }];
 };
 
 const conditionSlots = (cond: Condition): ReadonlyArray<number> =>
-  [cond.current, cond.position, cond.previous, cond.next].filter((s) => s !== undefined);
+  [cond.current, cond.position, cond.previous, cond.next].filter((start) => start !== undefined);
 
-/** Bind a condition's variables for the item at index `i`. */
-const setCondition = (ctx: Ctx, cond: Condition, items: Sequence, i: number): void => {
-  const at = (j: number): Sequence => {
-    const item = items[j];
+/** Bind a condition's variables for the item at index `index`. */
+const setCondition = (ctx: Ctx, cond: Condition, items: Sequence, index: number): void => {
+  const at = (innerIndex: number): Sequence => {
+    const item = items[innerIndex];
     return item === undefined ? empty : [item];
   };
-  if (cond.current !== undefined) ctx.frame[cond.current] = at(i);
-  if (cond.position !== undefined) ctx.frame[cond.position] = integerValue(i + 1);
-  if (cond.previous !== undefined) ctx.frame[cond.previous] = at(i - 1);
-  if (cond.next !== undefined) ctx.frame[cond.next] = at(i + 1);
+  if (cond.current !== undefined) ctx.frame[cond.current] = at(index);
+  if (cond.position !== undefined) ctx.frame[cond.position] = integerValue(index + 1);
+  if (cond.previous !== undefined) ctx.frame[cond.previous] = at(index - 1);
+  if (cond.next !== undefined) ctx.frame[cond.next] = at(index + 1);
 };
 
 const windowStage = (
-  w: WindowT,
+  window: WindowT,
   scope: Scope,
   slots: ReadonlyArray<number>,
   rest: Rest,
-  c: Compiling,
+  compiling: Compiling,
 ): Stage => {
-  const code = c.compileExpr(w.in, scope);
-  const type = optionalType(w.type, scope);
-  const [afterStart, start] = condition(w.start, scope, c);
-  const [afterEnd, end] = Option.match(w.end, {
+  const code = compiling.compileExpr(window.in, scope);
+  const type = optionalType(window.type, scope);
+  const [afterStart, start] = condition(window.start, scope, compiling);
+  const [afterEnd, end] = Option.match(window.end, {
     onNone: (): readonly [Scope, Condition | undefined] => [afterStart, undefined],
-    onSome: (e) => condition(e, afterStart, c),
+    onSome: (windowCondition) => condition(windowCondition, afterStart, compiling),
   });
-  const [inner, slot] = bindLocal(afterEnd, w.name);
+  const [inner, slot] = bindLocal(afterEnd, window.name);
   const next = rest(inner, [
     ...slots,
     ...conditionSlots(start),
@@ -313,47 +322,52 @@ const windowStage = (
   return streaming(next, (ctx, run) => {
     const items = code(ctx);
     const last = items.length - 1;
-    const startsAt = (i: number): boolean => {
-      setCondition(ctx, start, items, i);
-      return ebv(start.when(ctx), w.offset);
+    const startsAt = (index: number): boolean => {
+      setCondition(ctx, start, items, index);
+      return ebv(start.when(ctx), window.offset);
     };
-    const endsAt = (s: number, e: number): boolean => {
+    const endsAt = (value: number, amount: number): boolean => {
       if (end === undefined) return false;
-      setCondition(ctx, start, items, s);
-      setCondition(ctx, end, items, e);
-      return ebv(end.when(ctx), w.offset);
+      setCondition(ctx, start, items, value);
+      setCondition(ctx, end, items, amount);
+      return ebv(end.when(ctx), window.offset);
     };
-    const emit = (s: number, e: number): void => {
-      setCondition(ctx, start, items, s);
-      if (end !== undefined) setCondition(ctx, end, items, e);
-      ctx.frame[slot] = checkType(type, items.slice(s, e + 1), w.offset);
+    const emit = (value: number, amount: number): void => {
+      setCondition(ctx, start, items, value);
+      if (end !== undefined) setCondition(ctx, end, items, amount);
+      ctx.frame[slot] = checkType(type, items.slice(value, amount + 1), window.offset);
       next.tuple(ctx, run);
     };
     /** The window starting at `s`: up to where its end condition first holds, or to the last item. */
-    const fromStart = (s: number): number => {
-      const found = Iterable.findFirst(Iterable.range(s, last), (j) => endsAt(s, j));
-      const e = Option.getOrElse(found, () => -1);
-      if (e >= 0) emit(s, e);
-      else if (!w.onlyEnd) emit(s, last);
-      return e >= 0 ? e + 1 : items.length;
+    const fromStart = (value: number): number => {
+      const found = Iterable.findFirst(Iterable.range(value, last), (innerIndex) =>
+        endsAt(value, innerIndex),
+      );
+      const orElse = Option.getOrElse(found, () => -1);
+      if (orElse >= 0) emit(value, orElse);
+      else if (!window.onlyEnd) emit(value, last);
+      return orElse >= 0 ? orElse + 1 : items.length;
     };
-    if (w.sliding) {
-      items.forEach((_, s) => {
-        if (startsAt(s)) fromStart(s);
+    if (window.sliding) {
+      items.forEach((_, index) => {
+        if (startsAt(index)) fromStart(index);
       });
       return;
     }
     if (end !== undefined) {
       // A tumbling window: the next one may start only after this one ends.
-      items.reduce((free, _, i) => (i >= free && startsAt(i) ? fromStart(i) : free), 0);
+      items.reduce(
+        (free, _, index) => (index >= free && startsAt(index) ? fromStart(index) : free),
+        0,
+      );
       return;
     }
     // Without an end condition, a tumbling window ends where the next one starts.
-    const starts = Arr.filter(
-      Arr.makeBy(items.length, (i) => i),
+    const starts = Array.filter(
+      Array.makeBy(items.length, (index) => index),
       startsAt,
     );
-    gatherMap(starts, (s, k) => emit(s, (starts[k + 1] ?? items.length) - 1));
+    gatherMap(starts, (value, position) => emit(value, (starts[position + 1] ?? items.length) - 1));
   });
 };
 
@@ -374,14 +388,17 @@ const collationOfSpec = (
 /** A key of `order by` or `group by`: at most one atomic value, `xs:untypedAtomic` as `xs:string`. */
 const keyOf = (value: Sequence, what: string, offset: number): AtomicValue | undefined => {
   const atoms = unwrap(atomize(value), offset);
-  const [a] = atoms;
+  const [atomicValue] = atoms;
   if (atoms.length > 1)
     return raise("XPTY0004", `${what} must be at most one atomic value`, offset);
-  if (a === undefined) return undefined;
-  return a.type === AtomicTypes.untypedAtomic ? AtomicValue.string(atomicString(a)) : a;
+  if (atomicValue === undefined) return undefined;
+  return atomicValue.type === AtomicTypes.untypedAtomic
+    ? AtomicValue.string(atomicString(atomicValue))
+    : atomicValue;
 };
 
-const isNaNKey = (a: AtomicValue): boolean => P.isNumber(a.value) && Number.isNaN(a.value);
+const isNaNKey = (atomicValue: AtomicValue): boolean =>
+  Predicate.isNumber(atomicValue.value) && Number.isNaN(atomicValue.value);
 
 interface OrderKey {
   readonly code: Code;
@@ -391,55 +408,59 @@ interface OrderKey {
 }
 
 /** Where a key sorts by kind: the empty sequence first or last, NaN next to it. */
-const rank = (a: AtomicValue | undefined, emptyGreatest: boolean): number => {
-  if (a === undefined) return emptyGreatest ? 3 : 0;
-  if (isNaNKey(a)) return emptyGreatest ? 2 : 1;
+const rank = (atomicValue: AtomicValue | undefined, emptyGreatest: boolean): number => {
+  if (atomicValue === undefined) return emptyGreatest ? 3 : 0;
+  if (isNaNKey(atomicValue)) return emptyGreatest ? 2 : 1;
   return emptyGreatest ? 1 : 2;
 };
 
 const compareKeys = (
   keys: ReadonlyArray<OrderKey>,
-  x: Collected,
-  y: Collected,
+  firstCollected: Collected,
+  secondCollected: Collected,
   tz: number,
   offset: number,
 ): number =>
-  keys.reduce((c, key, i) => {
-    if (c !== 0) return c;
-    const a = x.keys[i];
-    const b = y.keys[i];
-    const ra = rank(a, key.emptyGreatest);
-    const rb = rank(b, key.emptyGreatest);
-    const d =
-      ra !== rb || a === undefined || b === undefined || isNaNKey(a) || isNaNKey(b)
+  keys.reduce((total, key, index) => {
+    if (total !== 0) return total;
+    const firstKey = firstCollected.keys[index];
+    const secondKey = secondCollected.keys[index];
+    const ra = rank(firstKey, key.emptyGreatest);
+    const rb = rank(secondKey, key.emptyGreatest);
+    const difference =
+      ra !== rb ||
+      firstKey === undefined ||
+      secondKey === undefined ||
+      isNaNKey(firstKey) ||
+      isNaNKey(secondKey)
         ? ra - rb
-        : orderCompare(a, b, tz, offset, key.collation.compare);
-    return key.descending ? -d : d;
+        : orderCompare(firstKey, secondKey, tz, offset, key.collation.compare);
+    return key.descending ? -difference : difference;
   }, 0);
 
 const orderStage = (
-  o: Extract<ClauseT, { readonly _tag: "OrderBy" }>,
+  orderBy: Extract<ClauseT, { readonly _tag: "OrderBy" }>,
   scope: Scope,
   slots: ReadonlyArray<number>,
   rest: Rest,
-  c: Compiling,
+  compiling: Compiling,
 ): Stage => {
   const context = scope.statics.context;
-  const keys = o.specs.map((s: OrderSpec): OrderKey => ({
-    code: c.compileExpr(s.expr, scope),
-    descending: s.descending,
-    emptyGreatest: Option.getOrElse(s.emptyGreatest, () => context.emptyOrder === "greatest"),
-    collation: collationOfSpec(s.collation, context, o.offset),
+  const keys = orderBy.specs.map((spec: OrderSpec): OrderKey => ({
+    code: compiling.compileExpr(spec.expr, scope),
+    descending: spec.descending,
+    emptyGreatest: Option.getOrElse(spec.emptyGreatest, () => context.emptyOrder === "greatest"),
+    collation: collationOfSpec(spec.collation, context, orderBy.offset),
   }));
-  const index = c.indices.collected;
-  c.indices.collected += 1;
+  const index = compiling.indices.collected;
+  compiling.indices.collected += 1;
   const next = rest(scope, slots);
   return {
     tuple: (ctx, run) => {
       const collected = (run.collected[index] ??= []);
       collected.push({
-        values: slots.map((s) => ctx.frame[s] ?? empty),
-        keys: keys.map((k) => keyOf(k.code(ctx), "an order by key", o.offset)),
+        values: slots.map((slot) => ctx.frame[slot] ?? empty),
+        keys: keys.map((key) => keyOf(key.code(ctx), "an order by key", orderBy.offset)),
       });
     },
     end: (ctx, run) => {
@@ -448,10 +469,10 @@ const orderStage = (
       const tz = ctx.dyn.implicitTimezone;
       // `Array.prototype.sort` is stable, so `stable order by` needs nothing more.
       gatherMap(
-        collected.toSorted((x, y) => compareKeys(keys, x, y, tz, o.offset)),
-        (t) => {
-          slots.forEach((s, i) => {
-            ctx.frame[s] = t.values[i] ?? empty;
+        collected.toSorted((left, right) => compareKeys(keys, left, right, tz, orderBy.offset)),
+        (target) => {
+          slots.forEach((slot, position) => {
+            ctx.frame[slot] = target.values[position] ?? empty;
           });
           next.tuple(ctx, run);
         },
@@ -468,19 +489,19 @@ const orderStage = (
  * §3.12.4: `eq`, NaN equal to NaN, the implicit timezone for values without
  * one) always share one, so only keys in the same bucket are compared.
  */
-const groupingBucket = (a: AtomicValue | undefined, collation: Collation): string =>
-  a === undefined ? "()" : equalityBucket(a, collation.bucket);
+const groupingBucket = (atomicValue: AtomicValue | undefined, collation: Collation): string =>
+  atomicValue === undefined ? "()" : equalityBucket(atomicValue, collation.bucket);
 
 /** Whether two grouping keys, each at most one atomic value, are equal for grouping. */
 const sameGroupingKey = (
-  a: AtomicValue | undefined,
-  b: AtomicValue | undefined,
+  firstAtomicValue: AtomicValue | undefined,
+  secondAtomicValue: AtomicValue | undefined,
   implicitTimezone: number,
   collation: Collation,
 ): boolean =>
-  a === undefined || b === undefined
-    ? a === b
-    : atomicDeepEqual(a, b, implicitTimezone, collation.compare);
+  firstAtomicValue === undefined || secondAtomicValue === undefined
+    ? firstAtomicValue === secondAtomicValue
+    : atomicDeepEqual(firstAtomicValue, secondAtomicValue, implicitTimezone, collation.compare);
 
 /** A group: the tuples whose grouping keys are equal, and the first one's keys. */
 interface Group {
@@ -501,27 +522,27 @@ interface GroupingVar {
 }
 
 const groupStage = (
-  g: Extract<ClauseT, { readonly _tag: "GroupBy" }>,
+  groupBy: Extract<ClauseT, { readonly _tag: "GroupBy" }>,
   scope: Scope,
   slots: ReadonlyArray<number>,
   rest: Rest,
-  c: Compiling,
+  compiling: Compiling,
 ): Stage => {
   const context = scope.statics.context;
   // `group by $k := e` is `let $k := e` before the grouping: every value first, then the names.
-  const [inner, lets] = g.specs.reduce<readonly [Scope, ReadonlyArray<GroupingLet>]>(
+  const [inner, lets] = groupBy.specs.reduce<readonly [Scope, ReadonlyArray<GroupingLet>]>(
     ([sc, acc], spec) =>
       Option.match(spec.value, {
         onNone: () => [sc, acc],
-        onSome: (v) => {
-          const value = c.compileExpr(v, sc);
+        onSome: (innerValue) => {
+          const value = compiling.compileExpr(innerValue, sc);
           const [next, slot] = bindLocal(sc, spec.name);
           return [next, [...acc, { slot, value }]];
         },
       }),
     [scope, []],
   );
-  const vars = g.specs.map((spec): GroupingVar => {
+  const vars = groupBy.specs.map((spec): GroupingVar => {
     const bound = HashMap.get(inner.vars, clark(resolve(inner, spec.name, "variable")));
     const slot =
       Option.isSome(bound) && bound.value.kind === "local"
@@ -530,64 +551,78 @@ const groupStage = (
     return {
       slot,
       type: optionalType(spec.type, inner),
-      collation: collationOfSpec(spec.collation, context, g.offset),
+      collation: collationOfSpec(spec.collation, context, groupBy.offset),
     };
   });
-  const all = Arr.dedupe([...slots, ...lets.map((l) => l.slot), ...vars.map((v) => v.slot)]);
-  const grouping = vars.map((v) => v.slot);
-  const index = c.indices.collected;
-  c.indices.collected += 1;
+  const all = Array.dedupe([
+    ...slots,
+    ...lets.map((groupingLet) => groupingLet.slot),
+    ...vars.map((groupingVar) => groupingVar.slot),
+  ]);
+  const grouping = vars.map((groupingVar) => groupingVar.slot);
+  const index = compiling.indices.collected;
+  compiling.indices.collected += 1;
   const next = rest(inner, all);
   return {
     tuple: (ctx, run) => {
-      lets.forEach((l) => {
-        ctx.frame[l.slot] = l.value(ctx);
+      lets.forEach((groupingLet) => {
+        ctx.frame[groupingLet.slot] = groupingLet.value(ctx);
       });
-      const keys = vars.map((v) => {
-        const atoms = unwrap(atomize(toArray(ctx.frame[v.slot] ?? empty, g.offset)), g.offset);
-        checkType(v.type, atoms, g.offset);
-        return keyOf(atoms, "a grouping key", g.offset);
+      const keys = vars.map((groupingVar) => {
+        const atoms = unwrap(
+          atomize(toArray(ctx.frame[groupingVar.slot] ?? empty, groupBy.offset)),
+          groupBy.offset,
+        );
+        checkType(groupingVar.type, atoms, groupBy.offset);
+        return keyOf(atoms, "a grouping key", groupBy.offset);
       });
-      (run.collected[index] ??= []).push({ values: all.map((s) => ctx.frame[s] ?? empty), keys });
+      (run.collected[index] ??= []).push({
+        values: all.map((start) => ctx.frame[start] ?? empty),
+        keys,
+      });
     },
     end: (ctx, run) => {
       const collected = run.collected[index] ?? [];
       run.collected[index] = [];
       const timezone = ctx.dyn.implicitTimezone;
-      const plain = collationFor(codepointCollation, Option.none(), g.offset);
-      const collationAt = (i: number): Collation => vars[i]?.collation ?? plain;
+      const plain = collationFor(codepointCollation, Option.none(), groupBy.offset);
+      const collationAt = (position: number): Collation => vars[position]?.collation ?? plain;
       const groups = collected.reduce(
-        (acc, t) => {
-          const keys = t.keys;
-          const id = keys.map((k, i) => groupingBucket(k, collationAt(i))).join("\u0000");
+        (acc, target) => {
+          const keys = target.keys;
+          const id = keys
+            .map((key, position) => groupingBucket(key, collationAt(position)))
+            .join("\u0000");
           const candidates = Option.getOrElse(HashMap.get(acc.byBucket, id), () => []);
           const known = candidates.find((group) =>
-            keys.every((k, i) => sameGroupingKey(k, group.keys[i], timezone, collationAt(i))),
+            keys.every((key, position) =>
+              sameGroupingKey(key, group.keys[position], timezone, collationAt(position)),
+            ),
           );
-          if (known !== undefined) known.members.push(t);
+          if (known !== undefined) known.members.push(target);
           else {
-            const group: Group = { keys, members: [t] };
+            const group: Group = { keys, members: [target] };
             acc.order.push(group);
             acc.byBucket = HashMap.set(acc.byBucket, id, [...candidates, group]);
           }
           return acc;
         },
         {
-          order: Arr.empty<Group>(),
+          order: Array.empty<Group>(),
           byBucket: HashMap.empty<string, ReadonlyArray<Group>>(),
         },
       ).order;
       gatherMap(groups, ({ members }) => {
         const [first] = members;
-        all.forEach((s, i) => {
-          const k = grouping.indexOf(s);
-          const key = k >= 0 ? first?.keys[k] : undefined;
-          ctx.frame[s] =
-            k >= 0
+        all.forEach((start, position) => {
+          const found = grouping.indexOf(start);
+          const key = found >= 0 ? first?.keys[found] : undefined;
+          ctx.frame[start] =
+            found >= 0
               ? key === undefined
                 ? empty
                 : [key]
-              : concat(members.map((m) => m.values[i] ?? empty));
+              : concat(members.map((member) => member.values[position] ?? empty));
         });
         next.tuple(ctx, run);
       });
@@ -600,10 +635,15 @@ const groupStage = (
 // The pipeline
 // -----------------------------------------------------------------------------
 
-const stageAt = (i: number, scope: Scope, slots: ReadonlyArray<number>, c: Compiling): Stage => {
-  const clause = c.clauses[i];
+const stageAt = (
+  index: number,
+  scope: Scope,
+  slots: ReadonlyArray<number>,
+  compiling: Compiling,
+): Stage => {
+  const clause = compiling.clauses[index];
   if (clause === undefined) {
-    const code = c.compileExpr(c.ret, scope);
+    const code = compiling.compileExpr(compiling.ret, scope);
     return {
       tuple: (ctx, run) => {
         run.out.push(...code(ctx));
@@ -611,43 +651,43 @@ const stageAt = (i: number, scope: Scope, slots: ReadonlyArray<number>, c: Compi
       end: () => {},
     };
   }
-  const rest: Rest = (s, more) => stageAt(i + 1, s, more, c);
+  const rest: Rest = (state, more) => stageAt(index + 1, state, more, compiling);
   return Clause.$match(clause, {
     For: ({ bindings, offset }) =>
-      chainBindings(bindings, scope, slots, rest, (b, s, bound, r) =>
-        forStage(b, s, bound, r, c, offset),
+      chainBindings(bindings, scope, slots, rest, (forBinding, state, bound, result) =>
+        forStage(forBinding, state, bound, result, compiling, offset),
       ),
     Let: ({ bindings, offset }) =>
-      chainBindings(bindings, scope, slots, rest, (b, s, bound, r) =>
-        letStage(b, s, bound, r, c, offset),
+      chainBindings(bindings, scope, slots, rest, (letBinding, state, bound, result) =>
+        letStage(letBinding, state, bound, result, compiling, offset),
       ),
     Where: ({ condition: cond, offset }) => {
-      const test = c.compileExpr(cond, scope);
+      const test = compiling.compileExpr(cond, scope);
       const next = rest(scope, slots);
       return streaming(next, (ctx, run) => {
         if (ebv(test(ctx), offset)) next.tuple(ctx, run);
       });
     },
-    Count: ({ name }) => countStage(name, scope, slots, rest, c),
-    Window: (w) => windowStage(w, scope, slots, rest, c),
-    GroupBy: (g) => groupStage(g, scope, slots, rest, c),
-    OrderBy: (o) => orderStage(o, scope, slots, rest, c),
+    Count: ({ name }) => countStage(name, scope, slots, rest, compiling),
+    Window: (window) => windowStage(window, scope, slots, rest, compiling),
+    GroupBy: (groupBy) => groupStage(groupBy, scope, slots, rest, compiling),
+    OrderBy: (orderBy) => orderStage(orderBy, scope, slots, rest, compiling),
   });
 };
 
 /** Compile a FLWOR expression. */
 export const flwor = (
-  e: Extract<ExprT, { readonly _tag: "Flwor" }>,
+  entry: Extract<ExprT, { readonly _tag: "Flwor" }>,
   scope: Scope,
   compileExpr: CompileExpr,
 ): Code => {
-  const c: Compiling = {
-    clauses: e.clauses,
-    ret: e.return,
+  const compiling: Compiling = {
+    clauses: entry.clauses,
+    ret: entry.return,
     compileExpr,
     indices: { collected: 0, counts: 0 },
   };
-  const first = stageAt(0, scope, [], c);
+  const first = stageAt(0, scope, [], compiling);
   return (ctx) => {
     const run: Run = { out: [], collected: [], counts: [] };
     first.tuple(ctx, run);

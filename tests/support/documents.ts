@@ -6,16 +6,16 @@
  * that starts no reference, unquoted and valueless attributes, `</` without
  * a name).
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 
 /** A deterministic generator (mulberry32), so a failure reproduces. */
 const random = (seed: number) => {
-  let a = seed;
+  let currentSeed = seed;
   return (): number => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    currentSeed = (currentSeed + 0x6d2b79f5) | 0;
+    let product = Math.imul(currentSeed ^ (currentSeed >>> 15), 1 | currentSeed);
+    product = (product + Math.imul(product ^ (product >>> 7), 61 | product)) ^ product;
+    return ((product ^ (product >>> 14)) >>> 0) / 4294967296;
   };
 };
 
@@ -109,7 +109,7 @@ const pieces = [
 ];
 
 const pick = <A>(next: () => number, items: ReadonlyArray<A>): A =>
-  Arr.getUnsafe(items, Math.floor(next() * items.length));
+  Array.getUnsafe(items, Math.floor(next() * items.length));
 
 /** A well-formed element, with attributes, text and references. */
 const element = (next: () => number): string => {
@@ -124,28 +124,28 @@ const element = (next: () => number): string => {
     next() < 0.85
       ? pick(next, ["", "1", "a&amp;b", "x\ty", "&#x41;", "q'q", "\n", "é"])
       : pick(next, ["a<b", "&nope;", "&#0;", "&#X41;", "&", "&amp", "]]>"]);
-  const attrs = Arr.makeBy(Math.floor(next() * 3), (i) => {
-    const q = next() < 0.5 ? '"' : "'";
-    const v = value().replaceAll(q, "");
-    return `${next() < 0.2 ? "\n" : " "}${name()}${i}${next() < 0.2 ? " = " : "="}${q}${v}${q}`;
+  const attrs = Array.makeBy(Math.floor(next() * 3), (index) => {
+    const query = next() < 0.5 ? '"' : "'";
+    const replaceAllText = value().replaceAll(query, "");
+    return `${next() < 0.2 ? "\n" : " "}${name()}${index}${next() < 0.2 ? " = " : "="}${query}${replaceAllText}${query}`;
   }).join("");
-  const n = name();
+  const nameText = name();
   return next() < 0.3
-    ? `<${n}${attrs}${next() < 0.5 ? " " : ""}/>`
-    : `<${n}${attrs}>${next() < 0.5 ? "t &lt; u\r\n" : ""}</${n}${next() < 0.2 ? "  " : ""}>`;
+    ? `<${nameText}${attrs}${next() < 0.5 ? " " : ""}/>`
+    : `<${nameText}${attrs}>${next() < 0.5 ? "t &lt; u\r\n" : ""}</${nameText}${next() < 0.2 ? "  " : ""}>`;
 };
 
 /** Documents: well-formed elements with near misses spliced in now and then. */
 export const documents = (seed: number, count: number): ReadonlyArray<string> => {
   const next = random(seed);
-  return Arr.makeBy(count, (i) => {
-    const body = Arr.makeBy(1 + Math.floor(next() * 6), () =>
+  return Array.makeBy(count, (index) => {
+    const body = Array.makeBy(1 + Math.floor(next() * 6), () =>
       next() < 0.6 ? element(next) : pick(next, pieces),
     ).join("");
     // Every fourth one is well-formed, so the failures don't hide the rest;
     // some have markup before and after the root element.
     const prolog =
-      i % 3 === 0
+      index % 3 === 0
         ? pick(next, [
             "<?pi x?>",
             "<!-- c -->\n",
@@ -159,11 +159,11 @@ export const documents = (seed: number, count: number): ReadonlyArray<string> =>
           ])
         : "";
     const epilog =
-      i % 5 === 0
+      index % 5 === 0
         ? pick(next, ["<!-- e -->", "<?pi?>", "\n", "<![CDATA[y]]>", "<!DOCTYPE r>"])
         : "";
-    return i % 4 === 0
-      ? `${prolog}<root>${Arr.makeBy(4, () => element(next)).join("")}</root>${epilog}`
+    return index % 4 === 0
+      ? `${prolog}<root>${Array.makeBy(4, () => element(next)).join("")}</root>${epilog}`
       : `${prolog}<root>${body}</root>${epilog}`;
   });
 };

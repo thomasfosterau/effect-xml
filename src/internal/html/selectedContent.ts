@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { HTML_NS } from "../../Html/Namespaces.ts";
 import type { TreeState } from "./state.ts";
@@ -6,30 +6,35 @@ import { type MElement, adoptChildren, cloneMNode, isElementNode } from "./worki
 
 /** The element children of `el` that belong to `select` (not nested selects). */
 const ownChildren = (select: MElement, el: MElement): Array<MElement> =>
-  Arr.filter(Arr.filter(el.children, isElementNode), (c) => c.name !== "select" || c === select);
+  Array.filter(
+    Array.filter(el.children, isElementNode),
+    (child) => child.name !== "select" || child === select,
+  );
 
 /** The options of `select` below `el`, in tree order. */
 const optionsOf = (select: MElement, el: MElement): Array<MElement> =>
-  Arr.flatMap(ownChildren(select, el), (c) =>
-    c.name === "option" && c.ns === HTML_NS ? [c, ...optionsOf(select, c)] : optionsOf(select, c),
+  Array.flatMap(ownChildren(select, el), (mElement) =>
+    mElement.name === "option" && mElement.ns === HTML_NS
+      ? [mElement, ...optionsOf(select, mElement)]
+      : optionsOf(select, mElement),
   );
 
 /** The first `<option selected>`, else the first option. */
 const findSelected = (select: MElement): Option.Option<MElement> => {
   const options = optionsOf(select, select);
   return Option.orElse(
-    Arr.findFirst(options, (o) => o.attrs.some((a) => a.name === "selected")),
-    () => Arr.head(options),
+    Array.findFirst(options, (option) => option.attrs.some((attr) => attr.name === "selected")),
+    () => Array.head(options),
   );
 };
 
 /** Fill the `<selectedcontent>`s of `select` below `el` with copies of `option`'s children. */
 const fill = (select: MElement, el: MElement, option: MElement): void =>
-  Arr.forEach(ownChildren(select, el), (c) => {
-    if (c.name === "selectedcontent" && c.ns === HTML_NS) {
-      adoptChildren(c, Arr.map(option.children, cloneMNode));
+  Array.forEach(ownChildren(select, el), (mElement) => {
+    if (mElement.name === "selectedcontent" && mElement.ns === HTML_NS) {
+      adoptChildren(mElement, Array.map(option.children, cloneMNode));
     } else {
-      fill(select, c, option);
+      fill(select, mElement, option);
     }
   });
 
@@ -38,7 +43,7 @@ const visit = (el: MElement): void => {
     const option = findSelected(el);
     if (Option.isSome(option)) fill(el, el, option.value);
   }
-  Arr.forEach(Arr.filter(el.children, isElementNode), visit);
+  Array.forEach(Array.filter(el.children, isElementNode), visit);
 };
 
 /**
@@ -46,5 +51,5 @@ const visit = (el: MElement): void => {
  * selected option (the first `<option selected>`, else the first option).
  */
 export const populateSelectedContent = (state: TreeState): void => {
-  if (state.hasSelectedContent) Arr.forEach(Arr.filter(state.topLevel, isElementNode), visit);
+  if (state.hasSelectedContent) Array.forEach(Array.filter(state.topLevel, isElementNode), visit);
 };

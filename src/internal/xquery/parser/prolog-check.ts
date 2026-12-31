@@ -9,11 +9,11 @@
  * the variables declared before it; function bodies and the query body see
  * every variable in the prolog, and every declared function.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import type {
   Annotation,
@@ -133,9 +133,9 @@ const withErrors = (fold: Fold, errors: Errors): Fold => ({
   errors: [...fold.errors, ...errors],
 });
 
-const withContext = (fold: Fold, f: (c: StaticContext) => StaticContext): Fold => ({
+const withContext = (fold: Fold, transform: (c: StaticContext) => StaticContext): Fold => ({
   ...fold,
-  context: f(fold.context),
+  context: transform(fold.context),
 });
 
 /** `XQST0070`: `xml` and `xmlns` can't be declared, and their URIs can't be bound to other prefixes. */
@@ -151,10 +151,12 @@ const declarePrefix = (fold: Fold, prefix: string, uri: string, offset: number):
   const checked = withErrors(fold, prefixErrors(prefix, uri, offset));
   return withContext(
     once(checked, `prefix:${prefix}`, "XQST0033", `the prefix "${prefix}"`, offset),
-    (c) => ({
-      ...c,
+    (staticContext) => ({
+      ...staticContext,
       namespaces:
-        uri === "" ? HashMap.remove(c.namespaces, prefix) : HashMap.set(c.namespaces, prefix, uri),
+        uri === ""
+          ? HashMap.remove(staticContext.namespaces, prefix)
+          : HashMap.set(staticContext.namespaces, prefix, uri),
     }),
   );
 };
@@ -170,7 +172,10 @@ const markOwnPrefix = (fold: Fold, prefix: string, uri: string): Fold => ({
 });
 
 const opaque = (fold: Fold, uri: string): Fold =>
-  withContext(fold, (c) => ({ ...c, opaqueNamespaces: HashSet.add(c.opaqueNamespaces, uri) }));
+  withContext(fold, (staticContext) => ({
+    ...staticContext,
+    opaqueNamespaces: HashSet.add(staticContext.opaqueNamespaces, uri),
+  }));
 
 const isDigit = (cp: number): boolean => /^\p{Nd}$/u.test(String.fromCodePoint(cp));
 
@@ -179,8 +184,8 @@ const isDigit = (cp: number): boolean => /^\p{Nd}$/u.test(String.fromCodePoint(c
  * in runs of ten starting at zero, so a digit is a zero when the character
  * before it is not a digit, except in the run of mathematical digits.
  */
-const isZeroDigit = (c: string): boolean => {
-  const cp = c.codePointAt(0) ?? 0;
+const isZeroDigit = (character: string): boolean => {
+  const cp = character.codePointAt(0) ?? 0;
   return (
     isDigit(cp) &&
     (!isDigit(cp - 1) || (cp >= 0x1d7ce && cp <= 0x1d7ff && (cp - 0x1d7ce) % 10 === 0))
@@ -192,26 +197,26 @@ const decimalFormatErrors = (
   properties: ReadonlyArray<readonly [string, string]>,
   offset: number,
 ): Errors => {
-  const names = properties.map(([k]) => k);
-  const repeated = names.find((k, i) => names.indexOf(k) !== i);
+  const names = properties.map(([key]) => key);
+  const repeated = names.find((name, index) => names.indexOf(name) !== index);
   if (repeated !== undefined)
     return fail("XQST0114", `the property ${repeated} is given twice`, offset);
   const values = HashMap.fromIterable(properties);
   const bad = properties.find(
-    ([k, v]) =>
-      k !== "infinity" &&
-      k !== "NaN" &&
-      (Array.from(v).length !== 1 || (k === "zero-digit" && !isZeroDigit(v))),
+    ([key, value]) =>
+      key !== "infinity" &&
+      key !== "NaN" &&
+      (globalThis.Array.from(value).length !== 1 || (key === "zero-digit" && !isZeroDigit(value))),
   );
   if (bad !== undefined)
     return fail("XQST0097", `"${bad[1]}" is not a valid value of ${bad[0]}`, offset);
-  const pictures = pictureCharacters.map(([k, d]) =>
-    Option.getOrElse(HashMap.get(values, k), () => d),
+  const pictures = pictureCharacters.map(([key, text]) =>
+    Option.getOrElse(HashMap.get(values, key), () => text),
   );
   const zero = pictures[4]?.codePointAt(0) ?? 0x30;
-  const digits = Arr.makeBy(10, (i) => String.fromCodePoint(zero + i));
-  const all = [...pictures.filter((_, i) => i !== 4), ...digits];
-  return all.some((c, i) => all.indexOf(c) !== i)
+  const digits = Array.makeBy(10, (index) => String.fromCodePoint(zero + index));
+  const all = [...pictures.filter((_, index) => index !== 4), ...digits];
+  return all.some((character, index) => all.indexOf(character) !== index)
     ? fail("XQST0098", "the picture characters of a decimal format must be distinct", offset)
     : none;
 };
@@ -219,20 +224,20 @@ const decimalFormatErrors = (
 const versionErrors = (version: Option.Option<VersionDecl>): Errors =>
   Option.match(version, {
     onNone: () => none,
-    onSome: (v) => [
-      ...Option.match(v.version, {
+    onSome: (versionDecl) => [
+      ...Option.match(versionDecl.version, {
         onNone: () => none,
-        onSome: (n) =>
-          Arr.contains(["1.0", "3.0", "3.1"], n)
+        onSome: (name) =>
+          Array.contains(["1.0", "3.0", "3.1"], name)
             ? none
-            : fail("XQST0031", `XQuery version "${n}" is not supported`, v.offset),
+            : fail("XQST0031", `XQuery version "${name}" is not supported`, versionDecl.offset),
       }),
-      ...Option.match(v.encoding, {
+      ...Option.match(versionDecl.encoding, {
         onNone: () => none,
-        onSome: (e) =>
-          /^[A-Za-z][A-Za-z0-9._-]*$/.test(e)
+        onSome: (entry) =>
+          /^[A-Za-z][A-Za-z0-9._-]*$/.test(entry)
             ? none
-            : fail("XQST0087", `"${e}" is not a valid encoding name`, v.offset),
+            : fail("XQST0087", `"${entry}" is not a valid encoding name`, versionDecl.offset),
       }),
     ],
   });
@@ -243,54 +248,66 @@ const visibilityErrors = (
   annotations: ReadonlyArray<Annotation>,
   code: string,
 ): Errors => {
-  const visibility = annotations.filter((a) =>
-    Option.exists(Result.getSuccess(annotationName(scope, a)), isVisibility),
+  const visibility = annotations.filter((annotation) =>
+    Option.exists(Result.getSuccess(annotationName(scope, annotation)), isVisibility),
   );
-  return Option.match(Arr.get(visibility, 1), {
+  return Option.match(Array.get(visibility, 1), {
     onNone: () => none,
-    onSome: (a) => fail(code, "%public and %private may be given only once", a.name.offset),
+    onSome: (annotation) =>
+      fail(code, "%public and %private may be given only once", annotation.name.offset),
   });
 };
 
-const libraryErrors = (library: Option.Option<string>, n: ExpandedName, name: EQName): Errors =>
-  Option.exists(library, (uri) => uri !== n.uri)
+const libraryErrors = (
+  library: Option.Option<string>,
+  expandedName: ExpandedName,
+  name: EQName,
+): Errors =>
+  Option.exists(library, (uri) => uri !== expandedName.uri)
     ? fail("XQST0048", `${show(name)} is not in the library module's namespace`, name.offset)
     : none;
 
 const functionDecl = (
   fold: Fold,
-  d: Extract<DeclT, { readonly _tag: "Function" }>,
+  data: Extract<DeclT, { readonly _tag: "Function" }>,
   library: Option.Option<string>,
 ): Fold => {
   const scope = scopeOf(fold.context);
-  const n = resolved(scope, d.name, "function");
+  const expandedName = resolved(scope, data.name, "function");
   const checks = withErrors(fold, [
-    ...nameErrors(scope, d.name, "function"),
-    ...annotationErrors(scope, d.annotations),
-    ...visibilityErrors(scope, d.annotations, "XQST0106"),
-    ...params(scope, d.params),
-    ...optionalType(scope, d.returnType),
+    ...nameErrors(scope, data.name, "function"),
+    ...annotationErrors(scope, data.annotations),
+    ...visibilityErrors(scope, data.annotations, "XQST0106"),
+    ...params(scope, data.params),
+    ...optionalType(scope, data.returnType),
   ]);
-  if (n === undefined) return checks;
-  const arity = d.params.length;
+  if (expandedName === undefined) return checks;
+  const arity = data.params.length;
   const reserved =
-    n.uri === ""
-      ? fail("XQST0060", `the function ${show(d.name)} is not in a namespace`, d.name.offset)
-      : Arr.contains(reservedNamespaces, n.uri)
-        ? fail("XQST0045", `the function ${show(d.name)} is in a reserved namespace`, d.name.offset)
-        : libraryErrors(library, n, d.name);
+    expandedName.uri === ""
+      ? fail("XQST0060", `the function ${show(data.name)} is not in a namespace`, data.name.offset)
+      : Array.contains(reservedNamespaces, expandedName.uri)
+        ? fail(
+            "XQST0045",
+            `the function ${show(data.name)} is in a reserved namespace`,
+            data.name.offset,
+          )
+        : libraryErrors(library, expandedName, data.name);
   return withContext(
     once(
       withErrors(checks, reserved),
-      `function:${keyOf(n)}#${arity}`,
+      `function:${keyOf(expandedName)}#${arity}`,
       "XQST0034",
-      `the function ${show(d.name)}#${arity}`,
-      d.offset,
+      `the function ${show(data.name)}#${arity}`,
+      data.offset,
     ),
-    (c) => ({
-      ...c,
-      functions: HashMap.set(c.functions, keyOf(n), [
-        ...Option.getOrElse(HashMap.get(c.functions, keyOf(n)), (): ReadonlyArray<Arity> => []),
+    (staticContext) => ({
+      ...staticContext,
+      functions: HashMap.set(staticContext.functions, keyOf(expandedName), [
+        ...Option.getOrElse(
+          HashMap.get(staticContext.functions, keyOf(expandedName)),
+          (): ReadonlyArray<Arity> => [],
+        ),
         { min: arity, max: arity },
       ]),
     }),
@@ -299,89 +316,109 @@ const functionDecl = (
 
 const variableDecl = (
   fold: Fold,
-  d: Extract<DeclT, { readonly _tag: "Variable" }>,
+  variable: Extract<DeclT, { readonly _tag: "Variable" }>,
   library: Option.Option<string>,
 ): Fold => {
   const scope = scopeOf(fold.context);
-  const n = resolved(scope, d.name, "variable");
+  const expandedName = resolved(scope, variable.name, "variable");
   const checks = withErrors(fold, [
-    ...nameErrors(scope, d.name, "variable"),
-    ...annotationErrors(scope, d.annotations),
-    ...visibilityErrors(scope, d.annotations, "XQST0116"),
-    ...optionalType(scope, d.type),
+    ...nameErrors(scope, variable.name, "variable"),
+    ...annotationErrors(scope, variable.annotations),
+    ...visibilityErrors(scope, variable.annotations, "XQST0116"),
+    ...optionalType(scope, variable.type),
   ]);
-  if (n === undefined) return checks;
+  if (expandedName === undefined) return checks;
   const declared = once(
-    withErrors(checks, libraryErrors(library, n, d.name)),
-    `variable:${keyOf(n)}`,
+    withErrors(checks, libraryErrors(library, expandedName, variable.name)),
+    `variable:${keyOf(expandedName)}`,
     "XQST0049",
-    `the variable $${show(d.name)}`,
-    d.offset,
+    `the variable $${show(variable.name)}`,
+    variable.offset,
   );
-  return { ...declared, variables: [...declared.variables, [n, d] as const] };
+  return { ...declared, variables: [...declared.variables, [expandedName, variable] as const] };
 };
 
 const optionDecl = (
   fold: Fold,
-  d: Extract<DeclT, { readonly _tag: "Option" }>,
+  option: Extract<DeclT, { readonly _tag: "Option" }>,
   library: Option.Option<string>,
 ): Fold => {
   const scope = scopeOf(fold.context);
-  const n =
-    Option.isNone(d.name.prefix) && Option.isNone(d.name.uri)
-      ? { uri: queryOptions, local: d.name.local }
-      : resolved(scope, d.name, "other");
-  if (n === undefined) return withErrors(fold, nameErrors(scope, d.name, "other"));
-  const output = n.uri === Namespaces.output;
+  const expandedName =
+    Option.isNone(option.name.prefix) && Option.isNone(option.name.uri)
+      ? { uri: queryOptions, local: option.name.local }
+      : resolved(scope, option.name, "other");
+  if (expandedName === undefined) return withErrors(fold, nameErrors(scope, option.name, "other"));
+  const output = expandedName.uri === Namespaces.output;
   const errors = !output
     ? none
     : Option.isSome(library)
-      ? fail("XQST0108", "a library module can't declare serialization options", d.offset)
-      : Arr.contains(serializationParameters, n.local)
+      ? fail("XQST0108", "a library module can't declare serialization options", option.offset)
+      : Array.contains(serializationParameters, expandedName.local)
         ? none
-        : fail("XQST0109", `output:${n.local} is not a serialization parameter`, d.offset);
+        : fail(
+            "XQST0109",
+            `output:${expandedName.local} is not a serialization parameter`,
+            option.offset,
+          );
   const checked = withErrors(fold, errors);
   return withContext(
     output
-      ? once(checked, `option:${keyOf(n)}`, "XQST0110", `the option ${show(d.name)}`, d.offset)
+      ? once(
+          checked,
+          `option:${keyOf(expandedName)}`,
+          "XQST0110",
+          `the option ${show(option.name)}`,
+          option.offset,
+        )
       : checked,
-    (c) => ({ ...c, options: HashMap.set(c.options, keyOf(n), d.value) }),
+    (staticContext) => ({
+      ...staticContext,
+      options: HashMap.set(staticContext.options, keyOf(expandedName), option.value),
+    }),
   );
 };
 
 const decimalFormatDecl = (
   fold: Fold,
-  d: Extract<DeclT, { readonly _tag: "DecimalFormat" }>,
+  decimalFormat: Extract<DeclT, { readonly _tag: "DecimalFormat" }>,
 ): Fold => {
   const scope = scopeOf(fold.context);
-  const name = Option.match(d.name, {
+  const name = Option.match(decimalFormat.name, {
     onNone: () => "",
-    onSome: (n) =>
-      Option.match(Option.fromNullishOr(resolved(scope, n, "other")), {
-        onNone: () => show(n),
+    onSome: (eqName) =>
+      Option.match(Option.fromNullishOr(resolved(scope, eqName, "other")), {
+        onNone: () => show(eqName),
         onSome: keyOf,
       }),
   });
   const key = `decimal-format:${name}`;
-  const declared = withContext(fold, (c) => ({
-    ...c,
-    decimalFormats: HashMap.set(c.decimalFormats, name, R.fromEntries(d.properties)),
+  const declared = withContext(fold, (staticContext) => ({
+    ...staticContext,
+    decimalFormats: HashMap.set(
+      staticContext.decimalFormats,
+      name,
+      Record.fromEntries(decimalFormat.properties),
+    ),
   }));
   return once(
     withErrors(declared, [
-      ...Option.match(d.name, { onNone: () => none, onSome: (n) => nameErrors(scope, n, "other") }),
-      ...decimalFormatErrors(d.properties, d.offset),
+      ...Option.match(decimalFormat.name, {
+        onNone: () => none,
+        onSome: (eqName) => nameErrors(scope, eqName, "other"),
+      }),
+      ...decimalFormatErrors(decimalFormat.properties, decimalFormat.offset),
     ]),
     key,
     "XQST0111",
     "the decimal format",
-    d.offset,
+    decimalFormat.offset,
   );
 };
 
 /** `XQST0046`: a URI literal must be a valid `xs:anyURI` (here: no malformed `%` escape). */
 const uriErrors = (uris: ReadonlyArray<string>, offset: number): Errors =>
-  uris.some((u) => /%(?![0-9A-Fa-f]{2})/.test(u))
+  uris.some((url) => /%(?![0-9A-Fa-f]{2})/.test(url))
     ? fail("XQST0046", "a URI literal has a malformed percent-escape", offset)
     : none;
 
@@ -411,12 +448,12 @@ const importDecl = (
   );
   const bound = Option.match(prefix, {
     onNone: () => imported,
-    onSome: (p) =>
+    onSome: (path) =>
       // A library module importing its own namespace under its own prefix
       // binds nothing new (modules may import themselves since XQuery 3.0).
-      kind === "module" && HashSet.has(fold.seen, ownPrefix(p, uri))
+      kind === "module" && HashSet.has(fold.seen, ownPrefix(path, uri))
         ? imported
-        : declarePrefix(imported, p, kind === "module" ? normalizeUri(uri) : uri, offset),
+        : declarePrefix(imported, path, kind === "module" ? normalizeUri(uri) : uri, offset),
   });
   if (
     kind === "schema" ||
@@ -438,48 +475,57 @@ const importDecl = (
 
 /** Bring an imported module's public functions and variables into scope (`XQST0034` / `XQST0049` on a clash). */
 const importExports = (fold: Fold, exports: ModuleExports, offset: number): Fold => {
-  const withFunctions = Arr.reduce(exports.functions, fold, (acc, [key, arity]) =>
+  const withFunctions = Array.reduce(exports.functions, fold, (acc, [key, arity]) =>
     withContext(
       once(acc, `function:${key}#${arity}`, "XQST0034", `the function ${key}#${arity}`, offset),
-      (c) => ({
-        ...c,
-        functions: HashMap.set(c.functions, key, [
-          ...Option.getOrElse(HashMap.get(c.functions, key), (): ReadonlyArray<Arity> => []),
+      (staticContext) => ({
+        ...staticContext,
+        functions: HashMap.set(staticContext.functions, key, [
+          ...Option.getOrElse(
+            HashMap.get(staticContext.functions, key),
+            (): ReadonlyArray<Arity> => [],
+          ),
           { min: arity, max: arity },
         ]),
       }),
     ),
   );
-  return Arr.reduce(exports.variables, withFunctions, (acc, key) =>
-    withContext(once(acc, `variable:${key}`, "XQST0049", `the variable $${key}`, offset), (c) => ({
-      ...c,
-      variables: HashSet.add(c.variables, key),
-    })),
+  return Array.reduce(exports.variables, withFunctions, (acc, key) =>
+    withContext(
+      once(acc, `variable:${key}`, "XQST0049", `the variable $${key}`, offset),
+      (staticContext) => ({
+        ...staticContext,
+        variables: HashSet.add(staticContext.variables, key),
+      }),
+    ),
   );
 };
 
 /** Whether a declaration's annotations make it `%private`. */
 const isPrivate = (scope: Scope, annotations: ReadonlyArray<Annotation>): boolean =>
-  annotations.some((a) =>
+  annotations.some((annotation) =>
     Option.exists(
-      Result.getSuccess(annotationName(scope, a)),
-      (n) => isVisibility(n) && n.local === "private",
+      Result.getSuccess(annotationName(scope, annotation)),
+      (expandedName) => isVisibility(expandedName) && expandedName.local === "private",
     ),
   );
 
 /** What a library module exports: its declared functions and variables but the `%private` ones. */
 export const exportsOf = (module: ModuleT, context: StaticContext): ModuleExports => {
   const scope = scopeOf(context);
-  const decls = Module.$match(module, { Main: (m) => m.prolog, Library: (l) => l.prolog });
-  const functions = decls.flatMap((d): ReadonlyArray<readonly [string, number]> => {
-    if (!Decl.$is("Function")(d) || isPrivate(scope, d.annotations)) return [];
-    const n = resolved(scope, d.name, "function");
-    return n === undefined ? [] : [[keyOf(n), d.params.length]];
+  const decls = Module.$match(module, {
+    Main: (main) => main.prolog,
+    Library: (library) => library.prolog,
   });
-  const variables = decls.flatMap((d): ReadonlyArray<string> => {
-    if (!Decl.$is("Variable")(d) || isPrivate(scope, d.annotations)) return [];
-    const n = resolved(scope, d.name, "variable");
-    return n === undefined ? [] : [keyOf(n)];
+  const functions = decls.flatMap((decl): ReadonlyArray<readonly [string, number]> => {
+    if (!Decl.$is("Function")(decl) || isPrivate(scope, decl.annotations)) return [];
+    const expandedName = resolved(scope, decl.name, "function");
+    return expandedName === undefined ? [] : [[keyOf(expandedName), decl.params.length]];
+  });
+  const variables = decls.flatMap((decl): ReadonlyArray<string> => {
+    if (!Decl.$is("Variable")(decl) || isPrivate(scope, decl.annotations)) return [];
+    const expandedName = resolved(scope, decl.name, "variable");
+    return expandedName === undefined ? [] : [keyOf(expandedName)];
   });
   return { functions, variables };
 };
@@ -491,13 +537,13 @@ const setter = (
   code: string,
   what: string,
   offset: number,
-  f: (c: StaticContext) => StaticContext,
-): Fold => withContext(once(fold, key, code, what, offset), f);
+  transform: (c: StaticContext) => StaticContext,
+): Fold => withContext(once(fold, key, code, what, offset), transform);
 
 const declaration =
   (library: Option.Option<string>) =>
-  (fold: Fold, d: DeclT): Fold =>
-    Decl.$match(d, {
+  (fold: Fold, data: DeclT): Fold =>
+    Decl.$match(data, {
       DefaultNamespace: ({ kind, uri, offset }) =>
         setter(
           withErrors(
@@ -510,14 +556,14 @@ const declaration =
           "XQST0066",
           `the default ${kind} namespace`,
           offset,
-          (c) =>
+          (staticContext) =>
             kind === "element"
-              ? { ...c, defaultElementNamespace: uri }
-              : { ...c, defaultFunctionNamespace: uri },
+              ? { ...staticContext, defaultElementNamespace: uri }
+              : { ...staticContext, defaultFunctionNamespace: uri },
         ),
       BoundarySpace: ({ preserve, offset }) =>
-        setter(fold, "boundary-space", "XQST0068", "boundary-space", offset, (c) => ({
-          ...c,
+        setter(fold, "boundary-space", "XQST0068", "boundary-space", offset, (staticContext) => ({
+          ...staticContext,
           boundarySpace: preserve ? "preserve" : "strip",
         })),
       DefaultCollation: ({ uri, offset }) =>
@@ -527,8 +573,8 @@ const declaration =
           "XQST0038",
           "the default collation",
           offset,
-          (c) => ({
-            ...c,
+          (staticContext) => ({
+            ...staticContext,
             // A relative URI resolves against the base URI declared so far.
             defaultCollation: Option.getOrElse(
               absoluteCollation(scopeOf(fold.context), uri),
@@ -556,17 +602,20 @@ const declaration =
           "XQST0032",
           "the base URI",
           offset,
-          (c) => ({ ...c, baseUri: Option.some(Option.getOrElse(absoluteBase, () => written)) }),
+          (staticContext) => ({
+            ...staticContext,
+            baseUri: Option.some(Option.getOrElse(absoluteBase, () => written)),
+          }),
         );
       },
       Construction: ({ preserve, offset }) =>
-        setter(fold, "construction", "XQST0067", "construction", offset, (c) => ({
-          ...c,
+        setter(fold, "construction", "XQST0067", "construction", offset, (staticContext) => ({
+          ...staticContext,
           construction: preserve ? "preserve" : "strip",
         })),
       OrderingMode: ({ ordered, offset }) =>
-        setter(fold, "ordering", "XQST0065", "the ordering mode", offset, (c) => ({
-          ...c,
+        setter(fold, "ordering", "XQST0065", "the ordering mode", offset, (staticContext) => ({
+          ...staticContext,
           ordering: ordered ? "ordered" : "unordered",
         })),
       EmptyOrder: ({ greatest, offset }) =>
@@ -576,21 +625,21 @@ const declaration =
           "XQST0069",
           "the default order for empty sequences",
           offset,
-          (c) => ({
-            ...c,
+          (staticContext) => ({
+            ...staticContext,
             emptyOrder: greatest ? "greatest" : "least",
           }),
         ),
       CopyNamespaces: ({ preserve, inherit, offset }) =>
-        setter(fold, "copy-namespaces", "XQST0055", "copy-namespaces", offset, (c) => ({
-          ...c,
+        setter(fold, "copy-namespaces", "XQST0055", "copy-namespaces", offset, (staticContext) => ({
+          ...staticContext,
           copyNamespaces: { preserve, inherit },
         })),
       DecimalFormat: (df) => decimalFormatDecl(fold, df),
       Namespace: ({ prefix, uri, offset }) => declarePrefix(fold, prefix, uri, offset),
       SchemaImport: ({ prefix, defaultElement, uri, at, offset }) =>
-        withContext(importDecl(fold, "schema", prefix, uri, at, offset), (c) =>
-          defaultElement ? { ...c, defaultElementNamespace: uri } : c,
+        withContext(importDecl(fold, "schema", prefix, uri, at, offset), (staticContext) =>
+          defaultElement ? { ...staticContext, defaultElementNamespace: uri } : staticContext,
         ),
       ModuleImport: ({ prefix, uri, at, offset }) =>
         importDecl(fold, "module", prefix, uri, at, offset),
@@ -603,35 +652,40 @@ const declaration =
               : none),
             ...Option.match(type, {
               onNone: () => none,
-              onSome: (t) => itemType(scopeOf(fold.context), t),
+              onSome: (target) => itemType(scopeOf(fold.context), target),
             }),
           ]),
           "context-item",
           "XQST0099",
           "the context item",
           offset,
-          (c) => ({ ...c, contextItemType: type }),
+          (staticContext) => ({ ...staticContext, contextItemType: type }),
         ),
-      Variable: (v) => variableDecl(fold, v, library),
-      Function: (f) => functionDecl(fold, f, library),
-      Option: (o) => optionDecl(fold, o, library),
+      Variable: (variable) => variableDecl(fold, variable, library),
+      Function: (node) => functionDecl(fold, node, library),
+      Option: (option) => optionDecl(fold, option, library),
     });
 
 /** Every variable of the prolog is in scope everywhere but in its own initializer (XQuery 3.1 §4.16). */
 const bodies = (fold: Fold, decls: ReadonlyArray<DeclT>): Errors => {
   const full = scopeOf(fold.context);
-  const initializers = fold.variables.flatMap(([n, d]) =>
-    Decl.$is("Variable")(d)
-      ? optionalExpr({ ...full, variables: HashSet.remove(full.variables, keyOf(n)) }, d.value)
+  const initializers = fold.variables.flatMap(([expandedName, data]) =>
+    Decl.$is("Variable")(data)
+      ? optionalExpr(
+          { ...full, variables: HashSet.remove(full.variables, keyOf(expandedName)) },
+          data.value,
+        )
       : none,
   );
   const parametersOf = (ps: ReadonlyArray<{ readonly name: EQName }>) =>
-    ps.flatMap((p) => Option.toArray(Option.fromNullishOr(resolved(full, p.name, "variable"))));
-  const others = decls.flatMap((d): Errors =>
-    Decl.$is("Function")(d)
-      ? optionalExpr(bind(full, parametersOf(d.params)), d.body)
-      : Decl.$is("ContextItem")(d)
-        ? optionalExpr(full, d.value)
+    ps.flatMap((part) =>
+      Option.toArray(Option.fromNullishOr(resolved(full, part.name, "variable"))),
+    );
+  const others = decls.flatMap((decl): Errors =>
+    Decl.$is("Function")(decl)
+      ? optionalExpr(bind(full, parametersOf(decl.params)), decl.body)
+      : Decl.$is("ContextItem")(decl)
+        ? optionalExpr(full, decl.value)
         : none,
   );
   return [...initializers, ...others];
@@ -643,7 +697,7 @@ export interface Analyzed {
   readonly context: StaticContext;
 }
 
-const first = (errors: Errors): Option.Option<StaticError> => Arr.head(errors);
+const first = (errors: Errors): Option.Option<StaticError> => Array.head(errors);
 
 /** Analyse an XQuery module: build its static context and report its first static error. */
 export const analyzeModule = (
@@ -662,28 +716,36 @@ export const analyzeModule = (
   };
   const library = Module.$match(module, {
     Main: () => Option.none<string>(),
-    Library: (l) => Option.some(l.uri),
+    Library: (node) => Option.some(node.uri),
   });
   const header = Module.$match(module, {
-    Main: (m) => ({ ...start, errors: versionErrors(m.version) }),
-    Library: (l) =>
+    Main: (main) => ({ ...start, errors: versionErrors(main.version) }),
+    Library: (node) =>
       withErrors(
         markOwnPrefix(
-          declarePrefix({ ...start, errors: versionErrors(l.version) }, l.prefix, l.uri, l.offset),
-          l.prefix,
-          l.uri,
+          declarePrefix(
+            { ...start, errors: versionErrors(node.version) },
+            node.prefix,
+            node.uri,
+            node.offset,
+          ),
+          node.prefix,
+          node.uri,
         ),
-        l.uri === ""
-          ? fail("XQST0088", "a library module needs a target namespace", l.offset)
+        node.uri === ""
+          ? fail("XQST0088", "a library module needs a target namespace", node.offset)
           : none,
       ),
   });
-  const decls = Module.$match(module, { Main: (m) => m.prolog, Library: (l) => l.prolog });
-  const folded = Arr.reduce(decls, header, declaration(library));
+  const decls = Module.$match(module, {
+    Main: (main) => main.prolog,
+    Library: (node) => node.prolog,
+  });
+  const folded = Array.reduce(decls, header, declaration(library));
   const context: StaticContext = {
     ...folded.context,
-    variables: Arr.reduce(folded.variables, folded.context.variables, (vs, [n]) =>
-      HashSet.add(vs, keyOf(n)),
+    variables: Array.reduce(folded.variables, folded.context.variables, (vs, [expandedName]) =>
+      HashSet.add(vs, keyOf(expandedName)),
     ),
   };
   const done = { ...folded, context };
@@ -691,7 +753,7 @@ export const analyzeModule = (
     ...done.errors,
     ...bodies(done, decls),
     ...Module.$match(module, {
-      Main: (m) => expr(scopeOf(context), m.body),
+      Main: (main) => expr(scopeOf(context), main.body),
       Library: () => none,
     }),
   ];
@@ -703,11 +765,11 @@ export const analyzeModule = (
 
 /** Analyse an XPath expression against the host's static context. */
 export const analyzeExpression = (
-  e: Expr,
+  entry: Expr,
   options?: StaticOptions,
 ): Result.Result<StaticContext, StaticError> => {
   const context = initialContext(false, options);
-  return Option.match(first(expr(scopeOf(context), e)), {
+  return Option.match(first(expr(scopeOf(context), entry)), {
     onNone: () => Result.succeed(context),
     onSome: Result.fail,
   });

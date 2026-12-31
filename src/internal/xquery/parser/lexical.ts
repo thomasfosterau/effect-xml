@@ -36,8 +36,8 @@ const isXmlChar = (cp: number): boolean =>
   (cp >= 0x10000 && cp <= 0x10ffff);
 
 /** End-of-line handling (A.2.3): CRLF and lone CR read as LF. */
-export const normalizeNewlines = (s: string): string =>
-  s.includes("\r") ? s.replace(/\r\n?/g, "\n") : s;
+export const normalizeNewlines = (text: string): string =>
+  text.includes("\r") ? text.replace(/\r\n?/g, "\n") : text;
 
 /** Fail unrecoverably with a static error. */
 export const issue = (code: string, description: string): P<never> =>
@@ -57,11 +57,11 @@ const charRefValue = (digits: string, radix: number): P<string> => {
 const literal = Token.literal;
 const join = (parts: ReadonlyArray<string>): string => parts.join("");
 
-/** `p`, then whitespace and comments. */
+/** `parser`, then whitespace and comments. */
 const lexemeOf =
   (ws: P<void>) =>
-  <A>(p: P<A>): P<A> =>
-    Parser.terminated(p, ws);
+  <A>(parser: P<A>): P<A> =>
+    Parser.terminated(parser, ws);
 
 const qnameOf = ([offset, first, second]: readonly [
   number,
@@ -170,27 +170,32 @@ const referenceParser = (): P<string> => {
   );
 };
 
-/** A string literal delimited by `q`; in XQuery, `&` starts a reference. */
-const quotedParser = (q: '"' | "'", ampersand: Option.Option<P<string>>): P<string> => {
-  const escape = Parser.as(literal(`${q}${q}`), q);
+/** A string literal delimited by `query`; in XQuery, `&` starts a reference. */
+const quotedParser = (query: '"' | "'", ampersand: Option.Option<P<string>>): P<string> => {
+  const escape = Parser.as(literal(`${query}${query}`), query);
   const part = Option.match(ampersand, {
-    onNone: () => Parser.alt(Parser.map(Token.takeTill(q, { min: 1 }), normalizeNewlines), escape),
+    onNone: () =>
+      Parser.alt(Parser.map(Token.takeTill(query, { min: 1 }), normalizeNewlines), escape),
     onSome: (amp) =>
-      Parser.alt(Parser.map(Token.takeTill(`${q}&`, { min: 1 }), normalizeNewlines), escape, amp),
+      Parser.alt(
+        Parser.map(Token.takeTill(`${query}&`, { min: 1 }), normalizeNewlines),
+        escape,
+        amp,
+      ),
   });
   return Parser.preceded(
-    literal(q),
+    literal(query),
     Parser.cut(
       Parser.terminated(
         Parser.map(Parser.repeat(part), join),
-        literal(q).pipe(Parser.expected(`${q} closing the string literal`)),
+        literal(query).pipe(Parser.expected(`${query} closing the string literal`)),
       ),
     ),
   );
 };
 
 /** Whitespace normalization, as for `xs:anyURI` (`fn:normalize-space`). */
-const normalizeSpace = (s: string): string => s.replace(/[ \t\r\n]+/g, " ").trim();
+const normalizeSpace = (text: string): string => text.replace(/[ \t\r\n]+/g, " ").trim();
 
 /** `BracedURILiteral`, whitespace-normalized; in XQuery, `&` starts a reference. */
 const bracedUriParser = (ampersand: Option.Option<P<string>>): P<string> =>

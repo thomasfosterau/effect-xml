@@ -57,14 +57,14 @@
  * if (Result.isSuccess(count)) console.log(Xml.XPath.number(count.success, doc)) // 21
  * ```
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Clock from "effect/Clock";
 import * as HashMap from "effect/HashMap";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { document as makeDocument } from "../internal/nodes.ts";
@@ -293,33 +293,34 @@ interface Program {
 const programs = /*#__PURE__*/ new WeakMap<Path, Result.Result<Program, XPathError>>();
 
 /** The reason a static error gives. */
-const staticReason = (e: StaticError): string => {
-  const code = ` (err:${e.code})`;
-  const call = e.code === "XPST0017" ? /no function ([^#\s]+)#\d+/.exec(e.description) : null;
+const staticReason = (error: StaticError): string => {
+  const code = ` (err:${error.code})`;
+  const call =
+    error.code === "XPST0017" ? /no function ([^#\s]+)#\d+/.exec(error.description) : null;
   const name = call?.[1];
-  if (name === undefined) return e.description + code;
+  if (name === undefined) return error.description + code;
   const local = name.slice(Math.max(name.lastIndexOf(":"), name.lastIndexOf("}")) + 1);
   return Option.match(builtinArities(`{${XNamespaces.fn}}${local}`), {
-    onNone: () => e.description + code,
+    onNone: () => error.description + code,
     onSome: (arities) =>
       `${local}() takes ${arities
-        .map((a) =>
-          a.min === a.max
-            ? `${a.min}`
-            : a.max === Infinity
-              ? `${a.min} or more`
-              : `${a.min} to ${a.max}`,
+        .map((arity) =>
+          arity.min === arity.max
+            ? `${arity.min}`
+            : arity.max === Infinity
+              ? `${arity.min} or more`
+              : `${arity.min} to ${arity.max}`,
         )
         .join(" or ")} argument(s)${code}`,
   });
 };
 
 /** An error evaluation raised, as an {@link XPathError}. */
-const dynamicError = (expression: string, e: XQueryError): XPathError =>
+const dynamicError = (expression: string, error: XQueryError): XPathError =>
   new XPathError({
     expression,
-    offset: e.offset ?? 0,
-    reason: `${e.description} (${e.code.qualified})`,
+    offset: error.offset ?? 0,
+    reason: `${error.description} (${error.code.qualified})`,
   });
 
 const staticOptions = (options?: CompileOptions) => ({
@@ -339,22 +340,22 @@ const build = (
 > =>
   Result.mapError(
     Result.flatMap(
-      Result.mapError(compileXPath(expression, staticOptions(options)), (e) => ({
-        offset: e.offset,
-        reason: staticReason(e),
+      Result.mapError(compileXPath(expression, staticOptions(options)), (error) => ({
+        offset: error.offset,
+        reason: staticReason(error),
       })),
       ({ expr, context }) =>
         Result.mapBoth(
           attemptSync(() =>
             compileQuery(
               { language: "XPath", source: expression, expr, context },
-              Array.from(context.variables),
+              globalThis.Array.from(context.variables),
             ),
           ),
           {
-            onFailure: (e) => ({
-              offset: e.offset ?? 0,
-              reason: `${e.description} (${e.code.qualified})`,
+            onFailure: (error) => ({
+              offset: error.offset ?? 0,
+              reason: `${error.description} (${error.code.qualified})`,
             }),
             onSuccess: (compiled) => ({ program: { compiled }, expr, context }),
           },
@@ -385,7 +386,7 @@ export const compile = (
 const programOf = (path: Path): Result.Result<Program, XPathError> => {
   const known = programs.get(path);
   if (known !== undefined) return known;
-  const built = Result.map(build(printPath(path.path), undefined), (b) => b.program);
+  const built = Result.map(build(printPath(path.path), undefined), (other) => other.program);
   programs.set(path, built);
   return built;
 };
@@ -420,7 +421,7 @@ const viewFunctions: ViewFunctions = {
 };
 
 const isViewFunction = (local: string): local is Fn =>
-  R.has<string, readonly [min: number, max: number]>(viewFunctions, local);
+  Record.has<string, readonly [min: number, max: number]>(viewFunctions, local);
 
 /** The operators the view supports. */
 interface ViewOps {
@@ -438,7 +439,7 @@ const viewOps: ViewOps = {
   ">=": true,
 };
 
-const isViewOp = (op: string): op is Op => R.has<string, true>(viewOps, op);
+const isViewOp = (op: string): op is Op => Record.has<string, true>(viewOps, op);
 
 /** The namespace a prefix is bound to; the analysis checked it is bound. */
 const prefixUri = (context: StaticContext, prefix: string): string =>
@@ -480,25 +481,29 @@ const viewTest = (test: XNodeTest, axis: Axis, context: StaticContext): Option.O
             ),
           }),
     Kind: ({ test: kind }): Option.Option<NodeTest> =>
-      P.isTagged(kind, "Text")
+      Predicate.isTagged(kind, "Text")
         ? Option.some({ _tag: "Text" })
-        : P.isTagged(kind, "AnyKind")
+        : Predicate.isTagged(kind, "AnyKind")
           ? Option.some({ _tag: "Node" })
           : Option.none(),
   });
 
 const isAnyKind = (test: XNodeTest): boolean =>
-  XNodeTestE.$is("Kind")(test) && P.isTagged(test.test, "AnyKind");
+  XNodeTestE.$is("Kind")(test) && Predicate.isTagged(test.test, "AnyKind");
 
-const viewStep = (e: XExpr, context: StaticContext, source: string): Option.Option<Step> => {
-  if (XExprE.$is("ContextItem")(e)) return Option.some(selfStep);
-  if (!XExprE.$is("AxisStep")(e)) return Option.none();
-  if (e.axis === "parent" && isAnyKind(e.test) && Arr.isReadonlyArrayEmpty(e.predicates))
+const viewStep = (entry: XExpr, context: StaticContext, source: string): Option.Option<Step> => {
+  if (XExprE.$is("ContextItem")(entry)) return Option.some(selfStep);
+  if (!XExprE.$is("AxisStep")(entry)) return Option.none();
+  if (
+    entry.axis === "parent" &&
+    isAnyKind(entry.test) &&
+    Array.isReadonlyArrayEmpty(entry.predicates)
+  )
     return Option.some(parentStep);
-  const axis = e.axis;
-  const predicates = e.predicates.map((p) => viewExpr(p, context, source));
+  const axis = entry.axis;
+  const predicates = entry.predicates.map((predicate) => viewExpr(predicate, context, source));
   return Option.some(
-    Option.match(viewTest(e.test, axis, context), {
+    Option.match(viewTest(entry.test, axis, context), {
       onNone: (): Step => ({ axis, test: { _tag: "Node" }, predicates: [outside, ...predicates] }),
       onSome: (test): Step => ({ axis, test, predicates }),
     }),
@@ -506,18 +511,18 @@ const viewStep = (e: XExpr, context: StaticContext, source: string): Option.Opti
 };
 
 const viewLocationPath = (
-  e: XExpr,
+  entry: XExpr,
   context: StaticContext,
   source: string,
 ): Option.Option<LocationPath> => {
-  if (!XExprE.$is("Path")(e))
-    return Option.map(viewStep(e, context, source), (only) => ({
+  if (!XExprE.$is("Path")(entry))
+    return Option.map(viewStep(entry, context, source), (only) => ({
       absolute: false,
       steps: [only],
     }));
-  const root = e.root;
+  const root = entry.root;
   return Option.map(
-    Option.all(e.steps.map((s) => viewStep(s, context, source))),
+    Option.all(entry.steps.map((step) => viewStep(step, context, source))),
     (steps): LocationPath => ({
       absolute: root !== "relative",
       steps: root === "descendants" ? [anyNode, ...steps] : steps,
@@ -527,11 +532,11 @@ const viewLocationPath = (
 
 /** A call in the view's terms: one of its functions, in `fn:`, at an arity it has; `outside` for any other. */
 const viewCall = (
-  e: Extract<XExpr, { readonly _tag: "FunctionCall" }>,
+  functionCall: Extract<XExpr, { readonly _tag: "FunctionCall" }>,
   context: StaticContext,
   source: string,
 ): Expr => {
-  const { prefix, uri, local } = e.name;
+  const { prefix, uri, local } = functionCall.name;
   const namespace = Option.isSome(uri)
     ? uri.value
     : Option.isSome(prefix)
@@ -539,36 +544,40 @@ const viewCall = (
       : context.defaultFunctionNamespace;
   if (namespace !== XNamespaces.fn || !isViewFunction(local)) return outside;
   const [min, max] = viewFunctions[local] ?? [0, 0];
-  return e.args.length >= min && e.args.length <= max
-    ? { _tag: "Call", fn: local, args: e.args.map((a) => viewExpr(a, context, source)) }
+  return functionCall.args.length >= min && functionCall.args.length <= max
+    ? {
+        _tag: "Call",
+        fn: local,
+        args: functionCall.args.map((arg) => viewExpr(arg, context, source)),
+      }
     : outside;
 };
 
-const viewExpr = (e: XExpr, context: StaticContext, source: string): Expr => {
+const viewExpr = (entry: XExpr, context: StaticContext, source: string): Expr => {
   if (
-    XExprE.$is("IntegerLiteral")(e) ||
-    XExprE.$is("DecimalLiteral")(e) ||
-    XExprE.$is("DoubleLiteral")(e)
+    XExprE.$is("IntegerLiteral")(entry) ||
+    XExprE.$is("DecimalLiteral")(entry) ||
+    XExprE.$is("DoubleLiteral")(entry)
   )
-    return { _tag: "Number", value: Number(e.value) };
-  if (XExprE.$is("StringLiteral")(e)) return { _tag: "Literal", value: e.value };
-  if (XExprE.$is("Binary")(e) && isViewOp(e.op))
+    return { _tag: "Number", value: Number(entry.value) };
+  if (XExprE.$is("StringLiteral")(entry)) return { _tag: "Literal", value: entry.value };
+  if (XExprE.$is("Binary")(entry) && isViewOp(entry.op))
     return {
       _tag: "Binary",
-      op: e.op,
-      left: viewExpr(e.left, context, source),
-      right: viewExpr(e.right, context, source),
+      op: entry.op,
+      left: viewExpr(entry.left, context, source),
+      right: viewExpr(entry.right, context, source),
     };
-  if (XExprE.$is("FunctionCall")(e)) return viewCall(e, context, source);
-  return Option.match(viewLocationPath(e, context, source), {
+  if (XExprE.$is("FunctionCall")(entry)) return viewCall(entry, context, source);
+  return Option.match(viewLocationPath(entry, context, source), {
     onNone: () => outside,
     onSome: (path): Expr => ({ _tag: "Path", path }),
   });
 };
 
 /** The syntax view of an expression: its location path, or `child::node()[position()]` when it is not one. */
-const viewOf = (e: XExpr, context: StaticContext, source: string): LocationPath =>
-  Option.getOrElse(viewLocationPath(e, context, source), () => ({
+const viewOf = (entry: XExpr, context: StaticContext, source: string): LocationPath =>
+  Option.getOrElse(viewLocationPath(entry, context, source), () => ({
     absolute: false,
     steps: [{ axis: "child", test: { _tag: "Node" }, predicates: [outside] }],
   }));
@@ -580,42 +589,42 @@ const viewOf = (e: XExpr, context: StaticContext, source: string): LocationPath 
 const braced = (namespace: Option.Option<string>): string =>
   `Q{${Option.getOrElse(namespace, () => "")}}`;
 
-const printTest = (t: NodeTest): string =>
-  Match.valueTags(t, {
-    Name: (n) => `${braced(n.namespace)}${n.local}`,
-    Any: (n) => (n.namespace === undefined ? "*" : `${braced(n.namespace)}*`),
+const printTest = (nodeTest: NodeTest): string =>
+  Match.valueTags(nodeTest, {
+    Name: (name) => `${braced(name.namespace)}${name.local}`,
+    Any: (node) => (node.namespace === undefined ? "*" : `${braced(node.namespace)}*`),
     Text: () => "text()",
     Node: () => "node()",
   });
 
-const printString = (s: string): string => `"${s.replaceAll('"', '""')}"`;
+const printString = (text: string): string => `"${text.replaceAll('"', '""')}"`;
 
-const printNumber = (n: number): string =>
-  Number.isNaN(n)
+const printNumber = (count: number): string =>
+  Number.isNaN(count)
     ? "(0e0 div 0e0)"
-    : n === Infinity
+    : count === Infinity
       ? "(1e0 div 0e0)"
-      : n === -Infinity
+      : count === -Infinity
         ? "(-1e0 div 0e0)"
-        : n < 0
-          ? `(${String(n)})`
-          : String(n);
+        : count < 0
+          ? `(${String(count)})`
+          : String(count);
 
-const printStep = (s: Step): string =>
-  `${s.axis}::${printTest(s.test)}${s.predicates.map((p) => `[${printExpr(p)}]`).join("")}`;
+const printStep = (step: Step): string =>
+  `${step.axis}::${printTest(step.test)}${step.predicates.map((predicate) => `[${printExpr(predicate)}]`).join("")}`;
 
-const printPath = (p: LocationPath): string => {
-  const steps = p.steps.map(printStep).join("/");
-  return p.absolute ? `/${steps}` : steps === "" ? "." : steps;
+const printPath = (locationPath: LocationPath): string => {
+  const steps = locationPath.steps.map(printStep).join("/");
+  return locationPath.absolute ? `/${steps}` : steps === "" ? "." : steps;
 };
 
-const printExpr = (e: Expr): string =>
-  Match.valueTags(e, {
-    Path: (x) => printPath(x.path),
-    Number: (x) => printNumber(x.value),
-    Literal: (x) => printString(x.value),
-    Call: (x) => `${x.fn}(${x.args.map(printExpr).join(", ")})`,
-    Binary: (x) => `(${printExpr(x.left)}) ${x.op} (${printExpr(x.right)})`,
+const printExpr = (expr: Expr): string =>
+  Match.valueTags(expr, {
+    Path: (path) => printPath(path.path),
+    Number: (item) => printNumber(item.value),
+    Literal: (literal) => printString(literal.value),
+    Call: (call) => `${call.fn}(${call.args.map(printExpr).join(", ")})`,
+    Binary: (binary) => `(${printExpr(binary.left)}) ${binary.op} (${printExpr(binary.right)})`,
   });
 
 // -----------------------------------------------------------------------------
@@ -704,7 +713,9 @@ class Trees {
     if (context instanceof Cursor) {
       const chain = [...context.ancestors.toReversed(), context];
       const [top, ...below] = chain;
-      return Arr.reduce(below, this.top((top ?? context).element), (at, c) => childAt(at, c.index));
+      return Array.reduce(below, this.top((top ?? context).element), (at, cursor) =>
+        childAt(at, cursor.index),
+      );
     }
     if (isXmlElement(context)) return this.top(context);
     return this.document(context);
@@ -734,15 +745,17 @@ const childAt = (node: XdmNode, index: number): XdmNode => {
 };
 
 /** An item for a variable's value; an attribute, text, comment or PI on its own is a parentless node. */
-const itemOf = (trees: Trees, v: Value): Item => {
-  if (P.isString(v)) return AtomicValue.string(v);
-  if (P.isNumber(v)) return AtomicValue.double(v);
-  if (P.isBoolean(v)) return AtomicValue.boolean(v);
-  if (v instanceof Cursor || isXmlElement(v) || isXmlDocument(v)) return trees.node(v);
-  if (isXmlAttribute(v)) return XdmNode.fromAttribute(v);
-  if (P.isTagged(v, "XmlComment")) return XdmNode.fromComment(v);
-  if (P.isTagged(v, "XmlProcessingInstruction")) return XdmNode.fromProcessingInstruction(v);
-  return XdmNode.fromText(v.data);
+const itemOf = (trees: Trees, value: Value): Item => {
+  if (Predicate.isString(value)) return AtomicValue.string(value);
+  if (Predicate.isNumber(value)) return AtomicValue.double(value);
+  if (Predicate.isBoolean(value)) return AtomicValue.boolean(value);
+  if (value instanceof Cursor || isXmlElement(value) || isXmlDocument(value))
+    return trees.node(value);
+  if (isXmlAttribute(value)) return XdmNode.fromAttribute(value);
+  if (Predicate.isTagged(value, "XmlComment")) return XdmNode.fromComment(value);
+  if (Predicate.isTagged(value, "XmlProcessingInstruction"))
+    return XdmNode.fromProcessingInstruction(value);
+  return XdmNode.fromText(value.data);
 };
 
 const noExternals: HashMap.HashMap<string, Sequence> = /*#__PURE__*/ HashMap.empty();
@@ -782,7 +795,8 @@ class XPathDynamic implements Dynamic {
   }
 }
 
-const isValues = (v: Value | ReadonlyArray<Value>): v is ReadonlyArray<Value> => Array.isArray(v);
+const isValues = (value: Value | ReadonlyArray<Value>): value is ReadonlyArray<Value> =>
+  globalThis.Array.isArray(value);
 
 /** Evaluate a compiled expression: its items, or the error it raised. */
 const run = (
@@ -797,14 +811,14 @@ const run = (
       variables === undefined
         ? noExternals
         : HashMap.fromIterable(
-            R.toEntries(variables).map(([k, v]): readonly [string, Sequence] => [
-              clarkKey(k),
-              isValues(v) ? v.map((x) => itemOf(trees, x)) : [itemOf(trees, v)],
+            Record.toEntries(variables).map(([key, value]): readonly [string, Sequence] => [
+              clarkKey(key),
+              isValues(value) ? value.map((item) => itemOf(trees, item)) : [itemOf(trees, value)],
             ]),
           );
     return Result.mapError(
       attemptSync(() => runCompiled(compiled, new XPathDynamic(trees.node(context), externals))),
-      (e) => dynamicError(path.expression, e),
+      (error) => dynamicError(path.expression, error),
     );
   });
 
@@ -812,26 +826,26 @@ const run = (
 const itemsOf = (path: Path, context: Context, options?: EvaluateOptions): Sequence =>
   Result.getOrElse(run(path, context, options), () => []);
 
-const isTextLike = (n: XmlNode): n is XmlText | XmlCData =>
-  P.isTagged(n, "XmlText") || P.isTagged(n, "XmlCData");
+const isTextLike = (xmlNode: XmlNode): xmlNode is XmlText | XmlCData =>
+  Predicate.isTagged(xmlNode, "XmlText") || Predicate.isTagged(xmlNode, "XmlCData");
 
 const isXPathNode = (dom: XdmNode["dom"]): dom is Extract<XdmNode["dom"], XPathNode> =>
   isXmlAttribute(dom) ||
-  P.isTagged(dom, "XmlElement") ||
-  P.isTagged(dom, "XmlComment") ||
-  P.isTagged(dom, "XmlProcessingInstruction");
+  Predicate.isTagged(dom, "XmlElement") ||
+  Predicate.isTagged(dom, "XmlComment") ||
+  Predicate.isTagged(dom, "XmlProcessingInstruction");
 
 /** The DOM nodes an XDM node stands for (a text node's are the text and CDATA nodes it merges); none for a document or namespace node. */
-const domNodes = (n: XdmNode): ReadonlyArray<XPathNode> => {
-  if (n.kind === "document" || n.kind === "namespace") return [];
-  if (n.kind !== "text") {
-    const dom = n.dom;
+const domNodes = (xdmNode: XdmNode): ReadonlyArray<XPathNode> => {
+  if (xdmNode.kind === "document" || xdmNode.kind === "namespace") return [];
+  if (xdmNode.kind !== "text") {
+    const dom = xdmNode.dom;
     return isXPathNode(dom) ? [dom] : [];
   }
-  const parent = Option.getOrUndefined(n.parent);
+  const parent = Option.getOrUndefined(xdmNode.parent);
   const dom = parent?.dom;
   if (dom === undefined || !(isXmlElement(dom) || isXmlDocument(dom))) return [];
-  return dom.children.slice(n.domStart, n.domEnd).filter(isTextLike);
+  return dom.children.slice(xdmNode.domStart, xdmNode.domEnd).filter(isTextLike);
 };
 
 const nodesOf = (items: Sequence): ReadonlyArray<XPathNode> =>
@@ -859,9 +873,12 @@ const cursorAt = (node: XdmNode, element: XmlElement, context: Context): Cursor 
   // The node and its element ancestors, nearest first.
   const chain = [
     { node, element },
-    ...Arr.unfold(node, (at) =>
+    ...Array.unfold(node, (at) =>
       Option.flatMap(at.parent, (parent) =>
-        Option.map(parent.element, (e) => [{ node: parent, element: e }, parent] as const),
+        Option.map(
+          parent.element,
+          (xmlElement) => [{ node: parent, element: xmlElement }, parent] as const,
+        ),
       ),
     ),
   ];
@@ -873,7 +890,7 @@ const cursorAt = (node: XdmNode, element: XmlElement, context: Context): Cursor 
   return chain
     .slice(0, -1)
     .toReversed()
-    .reduce((c, below) => c.at(below.element, below.node.domStart), base);
+    .reduce((accumulated, below) => accumulated.at(below.element, below.node.domStart), base);
 };
 
 /**
@@ -918,7 +935,7 @@ export const first = (
   path: Path,
   context: Context,
   options?: EvaluateOptions,
-): Option.Option<XPathNode> => Arr.head(select(path, context, options));
+): Option.Option<XPathNode> => Array.head(select(path, context, options));
 
 /**
  * The string value of the first item `path` gives (an element's text
@@ -932,7 +949,7 @@ export const string = (
   path: Path,
   context: Context,
   options?: EvaluateOptions,
-): Option.Option<string> => Option.flatMap(Arr.head(itemsOf(path, context, options)), stringOf);
+): Option.Option<string> => Option.flatMap(Array.head(itemsOf(path, context, options)), stringOf);
 
 /**
  * The value `path` gives as a number, as XPath 1.0's `number()` takes it:
@@ -964,7 +981,7 @@ const valuesOf = (item: Item): Result.Result<ReadonlyArray<Value>, string> => {
   if (isNode(item)) return Result.succeed(domNodes(item));
   if (!isAtomic(item)) return Result.fail("a function, map or array, which has no XPath 1.0 value");
   if (isNumericType(item.type)) return Result.succeed([toNumber(item)]);
-  if (P.isBoolean(item.value)) return Result.succeed([item.value]);
+  if (Predicate.isBoolean(item.value)) return Result.succeed([item.value]);
   return Result.succeed([atomicString(item)]);
 };
 
@@ -993,10 +1010,10 @@ export const evaluate = (
 const predicates = /*#__PURE__*/ new WeakMap<Expr, Result.Result<Program, XPathError>>();
 
 /** @internal Evaluate a predicate expression with `cursor` as the context node (used by streaming selection). */
-export const test = (e: Expr, cursor: Cursor): boolean => {
-  const known = predicates.get(e);
-  const program = known ?? Result.map(build(printExpr(e), undefined), (b) => b.program);
-  if (known === undefined) predicates.set(e, program);
+export const test = (expr: Expr, cursor: Cursor): boolean => {
+  const known = predicates.get(expr);
+  const program = known ?? Result.map(build(printExpr(expr), undefined), (other) => other.program);
+  if (known === undefined) predicates.set(expr, program);
   return Result.match(program, {
     onFailure: () => false,
     onSuccess: ({ compiled }) =>

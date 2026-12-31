@@ -12,13 +12,13 @@
  * etc.). Tag/attribute names are branded ({@link TagName} / {@link AttrName}) so
  * an element name can never be confused with an arbitrary string.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import { dual } from "effect/Function";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import type { SaxError } from "./Error.ts";
@@ -363,12 +363,12 @@ const tokenizeUnder = <E, R>(
         Effect.sync(() => {
           let dry = false;
           return Effect.suspend(
-            (): Effect.Effect<Arr.NonEmptyReadonlyArray<SaxEvent>, SaxError | Cause.Done> => {
+            (): Effect.Effect<Array.NonEmptyReadonlyArray<SaxEvent>, SaxError | Cause.Done> => {
               if (tokenizer.fault === undefined && !dry) {
                 count = 0;
                 dry = tokenizer.run(keep, full);
                 const batch = events.slice(0, count);
-                if (Arr.isArrayNonEmpty(batch)) return Effect.succeed(batch);
+                if (Array.isArrayNonEmpty(batch)) return Effect.succeed(batch);
               }
               const fault = tokenizer.fault;
               return fault === undefined ? Cause.done() : Effect.fail(fault);
@@ -405,7 +405,7 @@ export const tokenizeEagerly = (
     events.push(ev);
     return true;
   };
-  const early = Arr.findFirst(chunks, (chunk): Option.Option<SaxError> => {
+  const early = Array.findFirst(chunks, (chunk): Option.Option<SaxError> => {
     const over = tokenizer.write(chunk);
     if (over !== undefined) return Option.some(over);
     tokenizer.run(keep);
@@ -469,11 +469,11 @@ export const tokenizeByteArray = (
     const under = { ...options, limits };
     const decoder = new Encoding.ByteDecoder(decodeOptions(under));
     const first = decoder.write(input);
-    if (!P.isString(first)) return Stream.fail(first);
+    if (!Predicate.isString(first)) return Stream.fail(first);
     const rest = decoder.end();
     // `decode` drops empty chunks; the end of the input may fail after the text.
     const text = Stream.fromIterable(first === "" ? [] : [first]);
-    const chunks = P.isString(rest)
+    const chunks = Predicate.isString(rest)
       ? Stream.concat(text, Stream.fromIterable(rest === "" ? [] : [rest]))
       : Stream.concat(text, Stream.fail(rest));
     return chunks.pipe(tokenize(under));
@@ -491,14 +491,14 @@ export const tokenizeString = (
 ): Stream.Stream<SaxEvent, SaxError> => Stream.make(input).pipe(tokenize(options));
 
 /**
- * Hand every event of a complete document to `f`, in order, synchronously:
+ * Hand every event of a complete document to `transform`, in order, synchronously:
  * the classic SAX handler, without a stream. Bytes are decoded as
- * {@link tokenizeBytes} decodes them. The events are `f`'s to keep. The
- * effect fails with the first failure; `f` has had every event before it.
+ * {@link tokenizeBytes} decodes them. The events are `transform`'s to keep. The
+ * effect fails with the first failure; `transform` has had every event before it.
  * The fastest way to read a document in memory, especially with
  * `positions: false`.
  *
- * `f`'s second argument, `position`, is where the event starts: made when
+ * `transform`'s second argument, `position`, is where the event starts: made when
  * called, for the event being handed over, so it costs nothing while unused.
  * With `positions: false` it locates events without a span each, as a
  * classic SAX parser reports its current position. It is the event's
@@ -524,21 +524,21 @@ export const tokenizeString = (
  */
 export const forEach = (
   input: string | Uint8Array,
-  f: (event: SaxEvent, position: () => Position) => void,
+  transform: (event: SaxEvent, position: () => Position) => void,
   options?: ForEachOptions,
 ): Effect.Effect<void, SaxError> =>
   withCurrentLimits((limits) => {
     const under = { ...options, limits };
-    const chunks = P.isString(input)
+    const chunks = Predicate.isString(input)
       ? { chunks: [input] }
       : decodeChunks(input, decodeOptions(under));
     const opts = resolveSaxOptions(under);
     const lenient =
       options?.strict === false && opts.mode === "xml" && opts.dtd === "ignore" && !opts.recover;
     const failure = lenient
-      ? (chunks.failure ?? forEachLeniently(chunks.chunks.join(""), f, opts))
+      ? (chunks.failure ?? forEachLeniently(chunks.chunks.join(""), transform, opts))
       : runChunks(chunks, opts, (ev, position) => {
-          f(ev, position);
+          transform(ev, position);
           return null;
         });
     return failure === null ? Effect.void : Effect.fail(failure);
@@ -587,7 +587,7 @@ export const collect = (
 ): Effect.Effect<ReadonlyArray<SaxEvent>, SaxError> =>
   tokenizeString(input, options).pipe(
     Stream.runCollect,
-    Effect.map((c) => Arr.fromIterable(c)),
+    Effect.map((coefficients) => Array.fromIterable(coefficients)),
   );
 
 // -----------------------------------------------------------------------------
@@ -691,7 +691,7 @@ export const getAttribute: {
   2,
   (element: Extract<SaxEvent, { _tag: "StartElement" }>, name: string): Option.Option<string> =>
     Option.map(
-      Arr.findFirst(element.attributes, (a) => a.name === name),
-      (a) => a.value,
+      Array.findFirst(element.attributes, (attribute) => attribute.name === name),
+      (attribute) => attribute.value,
     ),
 );

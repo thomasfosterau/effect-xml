@@ -3,7 +3,7 @@
  * `tests/fixtures/xmlconf/`): the manifest, and the "canonical XML" format
  * James Clark's tests give expected outputs in.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
 import * as Order from "effect/Order";
@@ -34,17 +34,17 @@ export const readManifest = (dir: URL) =>
     Effect.flatMap(Schema.decodeUnknownEffect(Manifest)),
   );
 
-const escape = (s: string): string =>
-  s.replace(/[&<>"\t\n\r]/g, (c) =>
-    c === "&"
+const escape = (text: string): string =>
+  text.replace(/[&<>"\t\n\r]/g, (character) =>
+    character === "&"
       ? "&amp;"
-      : c === "<"
+      : character === "<"
         ? "&lt;"
-        : c === ">"
+        : character === ">"
           ? "&gt;"
-          : c === '"'
+          : character === '"'
             ? "&quot;"
-            : `&#${c.charCodeAt(0)};`,
+            : `&#${character.charCodeAt(0)};`,
   );
 
 /**
@@ -59,16 +59,18 @@ const byName = Order.mapInput(Order.String, ([name]: readonly [string, string]) 
 // Recursive: the suite's documents are small and shallow.
 const canonicalNode = (node: Xml.XmlNode): string =>
   Match.valueTags(node, {
-    XmlText: (t) => escape(t.data),
-    XmlCData: (t) => escape(t.data),
+    XmlText: (xmlText) => escape(xmlText.data),
+    XmlCData: (xmlCData) => escape(xmlCData.data),
     XmlComment: () => "",
     XmlProcessingInstruction: (pi) => `<?${pi.target} ${pi.data}?>`,
-    XmlElement: (e) => {
-      const attrs = Arr.sort(
-        e.attributes.map((a) => [a.name.qualified, a.value] as const),
+    XmlElement: (xmlElement) => {
+      const attrs = Array.sort(
+        xmlElement.attributes.map(
+          (attribute) => [attribute.name.qualified, attribute.value] as const,
+        ),
         byName,
       );
-      const start = `<${e.name.qualified}${attrs.map(([k, v]) => ` ${k}="${escape(v)}"`).join("")}>`;
-      return `${start}${e.children.map(canonicalNode).join("")}</${e.name.qualified}>`;
+      const start = `<${xmlElement.name.qualified}${attrs.map(([key, value]) => ` ${key}="${escape(value)}"`).join("")}>`;
+      return `${start}${xmlElement.children.map(canonicalNode).join("")}</${xmlElement.name.qualified}>`;
     },
   });

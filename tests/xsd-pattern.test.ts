@@ -4,10 +4,10 @@
  */
 import { describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { Xsd } from "../src/index.ts";
 
 const schemaOf = (content: string) =>
@@ -29,9 +29,9 @@ const validator = (pattern: string) =>
 /** Pseudo-random integers below `n`, the same every run. */
 const random = (seed: number) => {
   let state = seed;
-  return (n: number) => {
+  return (count: number) => {
     state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
-    return (state >>> 8) % n;
+    return (state >>> 8) % count;
   };
 };
 
@@ -43,12 +43,12 @@ const patternOf = (next: (n: number) => number, depth: number): string => {
       : (["a", "b", "[ab]"][next(3)] ?? "a");
   const quantifier = () =>
     ["", "", "", "?", "*", "+", "{2}", "{0,2}", "{1,3}", "{2,}", "{0}"][next(11)] ?? "";
-  const branch = () => Arr.makeBy(next(4) + 1, () => atom() + quantifier()).join("");
+  const branch = () => Array.makeBy(next(4) + 1, () => atom() + quantifier()).join("");
   return next(4) === 0 ? `${branch()}|${next(5) === 0 ? "" : branch()}` : branch();
 };
 
 /** Every string of `a`s and `b`s up to seven long. */
-const subjects = Arr.makeBy(255, (i) => (i + 1).toString(2).slice(1)).map((bits) =>
+const subjects = Array.makeBy(255, (index) => (index + 1).toString(2).slice(1)).map((bits) =>
   bits.replaceAll("0", "a").replaceAll("1", "b"),
 );
 
@@ -62,8 +62,8 @@ const sorting = (patterns: ReadonlyArray<string>) =>
       `<xs:element name="all"><xs:complexType><xs:sequence>` +
       patterns
         .map(
-          (pattern, i) =>
-            `<xs:element name="p${i}" maxOccurs="unbounded"><xs:simpleType>` +
+          (pattern, index) =>
+            `<xs:element name="p${index}" maxOccurs="unbounded"><xs:simpleType>` +
             `<xs:union><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="${pattern}"/>` +
             `</xs:restriction></xs:simpleType><xs:simpleType><xs:restriction base="list"/></xs:simpleType></xs:union>` +
             `</xs:simpleType></xs:element>`,
@@ -76,18 +76,20 @@ describe("XSD patterns", () => {
   it.effect("match what RegExp matches", () =>
     Effect.gen(function* () {
       const next = random(7);
-      const patterns = Arr.makeBy(400, () => patternOf(next, 3));
+      const patterns = Array.makeBy(400, () => patternOf(next, 3));
       const model = yield* Xsd.compile(sorting(patterns));
       const { value } = yield* Xsd.parse(
         model,
-        `<all>${patterns.map((_, i) => subjects.map((s) => `<p${i}>${s}</p${i}>`).join("")).join("")}</all>`,
+        `<all>${patterns.map((_, index) => subjects.map((subject) => `<p${index}>${subject}</p${index}>`).join("")).join("")}</all>`,
       );
-      const expected = R.fromEntries(
-        patterns.map((pattern, i) => {
+      const expected = Record.fromEntries(
+        patterns.map((pattern, index) => {
           const regex = new RegExp(`^(?:${pattern})$`, "v");
           return [
-            `p${i}`,
-            subjects.map((s) => (regex.test(s) ? s : Arr.filter([s], (item) => item !== ""))),
+            `p${index}`,
+            subjects.map((subject) =>
+              regex.test(subject) ? subject : Array.filter([subject], (item) => item !== ""),
+            ),
           ];
         }),
       );
@@ -135,7 +137,7 @@ describe("XSD patterns", () => {
       expect(yield* counted("bc")).toBe(true);
       const many = yield* validator("(a|b)*a(a|b){20}");
       const next = random(3);
-      const noise = Arr.makeBy(20_000, () => (next(2) === 0 ? "a" : "b")).join("");
+      const noise = Array.makeBy(20_000, () => (next(2) === 0 ? "a" : "b")).join("");
       expect(yield* many(`${noise}a${"b".repeat(20)}`)).toBe(true);
       expect(yield* many(`${noise}b${"b".repeat(20)}`)).toBe(false);
     }),

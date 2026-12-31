@@ -1,7 +1,7 @@
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import { Sax } from "../src/index.ts";
 import { isSaxError } from "../src/Error.ts";
@@ -10,6 +10,7 @@ import { at, narrowAt } from "./support/narrow.ts";
 const text = (input: string, options?: Sax.SaxOptions) =>
   Effect.gen(function* () {
     const evs = yield* Sax.collect(input, options);
+
     return evs.find(Sax.isText)?.data;
   });
 
@@ -67,7 +68,7 @@ describe("entities", () => {
     Effect.gen(function* () {
       const result = yield* Sax.collect("<a>\n  &bad;</a>").pipe(Effect.result);
       assert(
-        Result.isFailure(result) && P.isTagged(result.failure, "InvalidEntity"),
+        Result.isFailure(result) && Predicate.isTagged(result.failure, "InvalidEntity"),
         "expected InvalidEntity",
       );
       expect(result.failure.position).toEqual({ offset: 6, line: 2, column: 3 });
@@ -78,6 +79,7 @@ describe("entities", () => {
 const attrValue = (input: string) =>
   Effect.gen(function* () {
     const evs = yield* Sax.collect(input, { mode: "html" });
+
     const start = evs.find(Sax.isStartElement);
     assert.isDefined(start);
     return start.attributes[0]?.value;

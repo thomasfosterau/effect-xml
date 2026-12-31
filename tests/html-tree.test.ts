@@ -2,7 +2,7 @@ import * as Option from "effect/Option";
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as Stream from "effect/Stream";
 import { Html, Sax, Xml } from "../src/index.ts";
 import { splitEvery } from "./support/chunks.ts";
@@ -21,36 +21,38 @@ const doc = (input: string) => Html.parseDocument(input);
 // self-closing (`<br/>`); the XML serializer writes the HTML namespace once,
 // on <html>.
 const html = (input: string) =>
-  Html.parseDocument(input).pipe(Effect.map((d) => Xml.serialize(Html.toXml(d).root)));
+  Html.parseDocument(input).pipe(
+    Effect.map((htmlDocument) => Xml.serialize(Html.toXml(htmlDocument).root)),
+  );
 
 describe("Html.parseDocument — structure", () => {
   it.effect("synthesizes html/head/body for bare text", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`hello`);
-      expect(d.documentElement.name).toBe("html");
-      expect(d.documentElement.namespace).toBe("html");
-      const elementNames = d.documentElement.elements.map((e) => e.name);
+      const htmlDocument = yield* doc(`hello`);
+      expect(htmlDocument.documentElement.name).toBe("html");
+      expect(htmlDocument.documentElement.namespace).toBe("html");
+      const elementNames = htmlDocument.documentElement.elements.map((element) => element.name);
       expect(elementNames).toEqual(["head", "body"]);
-      const body = child(d.documentElement, "body");
+      const body = child(htmlDocument.documentElement, "body");
       expect(body.textContent).toBe("hello");
     }),
   );
 
   it.effect("routes head content into <head> and flow content into <body>", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<title>T</title><p>P</p>`);
-      const head = child(d.documentElement, "head");
-      const body = child(d.documentElement, "body");
-      expect(head.elements.map((e) => e.name)).toEqual(["title"]);
+      const htmlDocument = yield* doc(`<title>T</title><p>P</p>`);
+      const head = child(htmlDocument.documentElement, "head");
+      const body = child(htmlDocument.documentElement, "body");
+      expect(head.elements.map((element) => element.name)).toEqual(["title"]);
       expect(at(head.elements, 0).textContent).toBe("T");
-      expect(body.elements.map((e) => e.name)).toEqual(["p"]);
+      expect(body.elements.map((element) => element.name)).toEqual(["p"]);
     }),
   );
 
   it.effect("captures doctype", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<!DOCTYPE html><p>x</p>`);
-      expect(Option.map(d.doctype, (dt) => dt.name)).toEqual(Option.some("html"));
+      const htmlDocument = yield* doc(`<!DOCTYPE html><p>x</p>`);
+      expect(Option.map(htmlDocument.doctype, (dt) => dt.name)).toEqual(Option.some("html"));
     }),
   );
 
@@ -79,11 +81,11 @@ describe("Html.parseDocument — structure", () => {
 
   it.effect("keeps the attributes of an explicit <head> start tag, in order", () =>
     Effect.gen(function* () {
-      const d = yield* doc(
+      const htmlDocument = yield* doc(
         `<html><head lang="en" typeof="foaf:Doc"><title>t</title></head><body></body></html>`,
       );
-      const head = child(d.documentElement, "head");
-      expect(head.attributes.map((a) => [a.name, a.value])).toEqual([
+      const head = child(htmlDocument.documentElement, "head");
+      expect(head.attributes.map((attribute) => [attribute.name, attribute.value])).toEqual([
         ["lang", "en"],
         ["typeof", "foaf:Doc"],
       ]);
@@ -92,18 +94,20 @@ describe("Html.parseDocument — structure", () => {
 
   it.effect("ignores the attributes of a second <head> start tag", () =>
     Effect.gen(function* () {
-      const d = yield* doc(
+      const htmlDocument = yield* doc(
         `<html><head lang="en"><title>t</title></head><head id="second"></head><body></body></html>`,
       );
-      const head = child(d.documentElement, "head");
-      expect(head.attributes.map((a) => [a.name, a.value])).toEqual([["lang", "en"]]);
+      const head = child(htmlDocument.documentElement, "head");
+      expect(head.attributes.map((attribute) => [attribute.name, attribute.value])).toEqual([
+        ["lang", "en"],
+      ]);
     }),
   );
 
   it.effect("gives an implied <head> no attributes", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<p>x</p>`);
-      const head = child(d.documentElement, "head");
+      const htmlDocument = yield* doc(`<p>x</p>`);
+      const head = child(htmlDocument.documentElement, "head");
       expect(head.attributes).toEqual([]);
     }),
   );
@@ -115,10 +119,10 @@ describe("Html.parseDocument — adoption agency", () => {
       // The canonical example.
       const body = child((yield* doc(`<b>1<i>2</b>3</i>`)).documentElement, "body");
       // <b>1<i>2</i></b><i>3</i>
-      expect(body.elements.map((e) => e.name)).toEqual(["b", "i"]);
-      const b = at(body.elements, 0);
-      expect(b.textContent).toBe("12");
-      expect(b.elements.map((e) => e.name)).toEqual(["i"]);
+      expect(body.elements.map((element) => element.name)).toEqual(["b", "i"]);
+      const htmlElement = at(body.elements, 0);
+      expect(htmlElement.textContent).toBe("12");
+      expect(htmlElement.elements.map((element) => element.name)).toEqual(["i"]);
       const trailingI = at(body.elements, 1);
       expect(trailingI.textContent).toBe("3");
     }),
@@ -127,16 +131,16 @@ describe("Html.parseDocument — adoption agency", () => {
   it.effect("reconstructs formatting into the furthest block", () =>
     Effect.gen(function* () {
       // <b>1<p>2</b>3  =>  <b>1</b><p><b>2</b>3</p>
-      const d = yield* doc(`<b>1<p>2</b>3`);
-      const body = child(d.documentElement, "body");
-      expect(body.elements.map((e) => e.name)).toEqual(["b", "p"]);
+      const htmlDocument = yield* doc(`<b>1<p>2</b>3`);
+      const body = child(htmlDocument.documentElement, "body");
+      expect(body.elements.map((element) => element.name)).toEqual(["b", "p"]);
       expect(at(body.elements, 0).textContent).toBe("1");
-      const p = at(body.elements, 1);
-      const innerB = p.elements.find((e) => e.name === "b");
+      const htmlElement = at(body.elements, 1);
+      const innerB = htmlElement.elements.find((element) => element.name === "b");
       expect(innerB).toBeDefined();
       assert.isDefined(innerB);
       expect(innerB.textContent).toBe("2");
-      expect(p.textContent).toBe("23");
+      expect(htmlElement.textContent).toBe("23");
     }),
   );
 
@@ -162,10 +166,10 @@ describe("Html.parseDocument — tables", () => {
   it.effect("foster-parents non-table content before the table", () =>
     Effect.gen(function* () {
       // <b><table><td><i></table> => the <b> wraps a table whose cell holds <i>.
-      const d = yield* doc(`<b><table><td><i></table>`);
-      const body = child(d.documentElement, "body");
-      const b = child(body, "b");
-      const table = child(b, "table");
+      const htmlDocument = yield* doc(`<b><table><td><i></table>`);
+      const body = child(htmlDocument.documentElement, "body");
+      const htmlElement = child(body, "b");
+      const table = child(htmlElement, "table");
       const td = at(at(at(table.elements, 0).elements, 0).elements, 0); // tbody>tr>td
       expect(td.name).toBe("td");
       expect(at(td.elements, 0).name).toBe("i");
@@ -203,10 +207,10 @@ describe("Html.parseDocument — select", () => {
 
   it.effect("a nested <select> closes the open select", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<select><option>a<select><option>b`);
-      const body = child(d.documentElement, "body");
+      const htmlDocument = yield* doc(`<select><option>a<select><option>b`);
+      const body = child(htmlDocument.documentElement, "body");
       // second option is a sibling of select, not nested.
-      expect(body.elements.map((e) => e.name)).toEqual(["select", "option"]);
+      expect(body.elements.map((element) => element.name)).toEqual(["select", "option"]);
     }),
   );
 
@@ -224,9 +228,9 @@ describe("Html.parseDocument — foreign content", () => {
 
   it.effect("svg/math elements land in their own namespace", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<svg><circle></circle></svg><math><mi>x</mi></math>`);
-      const svg = find(d.documentElement, "svg");
-      const math = find(d.documentElement, "math");
+      const htmlDocument = yield* doc(`<svg><circle></circle></svg><math><mi>x</mi></math>`);
+      const svg = find(htmlDocument.documentElement, "svg");
+      const math = find(htmlDocument.documentElement, "math");
       expect(svg.namespace).toBe("svg");
       expect(at(svg.elements, 0).namespace).toBe("svg");
       expect(math.namespace).toBe("mathml");
@@ -235,8 +239,10 @@ describe("Html.parseDocument — foreign content", () => {
 
   it.effect("SVG tag and attribute names are case-corrected", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<svg viewbox="0 0 1 1"><foreignobject></foreignobject></svg>`);
-      const svg = find(d.documentElement, "svg");
+      const htmlDocument = yield* doc(
+        `<svg viewbox="0 0 1 1"><foreignobject></foreignobject></svg>`,
+      );
+      const svg = find(htmlDocument.documentElement, "svg");
       expect(at(svg.attributes, 0).name).toBe("viewBox");
       expect(at(svg.elements, 0).name).toBe("foreignObject");
     }),
@@ -244,20 +250,20 @@ describe("Html.parseDocument — foreign content", () => {
 
   it.effect("xlink/xml attributes get their foreign namespaces", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<svg><a xlink:href="u" xml:lang="en"></a></svg>`);
-      const a = find(d.documentElement, "a");
-      const xlink = a.attributes.find((x) => x.name === "href");
-      const xml = a.attributes.find((x) => x.name === "lang");
+      const htmlDocument = yield* doc(`<svg><a xlink:href="u" xml:lang="en"></a></svg>`);
+      const htmlElement = find(htmlDocument.documentElement, "a");
+      const xlink = htmlElement.attributes.find((attribute) => attribute.name === "href");
+      const xml = htmlElement.attributes.find((attribute) => attribute.name === "lang");
       assert.isDefined(xlink);
       assert.isDefined(xml);
       expect(xlink.namespace).toEqual(Option.some("xlink"));
       expect(xlink.prefix).toEqual(Option.some("xlink"));
       expect(xlink.qualifiedName).toBe("xlink:href");
-      expect(a.attribute("xlink:href")).toEqual(Option.some("u"));
+      expect(htmlElement.attribute("xlink:href")).toEqual(Option.some("u"));
       expect(xml.namespace).toEqual(Option.some("xml"));
       // The XML DOM places them in their namespace URIs.
-      const converted = Html.toXml(a);
-      const href = converted.attributes.find((x) => x.name.local === "href");
+      const converted = Html.toXml(htmlElement);
+      const href = converted.attributes.find((attribute) => attribute.name.local === "href");
       expect(href?.name.namespace).toEqual(Option.some(Html.XLINK_NS));
       expect(href?.name.prefix).toEqual(Option.some("xlink"));
     }),
@@ -266,9 +272,9 @@ describe("Html.parseDocument — foreign content", () => {
   it.effect("breakout tags return to HTML content", () =>
     Effect.gen(function* () {
       // <p> is a breakout tag: it closes the SVG subtree.
-      const d = yield* doc(`<svg><p>after`);
-      const body = child(d.documentElement, "body");
-      const names = body.elements.map((e) => e.name);
+      const htmlDocument = yield* doc(`<svg><p>after`);
+      const body = child(htmlDocument.documentElement, "body");
+      const names = body.elements.map((element) => element.name);
       expect(names).toEqual(["svg", "p"]);
       expect(at(body.elements, 1).namespace).toBe("html");
     }),
@@ -277,7 +283,7 @@ describe("Html.parseDocument — foreign content", () => {
 
 const tpl = (root: Html.HtmlElement) => htmlDescendantOrFail(root, "template");
 const names = (nodes: ReadonlyArray<Html.HtmlNode>) =>
-  nodes.filter(isHtmlElement).map((e) => e.name);
+  nodes.filter(isHtmlElement).map((node) => node.name);
 const mode = (input: string) =>
   Effect.gen(function* () {
     return (yield* doc(input)).mode;
@@ -286,13 +292,13 @@ const mode = (input: string) =>
 describe("Html.parseDocument — template", () => {
   it.effect("a bare <template> lands in <head> and holds its contents", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<template><div>x</div></template>`);
-      const head = child(d.documentElement, "head");
-      const t = tpl(head);
+      const htmlDocument = yield* doc(`<template><div>x</div></template>`);
+      const head = child(htmlDocument.documentElement, "head");
+      const htmlElement = tpl(head);
       // The contents are a separate fragment, not the template's children.
-      expect(t.children).toEqual([]);
-      expect(names(templateContent(t))).toEqual(["div"]);
-      const div = at(templateContent(t), 0);
+      expect(htmlElement.children).toEqual([]);
+      expect(names(templateContent(htmlElement))).toEqual(["div"]);
+      const div = at(templateContent(htmlElement), 0);
       assert(isHtmlElement(div));
       expect(div.textContent).toBe("x");
       // As in the DOM, template contents are not descendants or text content.
@@ -303,11 +309,17 @@ describe("Html.parseDocument — template", () => {
 
   it.effect("only HTML templates have contents", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<template></template><svg><template><g/></template></svg>`);
-      expect(Option.map(tpl(d.documentElement).content, (c) => c.children)).toEqual(
-        Option.some([]),
+      const htmlDocument = yield* doc(`<template></template><svg><template><g/></template></svg>`);
+      expect(
+        Option.map(
+          tpl(htmlDocument.documentElement).content,
+          (htmlTemplateContent) => htmlTemplateContent.children,
+        ),
+      ).toEqual(Option.some([]));
+      const svgTemplate = htmlDescendantOrFail(
+        child(htmlDocument.documentElement, "body"),
+        "template",
       );
-      const svgTemplate = htmlDescendantOrFail(child(d.documentElement, "body"), "template");
       expect(svgTemplate.namespace).toBe("svg");
       expect(svgTemplate.content).toEqual(Option.none());
       expect(names(svgTemplate.children)).toEqual(["g"]);
@@ -316,34 +328,34 @@ describe("Html.parseDocument — template", () => {
 
   it.effect("content is not wrapped in a synthesized <body>", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<head><template><div></div></template></head>`);
-      expect(names(templateContent(tpl(d.documentElement)))).toEqual(["div"]);
+      const htmlDocument = yield* doc(`<head><template><div></div></template></head>`);
+      expect(names(templateContent(tpl(htmlDocument.documentElement)))).toEqual(["div"]);
     }),
   );
 
   it.effect("table sections are allowed directly inside template content", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<template><tr><td>c</td></tr></template>`);
+      const htmlDocument = yield* doc(`<template><tr><td>c</td></tr></template>`);
       // tr is kept (no enclosing <table> is synthesized for template contents)
-      expect(names(templateContent(tpl(d.documentElement)))).toContain("tr");
+      expect(names(templateContent(tpl(htmlDocument.documentElement)))).toContain("tr");
     }),
   );
 
   it.effect("</template> closes the template and restores the prior mode", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<body><template><div></div></template><p>after`);
-      const body = child(d.documentElement, "body");
-      expect(body.elements.map((e) => e.name)).toEqual(["template", "p"]);
+      const htmlDocument = yield* doc(`<body><template><div></div></template><p>after`);
+      const body = child(htmlDocument.documentElement, "body");
+      expect(body.elements.map((element) => element.name)).toEqual(["template", "p"]);
     }),
   );
 
   it.effect("Html.serialize writes the contents; Html.toXml makes them children", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<template><b>x</b></template>`);
-      expect(Html.serialize(d)).toBe(
+      const htmlDocument = yield* doc(`<template><b>x</b></template>`);
+      expect(Html.serialize(htmlDocument)).toBe(
         "<html><head><template><b>x</b></template></head><body></body></html>",
       );
-      expect(Xml.serialize(Html.toXml(tpl(d.documentElement)))).toBe(
+      expect(Xml.serialize(Html.toXml(tpl(htmlDocument.documentElement)))).toBe(
         "<template><b>x</b></template>",
       );
     }),
@@ -419,8 +431,8 @@ describe("Html.parseDocument — document mode", () => {
 
   it.effect("the DOCTYPE's absent identifiers are empty strings", () =>
     Effect.gen(function* () {
-      const d = yield* doc("<!DOCTYPE html>");
-      expect(d.doctype).toEqual(
+      const htmlDocument = yield* doc("<!DOCTYPE html>");
+      expect(htmlDocument.doctype).toEqual(
         Option.some(new Html.HtmlDoctype({ name: "html", publicId: "", systemId: "" })),
       );
     }),
@@ -430,42 +442,48 @@ describe("Html.parseDocument — document mode", () => {
 describe("Html.parseDocument — frameset", () => {
   it.effect("a frameset document has no body", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<frameset><frame><frame></frameset>`);
-      const elementNames = d.documentElement.elements.map((e) => e.name);
+      const htmlDocument = yield* doc(`<frameset><frame><frame></frameset>`);
+      const elementNames = htmlDocument.documentElement.elements.map((element) => element.name);
       expect(elementNames).toEqual(["head", "frameset"]);
-      const fs = child(d.documentElement, "frameset");
-      expect(fs.elements.map((e) => e.name)).toEqual(["frame", "frame"]);
+      const fs = child(htmlDocument.documentElement, "frameset");
+      expect(fs.elements.map((element) => element.name)).toEqual(["frame", "frame"]);
     }),
   );
 
   it.effect("an explicit <body> makes the document no longer frameset-ok", () =>
     Effect.gen(function* () {
       // <body> clears frameset-ok, so the later <frameset> is ignored.
-      const d = yield* doc(`<body><frameset></frameset>`);
-      expect(d.documentElement.elements.map((e) => e.name)).toEqual(["head", "body"]);
+      const htmlDocument = yield* doc(`<body><frameset></frameset>`);
+      expect(htmlDocument.documentElement.elements.map((element) => element.name)).toEqual([
+        "head",
+        "body",
+      ]);
     }),
   );
 
   it.effect("a frameset right after </head> replaces the (absent) body", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<head></head><frameset></frameset>`);
-      expect(d.documentElement.elements.map((e) => e.name)).toEqual(["head", "frameset"]);
+      const htmlDocument = yield* doc(`<head></head><frameset></frameset>`);
+      expect(htmlDocument.documentElement.elements.map((element) => element.name)).toEqual([
+        "head",
+        "frameset",
+      ]);
     }),
   );
 
   it.effect("real content makes the document no longer frameset-ok", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<body><p>x<frameset></frameset>`);
-      const elementNames = d.documentElement.elements.map((e) => e.name);
+      const htmlDocument = yield* doc(`<body><p>x<frameset></frameset>`);
+      const elementNames = htmlDocument.documentElement.elements.map((element) => element.name);
       expect(elementNames).toEqual(["head", "body"]);
     }),
   );
 
   it.effect("nested framesets and after-frameset comments", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<frameset><frameset></frameset></frameset></html><!--c-->`);
+      const htmlDocument = yield* doc(`<frameset><frameset></frameset></frameset></html><!--c-->`);
       // the trailing comment lands at the document level, after <html>
-      const comment = d.children.find(isComment);
+      const comment = htmlDocument.children.find(isComment);
       expect(comment).toBeDefined();
       assert.isDefined(comment);
       expect(comment.data).toBe("c");
@@ -476,16 +494,16 @@ describe("Html.parseDocument — frameset", () => {
 describe("Html.parseDocument — robustness", () => {
   it.effect("never throws on garbage", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<<>></p></div><b><b><b>x`);
-      expect(d.documentElement.name).toBe("html");
+      const htmlDocument = yield* doc(`<<>></p></div><b><b><b>x`);
+      expect(htmlDocument.documentElement.name).toBe("html");
     }),
   );
 
   it.effect("abruptly-closed comments are empty (<!-->)", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<!--><p>x`);
+      const htmlDocument = yield* doc(`<!--><p>x`);
       // The comment is empty and lives before <html>.
-      const comment = d.children.find(isComment);
+      const comment = htmlDocument.children.find(isComment);
       expect(comment).toBeDefined();
       assert.isDefined(comment);
       expect(comment.data).toBe("");
@@ -496,16 +514,16 @@ describe("Html.parseDocument — robustness", () => {
     Effect.gen(function* () {
       // The XML tokenizer reports `<?php echo 1?>` as a processing instruction;
       // tree construction makes the comment the HTML tokenizer would have.
-      const d = yield* Html.buildDocument(Sax.tokenizeString(`<?php echo 1?><p>x`));
-      const comment = d.children.find(isComment);
+      const document = yield* Html.buildDocument(Sax.tokenizeString(`<?php echo 1?><p>x`));
+      const comment = document.children.find(isComment);
       expect(comment?.data).toBe("?php echo 1?");
     }),
   );
 
   it.effect("<? opens a bogus comment in HTML", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<?php echo 1?>`);
-      const comment = d.children.find(isComment);
+      const htmlDocument = yield* doc(`<?php echo 1?>`);
+      const comment = htmlDocument.children.find(isComment);
       expect(comment?.data).toBe("?php echo 1?");
     }),
   );
@@ -519,11 +537,11 @@ describe("Html.parseDocument — robustness", () => {
 
   it.effect("implied list item closing", () =>
     Effect.gen(function* () {
-      const d = yield* doc(`<ul><li>1<li>2</ul>`);
-      const body = child(d.documentElement, "body");
+      const htmlDocument = yield* doc(`<ul><li>1<li>2</ul>`);
+      const body = child(htmlDocument.documentElement, "body");
       const ul = child(body, "ul");
-      expect(ul.elements.map((e) => e.name)).toEqual(["li", "li"]);
-      expect(ul.elements.map((e) => e.textContent)).toEqual(["1", "2"]);
+      expect(ul.elements.map((element) => element.name)).toEqual(["li", "li"]);
+      expect(ul.elements.map((element) => element.textContent)).toEqual(["1", "2"]);
     }),
   );
 });
@@ -545,8 +563,10 @@ describe("Html round trips", () => {
       const agains = yield* Effect.forEach(firsts, (first) => doc(Html.serialize(first)), {
         concurrency: 1,
       });
-      expect(agains.map((d) => Html.serialize(d))).toEqual(firsts.map((d) => Html.serialize(d)));
-      firsts.forEach((first, i) => expect(Eq.equals(agains[i], first)).toBe(true));
+      expect(agains.map((again) => Html.serialize(again))).toEqual(
+        firsts.map((data) => Html.serialize(data)),
+      );
+      firsts.forEach((first, index) => expect(Equal.equals(agains[index], first)).toBe(true));
     }),
   );
 
@@ -568,14 +588,15 @@ describe("Html round trips", () => {
   it.effect("Html.toXml is structural: equal documents convert to equal XML documents", () =>
     Effect.gen(function* () {
       const [as, bs] = yield* Effect.all([docs(), docs()], { concurrency: 1 });
-      as.forEach((a, i) => {
-        const b = at(bs, i);
-        expect(a).not.toBe(b);
-        expect(Eq.equals(Html.toXml(a), Html.toXml(b))).toBe(true);
+      as.forEach((htmlDocument, index) => {
+        const other = at(bs, index);
+        expect(htmlDocument).not.toBe(other);
+        expect(Equal.equals(Html.toXml(htmlDocument), Html.toXml(other))).toBe(true);
         // Every node converts the same alone as inside its document.
-        const body = child(a.documentElement, "body");
+        const body = child(htmlDocument.documentElement, "body");
         expect(Html.toXml(body.children)).toEqual(
-          Html.toXml(a).root.elements.find((e) => e.name.local === "body")?.children,
+          Html.toXml(htmlDocument).root.elements.find((element) => element.name.local === "body")
+            ?.children,
         );
       });
     }),
@@ -585,11 +606,11 @@ describe("Html round trips", () => {
 describe("Html.parseDocument — <noscript> in <head>, scripting off", () => {
   it.effect("head content stays in it; anything else closes it", () =>
     Effect.gen(function* () {
-      const d = yield* doc(
+      const htmlDocument = yield* doc(
         `<html><head><noscript><link rel=a><meta charset=utf-8><basefont><bgsound>` +
           `<style>s</style><noframes>n</noframes><html lang=en><head><noscript><p>x`,
       );
-      expect(Html.serialize(d)).toBe(
+      expect(Html.serialize(htmlDocument)).toBe(
         `<html lang="en"><head><noscript><link rel="a"><meta charset="utf-8"><basefont><bgsound>` +
           `<style>s</style><noframes>n</noframes></noscript></head><body><p>x</p></body></html>`,
       );
@@ -613,7 +634,7 @@ describe("Html.parseDocumentStream", () => {
         { concurrency: 1 },
       );
       expect(streamed.map(Html.serialize)).toEqual(streamed.map(() => Html.serialize(whole)));
-      expect(streamed.every((d) => Eq.equals(d, whole))).toBe(true);
+      expect(streamed.every((htmlDocument) => Equal.equals(htmlDocument, whole))).toBe(true);
     }),
   );
 });

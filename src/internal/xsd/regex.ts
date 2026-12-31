@@ -14,18 +14,19 @@
  */
 import { lazy } from "../optional.ts";
 import { Parser, Token } from "@thomasfosterau/effect-parse";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { quote } from "../quote.ts";
 import { isIn, tagSet } from "../tagSet.ts";
 import { matcher, type Pattern } from "./pattern.ts";
 
 /** A code point as a `v`-mode escape. */
-const escape = (c: string): string => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`;
+const escape = (character: string): string =>
+  `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
 
 /**
  * How the literal characters of a pattern are spelled in the translation:
@@ -49,7 +50,7 @@ const exactSpelling: Spelling = {
 
 /** A class of code point ranges, `[from, to]` inclusive. */
 const ranges = (rs: ReadonlyArray<readonly [number, number]>): string =>
-  Arr.map(rs, ([from, to]) =>
+  Array.map(rs, ([from, to]) =>
     from === to ? `\\u{${from.toString(16)}}` : `\\u{${from.toString(16)}}-\\u{${to.toString(16)}}`,
   ).join("");
 
@@ -238,7 +239,7 @@ const blockList: ReadonlyArray<readonly [string, ReadonlyArray<readonly [number,
   ["Tags", [[0xe0000, 0xe007f]]],
 ];
 
-const blocks = R.fromEntries(blockList);
+const blocks = Record.fromEntries(blockList);
 
 /** `\p{…}` (or, negated, `\P{…}`) for a category or `Is` block name. */
 const property = (
@@ -248,7 +249,10 @@ const property = (
 ): Option.Option<string> => {
   if (isIn(categories, name)) return Option.some(`\\${negated ? "P" : "p"}{${name}}`);
   if (!name.startsWith("Is")) return Option.none();
-  return Option.map(R.get(known, name.slice(2)), (rs) => `[${negated ? "^" : ""}${ranges(rs)}]`);
+  return Option.map(
+    Record.get(known, name.slice(2)),
+    (rs) => `[${negated ? "^" : ""}${ranges(rs)}]`,
+  );
 };
 
 const lit = Token.literal;
@@ -260,7 +264,7 @@ const categoryEscapeOf = (
   Parser.flatMap(
     Parser.seq(
       Parser.alt(lit("\\p{"), lit("\\P{")),
-      Token.takeWhile((c: string) => c !== "}", { min: 1 }),
+      Token.takeWhile((character: string) => character !== "}", { min: 1 }),
       lit("}"),
     ),
     ([open, name]) =>
@@ -273,13 +277,13 @@ const categoryEscapeOf = (
 /** `\s`, `\i`, `\d`, …: a class written as a whole class or escape. */
 const multiCharEscape: Parser.Parser<string> = Parser.map(
   Parser.preceded(lit("\\"), Token.oneOf("sSiIcCdDwW")),
-  (c) => multiCharEscapes[c] ?? "",
+  (character) => multiCharEscapes[character] ?? "",
 );
 
 /** An escaped single character, as the character itself. */
 const singleCharEscape: Parser.Parser<string> = Parser.map(
   Parser.preceded(lit("\\"), Token.oneOf("nrt\\|.?*+(){}-[]^")),
-  (c) => singleCharEscapes[c] ?? c,
+  (character) => singleCharEscapes[character] ?? character,
 );
 
 const classEscape = Parser.alt(categoryEscapeOf(blocks), multiCharEscape);
@@ -402,9 +406,9 @@ const quantity: Parser.Parser<Bounds> = Parser.flatMap(
       onSome: (max) =>
         Option.match(max, {
           onNone: () => Parser.succeed({ min, max }),
-          onSome: (m) =>
-            Number(m) < Number(min)
-              ? Parser.failMessage(`the quantity {${min},${m}} is backwards`)
+          onSome: (message) =>
+            Number(message) < Number(min)
+              ? Parser.failMessage(`the quantity {${min},${message}} is backwards`)
               : Parser.succeed({ min, max }),
         }),
     }),
@@ -444,7 +448,9 @@ const regExp: Parser.Parser<Pattern> = Parser.map(
 /**
  * Whether a whole string matches an XSD pattern, or why the pattern isn't a valid XSD regular expression.
  */
-export const compilePattern = (pattern: string): Result.Result<P.Predicate<string>, string> =>
+export const compilePattern = (
+  pattern: string,
+): Result.Result<Predicate.Predicate<string>, string> =>
   Parser.parse(regExp, pattern).pipe(
     Result.mapError((error) => error.message),
     Result.flatMap(matcher),
@@ -476,7 +482,7 @@ const src = (text: string): Segment => Segment.Source({ text });
 /** XPath's single-character escapes: XML Schema's and `\$`. */
 const xpSingleCharEscape: Parser.Parser<string> = Parser.map(
   Parser.preceded(lit("\\"), Token.oneOf("nrt\\|.?*+(){}$-[]^")),
-  (c) => singleCharEscapes[c] ?? c,
+  (character) => singleCharEscapes[character] ?? character,
 );
 
 /**
@@ -503,7 +509,7 @@ const laterBlocks: ReadonlyArray<readonly [string, ReadonlyArray<readonly [numbe
   ["LowSurrogates", [[0xdc00, 0xdfff]]],
 ];
 
-const xpBlocks = R.fromEntries([...blockList, ...laterBlocks]);
+const xpBlocks = Record.fromEntries([...blockList, ...laterBlocks]);
 
 const xpClassEscape = Parser.alt(categoryEscapeOf(xpBlocks), multiCharEscape);
 
@@ -535,25 +541,27 @@ interface Cased {
 }
 
 const codePoints = (group: ReadonlyArray<Cased> = []): ReadonlyArray<number> =>
-  Arr.map(group, (f) => f.cp);
+  Array.map(group, (cased) => cased.cp);
 
 const variantsTable: () => CaseVariants = lazy((): CaseVariants => {
   // Every cased character is below U+1F000; the surrogates stand for nothing.
-  const forms = Arr.filterMap(Arr.range(0, 0x1efff), (cp): Result.Result<Cased, void> => {
+  const forms = Array.filterMap(Array.range(0, 0x1efff), (cp): Result.Result<Cased, void> => {
     if (cp >= 0xd800 && cp <= 0xdfff) return Result.failVoid;
-    const c = String.fromCodePoint(cp);
-    const lower = c.toLowerCase();
-    const upper = c.toUpperCase();
-    return lower === c && upper === c ? Result.failVoid : Result.succeed({ cp, lower, upper });
+    const codePoint = String.fromCodePoint(cp);
+    const lower = codePoint.toLowerCase();
+    const upper = codePoint.toUpperCase();
+    return lower === codePoint && upper === codePoint
+      ? Result.failVoid
+      : Result.succeed({ cp, lower, upper });
   });
-  const byLower = Arr.groupBy(forms, (f) => f.lower);
-  const byUpper = Arr.groupBy(forms, (f) => f.upper);
+  const byLower = Array.groupBy(forms, (form) => form.lower);
+  const byUpper = Array.groupBy(forms, (form) => form.upper);
   return {
-    cased: Arr.map(forms, (f) => f.cp),
-    of: R.fromEntries(
-      Arr.map(forms, (f) => [
-        String(f.cp),
-        Arr.dedupe([...codePoints(byLower[f.lower]), ...codePoints(byUpper[f.upper])]),
+    cased: Array.map(forms, (form) => form.cp),
+    of: Record.fromEntries(
+      Array.map(forms, (form) => [
+        String(form.cp),
+        Array.dedupe([...codePoints(byLower[form.lower]), ...codePoints(byUpper[form.upper])]),
       ]),
     ),
   };
@@ -562,7 +570,7 @@ const variantsTable: () => CaseVariants = lazy((): CaseVariants => {
 /** A code point and its case variants, as the escapes of a class's body. */
 const variantEscapes = (cp: number): string => {
   const variants = variantsTable().of[cp] ?? [cp];
-  return variants.map((v) => `\\u{${v.toString(16)}}`).join("");
+  return variants.map((variant) => `\\u{${variant.toString(16)}}`).join("");
 };
 
 /**
@@ -572,11 +580,13 @@ const variantEscapes = (cp: number): string => {
  * `RegExp` folds them: `m` would match it).
  */
 const caselessSpelling: Spelling = {
-  literal: (c) => {
-    const cp = c.codePointAt(0) ?? 0;
-    return (variantsTable().of[cp]?.length ?? 1) > 1 ? `[${variantEscapes(cp)}]` : escape(c);
+  literal: (character) => {
+    const cp = character.codePointAt(0) ?? 0;
+    return (variantsTable().of[cp]?.length ?? 1) > 1
+      ? `[${variantEscapes(cp)}]`
+      : escape(character);
   },
-  char: (c) => variantEscapes(c.codePointAt(0) ?? 0),
+  char: (character) => variantEscapes(character.codePointAt(0) ?? 0),
   span: (from, to) => {
     const lo = from.codePointAt(0) ?? 0;
     const hi = to.codePointAt(0) ?? 0;
@@ -599,14 +609,14 @@ const xpathDialect = (spelling: Spelling): Parser.Parser<ReadonlyArray<Segment>>
   const xpCharClassExpr = charClassOf(xpSingleCharEscape, xpClassEscape, spelling);
 
   const xpAtom: Parser.Parser<ReadonlyArray<Segment>> = Parser.alt(
-    Parser.map(Token.noneOf(".\\?*+{}()|[]^$"), (c) => [src(spelling.literal(c))]),
-    Parser.map(Token.oneOf(".^$"), (c) => [
-      Segment.Meta({ char: c === "." ? "." : c === "^" ? "^" : "$" }),
+    Parser.map(Token.noneOf(".\\?*+{}()|[]^$"), (character) => [src(spelling.literal(character))]),
+    Parser.map(Token.oneOf(".^$"), (character) => [
+      Segment.Meta({ char: character === "." ? "." : character === "^" ? "^" : "$" }),
     ]),
-    Parser.map(xpClassEscape, (c) => [src(c)]),
-    Parser.map(backReference, (b) => [b]),
-    Parser.map(xpSingleCharEscape, (c) => [src(spelling.literal(c))]),
-    Parser.map(xpCharClassExpr, (c) => [src(c)]),
+    Parser.map(xpClassEscape, (character) => [src(character)]),
+    Parser.map(backReference, (other) => [other]),
+    Parser.map(xpSingleCharEscape, (character) => [src(spelling.literal(character))]),
+    Parser.map(xpCharClassExpr, (character) => [src(character)]),
     Parser.map(
       Parser.delimited(
         lit("(?:"),
@@ -640,12 +650,12 @@ const xpathDialect = (spelling: Spelling): Parser.Parser<ReadonlyArray<Segment>>
         ),
       ),
     ),
-    ([a, q]) =>
-      Option.match(q, {
-        onNone: () => a,
+    ([left, option]) =>
+      Option.match(option, {
+        onNone: () => left,
         onSome: ([quantifier, reluctant]) => [
           src("(?:"),
-          ...a,
+          ...left,
           src(")"),
           src(quantifier + Option.getOrElse(reluctant, () => "")),
         ],
@@ -657,7 +667,7 @@ const xpathDialect = (spelling: Spelling): Parser.Parser<ReadonlyArray<Segment>>
       Parser.map(Parser.repeat(xpPiece), (ps) => ps.flat()),
       lit("|"),
     ),
-    (branches) => branches.flatMap((b, i) => (i === 0 ? b : [src("|"), ...b])),
+    (branches) => branches.flatMap((right, index) => (index === 0 ? right : [src("|"), ...right])),
   );
   return xpRegExp;
 };
@@ -715,13 +725,16 @@ const backReferenceTo = (
   digits: string,
   state: Resolved,
 ): Result.Result<readonly [number, string], string> => {
-  const k = Option.getOrElse(
-    Arr.findLast(Arr.range(1, digits.length), (n) => Number(digits.slice(0, n)) <= state.opened),
+  const orElse = Option.getOrElse(
+    Array.findLast(
+      Array.range(1, digits.length),
+      (count) => Number(digits.slice(0, count)) <= state.opened,
+    ),
     () => 1,
   );
-  const group = Number(digits.slice(0, k));
+  const group = Number(digits.slice(0, orElse));
   return state.closed.includes(group)
-    ? Result.succeed([group, digits.slice(k)] as const)
+    ? Result.succeed([group, digits.slice(orElse)] as const)
     : Result.fail(`the back-reference \\${group} is not to a group closed before it`);
 };
 
@@ -731,7 +744,7 @@ const resolveSegment = (
   options: XPathRegexOptions,
 ): Result.Result<Resolved, string> => {
   const emit = (text: string) => Result.succeed({ ...state, out: [...state.out, text] });
-  const innermost = Option.getOrElse(Arr.last(state.stack), () => 0);
+  const innermost = Option.getOrElse(Array.last(state.stack), () => 0);
   return Segment.$match(segment, {
     Source: ({ text }) => emit(text),
     Meta: ({ char }) =>
@@ -757,19 +770,19 @@ const resolveSegment = (
           stack: state.stack.slice(0, -1),
           closed: [...state.closed, innermost],
         });
-      const n = state.opened + 1;
+      const sum = state.opened + 1;
       return Result.succeed({
         out: [...state.out, "("],
-        opened: n,
-        stack: [...state.stack, n],
+        opened: sum,
+        stack: [...state.stack, sum],
         closed: state.closed,
         parents: [...state.parents, innermost],
       });
     },
     BackRef: ({ digits }) =>
-      Result.map(backReferenceTo(digits, state), ([n, rest]) => ({
+      Result.map(backReferenceTo(digits, state), ([count, rest]) => ({
         ...state,
-        out: [...state.out, `(?:\\${n})`, ...Arr.map(Arr.fromIterable(rest), escape)],
+        out: [...state.out, `(?:\\${count})`, ...Array.map(Array.fromIterable(rest), escape)],
       })),
   });
 };
@@ -787,7 +800,7 @@ const extendedWhitespace = /\\[^\t\n\r ]|\[(?:\\[^]|\[(?:\\[^]|[^\\\]])*\]|[^\\\
 
 /** A pattern with the `x` flag's whitespace removed: all of it outside character classes. */
 export const stripWhitespace = (pattern: string): string =>
-  pattern.replace(extendedWhitespace, (m) => (/^[\t\n\r ]/.test(m) ? "" : m));
+  pattern.replace(extendedWhitespace, (message) => (/^[\t\n\r ]/.test(message) ? "" : message));
 
 /**
  * The `RegExp` source an XPath 3.1 regular expression denotes, with the
@@ -801,7 +814,7 @@ export const translateXPath = (
 ): Result.Result<XPathRegex, string> => {
   if (options.literal)
     return Result.succeed({
-      source: Arr.map(Arr.fromIterable(pattern), escape).join(""),
+      source: Array.map(Array.fromIterable(pattern), escape).join(""),
       groups: 0,
       parents: [],
       spelledCaseless: false,
@@ -811,7 +824,7 @@ export const translateXPath = (
     onFailure: (error) => Result.fail(`invalid pattern ${quote(pattern)}: ${error.message}`),
     onSuccess: (segments) =>
       Result.map(
-        Arr.reduce(segments, initialResolved, (acc, segment) =>
+        Array.reduce(segments, initialResolved, (acc, segment) =>
           Result.flatMap(acc, (state) => resolveSegment(state, segment, options)),
         ),
         (state) => ({

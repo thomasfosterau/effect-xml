@@ -40,12 +40,12 @@ export interface Clauses {
 const literal = Token.literal;
 
 /** A `for` binding of XPath: no type, no `allowing empty`, no positional variable. */
-const simpleBinding = ([name, e]: readonly [EQName, Expr]): ForBinding => ({
+const simpleBinding = ([name, entry]: readonly [EQName, Expr]): ForBinding => ({
   name,
   type: Option.none(),
   allowingEmpty: false,
   position: Option.none(),
-  in: e,
+  in: entry,
 });
 
 /** The window clauses: `for tumbling|sliding window $w in … start … end …`. */
@@ -83,14 +83,14 @@ const windowClause = (shared: Shared, positionalVar: P<EQName>): P<ClauseT> => {
       Parser.cut(condition(kw("start"))),
       Parser.opt(Parser.seq(Parser.optional(kw("only")), condition(kw("end")))),
     ),
-    ([offset, sliding, [name, type, e], start, end]) =>
+    ([offset, sliding, [name, type, entry], start, end]) =>
       Clause.Window({
         sliding,
         name,
         type,
-        in: e,
+        in: entry,
         start,
-        end: Option.map(end, ([, c]) => c),
+        end: Option.map(end, ([, windowCondition]) => windowCondition),
         onlyEnd: Option.exists(end, ([only]) => only !== undefined),
         offset,
       }),
@@ -110,8 +110,8 @@ const groupAndOrder = (shared: Shared) => {
     ),
     ([name, value, coll]) => ({
       name,
-      type: Option.flatMap(value, ([t]) => t),
-      value: Option.map(value, ([, v]) => v),
+      type: Option.flatMap(value, ([option]) => option),
+      value: Option.map(value, ([, innerValue]) => innerValue),
       collation: coll,
     }),
   );
@@ -132,10 +132,10 @@ const groupAndOrder = (shared: Shared) => {
       Parser.opt(Parser.preceded(kw("empty"), Parser.cut(Parser.alt(kw("greatest"), kw("least"))))),
       collation,
     ),
-    ([e, direction, emptyOrder, coll]) => ({
-      expr: e,
+    ([entry, direction, emptyOrder, coll]) => ({
+      expr: entry,
       descending: direction === "descending",
-      emptyGreatest: Option.map(emptyOrder, (o) => o === "greatest"),
+      emptyGreatest: Option.map(emptyOrder, (output) => output === "greatest"),
       collation: coll,
     }),
   );
@@ -169,12 +169,12 @@ const flworParser = (shared: Shared): P<Expr> => {
           Parser.opt(positionalVar),
           inExpr,
         ),
-        ([name, type, allowing, position, e]) => ({
+        ([name, type, allowing, position, entry]) => ({
           name,
           type,
           allowingEmpty: allowing !== undefined,
           position,
-          in: e,
+          in: entry,
         }),
       )
     : Parser.map(Parser.seq(varName, inExpr), simpleBinding);
@@ -248,7 +248,7 @@ const conditionals = (shared: Shared, nameTest: P<NodeTest>, condition: P<Expr>)
       Parser.cut(Parser.repeat(switchCase, { min: 1 })),
       Parser.preceded(Parser.cut(Parser.seq(kw("default"), kw("return"))), Parser.cut(exprSingle)),
     ),
-    ([offset, operand, cases, d]) => Expr.Switch({ operand, cases, default: d, offset }),
+    ([offset, operand, cases, data]) => Expr.Switch({ operand, cases, default: data, offset }),
   );
   const typeswitchCase: P<TypeswitchCase> = Parser.map(
     Parser.preceded(
@@ -273,8 +273,8 @@ const conditionals = (shared: Shared, nameTest: P<NodeTest>, condition: P<Expr>)
         Parser.cut(Parser.seq(Parser.opt(varName), Parser.preceded(kw("return"), exprSingle))),
       ),
     ),
-    ([offset, operand, cases, [defaultVariable, d]]) =>
-      Expr.Typeswitch({ operand, cases, defaultVariable, default: d, offset }),
+    ([offset, operand, cases, [defaultVariable, data]]) =>
+      Expr.Typeswitch({ operand, cases, defaultVariable, default: data, offset }),
   );
   const catchClause: P<CatchClause> = Parser.map(
     Parser.preceded(
@@ -316,7 +316,7 @@ export const clauses = (shared: Shared, nameTest: P<NodeTest>): Clauses => {
               optionalType,
               Parser.preceded(Parser.cut(kw("in")), Parser.cut(exprSingle)),
             ),
-            ([name, type, e]): ForBinding => ({ ...simpleBinding([name, e]), type }),
+            ([name, type, entry]): ForBinding => ({ ...simpleBinding([name, entry]), type }),
           ),
           tok(","),
           { min: 1 },
@@ -334,7 +334,8 @@ export const clauses = (shared: Shared, nameTest: P<NodeTest>): Clauses => {
       Parser.preceded(Parser.cut(kw("then")), Parser.cut(exprSingle)),
       Parser.preceded(Parser.cut(kw("else")), Parser.cut(exprSingle)),
     ),
-    ([offset, c, t, e]) => Expr.If({ condition: c, thenBranch: t, elseBranch: e, offset }),
+    ([offset, current, target, entry]) =>
+      Expr.If({ condition: current, thenBranch: target, elseBranch: entry, offset }),
   );
   const { switchExpr, typeswitch, tryCatch } = conditionals(shared, nameTest, condition);
   return {

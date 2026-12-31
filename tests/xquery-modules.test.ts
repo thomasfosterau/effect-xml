@@ -13,25 +13,25 @@ import * as Result from "effect/Result";
 import { XQuery } from "../src/index.ts";
 import { some } from "./support/narrow.ts";
 
-const a = "urn:a";
-const b = "urn:b";
+const left = "urn:a";
+const right = "urn:b";
 
-const libA = `module namespace a = "${a}";
-import module namespace b = "${b}";
+const libA = `module namespace a = "${left}";
+import module namespace b = "${right}";
 declare variable $a:greeting := "hello";
 declare %private function a:secret() { "secret" };
 declare function a:greet($who) { $a:greeting || ", " || $who || b:mark() };
 declare function a:reveal() { a:secret() };`;
 
-const libB = `module namespace b = "${b}";
-import module namespace a = "${a}";
+const libB = `module namespace b = "${right}";
+import module namespace a = "${left}";
 declare function b:mark() { "!" };
 declare function b:twice() { a:greet("b") || a:greet("b") };`;
 
 const sourcesOf = (uri: string): ReadonlyArray<XQuery.ModuleSource> =>
-  uri === a ? [{ text: libA }] : uri === b ? [{ text: libB }] : [];
+  uri === left ? [{ text: libA }] : uri === right ? [{ text: libB }] : [];
 
-const modules = { [a]: sourcesOf(a), [b]: sourcesOf(b) };
+const modules = { [left]: sourcesOf(left), [right]: sourcesOf(right) };
 
 const contextLibrary = (declaration: string): XQuery.CompileOptions["modules"] => ({
   "urn:ctx": [{ text: `module namespace c = "urn:ctx"; ${declaration}` }],
@@ -45,7 +45,7 @@ const compileCode = (
   given: XQuery.CompileOptions["modules"] = modules,
 ): Option.Option<string> =>
   Result.match(XQuery.compile(query, { modules: given }), {
-    onFailure: (e) => Option.some(e.code.local),
+    onFailure: (error) => Option.some(error.code.local),
     onSuccess: () => Option.none(),
   });
 
@@ -59,7 +59,7 @@ const evaluate = (query: string, resolver?: XQuery.ResourceResolver) =>
 
 const strings = (exit: Exit.Exit<XQuery.Sequence, XQuery.XQueryError>): ReadonlyArray<string> => {
   assert(Exit.isSuccess(exit), Exit.isFailure(exit) ? String(exit.cause) : "");
-  return exit.value.map((i) => (XQuery.isAtomic(i) ? XQuery.atomicString(i) : i._tag));
+  return exit.value.map((item) => (XQuery.isAtomic(item) ? XQuery.atomicString(item) : item._tag));
 };
 
 const failure = (exit: Exit.Exit<XQuery.Sequence, XQuery.XQueryError>): string => {
@@ -76,7 +76,7 @@ describe("import module", () => {
   it.effect("modules given at compile time, importing each other in a cycle", () =>
     Effect.gen(function* () {
       const query = XQuery.compile(
-        `import module namespace a = "${a}"; import module namespace b = "${b}"; (a:greet("you"), b:twice())`,
+        `import module namespace a = "${left}"; import module namespace b = "${right}"; (a:greet("you"), b:twice())`,
         { modules },
       );
       assert(Result.isSuccess(query), Result.isFailure(query) ? query.failure.message : "");
@@ -90,9 +90,9 @@ describe("import module", () => {
   it.effect("modules fetched through the Resolver, transitively", () =>
     Effect.gen(function* () {
       expect(
-        strings(yield* evaluate(`import module namespace a = "${a}"; a:greet("x")`, fetching)),
+        strings(yield* evaluate(`import module namespace a = "${left}"; a:greet("x")`, fetching)),
       ).toEqual(["hello, x!"]);
-      expect(failure(yield* evaluate(`import module namespace a = "${a}"; a:greet("x")`))).toBe(
+      expect(failure(yield* evaluate(`import module namespace a = "${left}"; a:greet("x")`))).toBe(
         "XQST0059",
       );
     }),
@@ -100,12 +100,14 @@ describe("import module", () => {
 
   it.effect("%private functions are not visible outside their module", () =>
     Effect.gen(function* () {
-      expect(compileCode(`import module namespace a = "${a}"; a:secret()`)).toEqual(
+      expect(compileCode(`import module namespace a = "${left}"; a:secret()`)).toEqual(
         Option.some("XPST0017"),
       );
-      expect(compileCode(`import module namespace a = "${a}"; a:reveal()`)).toEqual(Option.none());
+      expect(compileCode(`import module namespace a = "${left}"; a:reveal()`)).toEqual(
+        Option.none(),
+      );
       expect(
-        strings(yield* evaluate(`import module namespace a = "${a}"; a:reveal()`, fetching)),
+        strings(yield* evaluate(`import module namespace a = "${left}"; a:reveal()`, fetching)),
       ).toEqual(["secret"]);
     }),
   );
@@ -129,10 +131,10 @@ describe("import module", () => {
   it("the static errors of imports", () => {
     expect(compileCode(`import module namespace c = "urn:c"; 1`)).toEqual(Option.some("XQST0059"));
     expect(
-      compileCode(`import module namespace a = "${a}"; declare function a:greet($x) { 1 }; 1`),
+      compileCode(`import module namespace a = "${left}"; declare function a:greet($x) { 1 }; 1`),
     ).toEqual(Option.some("XQST0034"));
     expect(
-      compileCode(`import module namespace a = "${a}"; declare variable $a:greeting := 1; 1`),
+      compileCode(`import module namespace a = "${left}"; declare variable $a:greeting := 1; 1`),
     ).toEqual(Option.some("XQST0049"));
     expect(
       compileCode(`import module namespace c = "urn:c"; 1`, {

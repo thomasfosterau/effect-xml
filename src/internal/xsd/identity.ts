@@ -11,11 +11,11 @@
  * to its ancestors, so a `keyref` can refer to a key declared on the same
  * element or a descendant of it.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import type { XmlElement } from "../../Xml/Node.ts";
 import { compile, select, type Path, type XPathNode } from "../../Xml/XPath.ts";
@@ -58,7 +58,7 @@ const compileOne = (
 ): Result.Result<Path, string> =>
   Result.mapError(
     compile(expression.trim(), { namespaces: constraint.namespaces }),
-    (e) => `the XPath ${expression} of ${constraint.name} is not supported: ${e.message}`,
+    (error) => `the XPath ${expression} of ${constraint.name} is not supported: ${error.message}`,
   );
 
 const compiled = (constraint: IdentityConstraint): Result.Result<Compiled, string> => {
@@ -66,8 +66,8 @@ const compiled = (constraint: IdentityConstraint): Result.Result<Compiled, strin
   if (done !== undefined) return done;
   const out = Result.map(
     Result.all([
-      Result.all(Arr.map(constraint.selector.split("|"), (s) => compileOne(s, constraint))),
-      Result.all(Arr.map(constraint.fields, (f) => compileOne(f, constraint))),
+      Result.all(Array.map(constraint.selector.split("|"), (part) => compileOne(part, constraint))),
+      Result.all(Array.map(constraint.fields, (field) => compileOne(field, constraint))),
     ]),
     ([selectors, fields]) => ({ constraint, selectors, fields }),
   );
@@ -77,8 +77,8 @@ const compiled = (constraint: IdentityConstraint): Result.Result<Compiled, strin
 
 const valueOf = (node: XPathNode): string => {
   if ("value" in node) return node.value;
-  if (P.isTagged(node, "XmlElement")) return node.textContent;
-  return P.hasProperty(node, "data") && P.isString(node.data) ? node.data : "";
+  if (Predicate.isTagged(node, "XmlElement")) return node.textContent;
+  return Predicate.hasProperty(node, "data") && Predicate.isString(node.data) ? node.data : "";
 };
 
 const fieldValue = (node: XPathNode, typeOf: TypeOf): FieldValue => {
@@ -88,57 +88,62 @@ const fieldValue = (node: XPathNode, typeOf: TypeOf): FieldValue => {
   const untyped = `anySimpleType:${shown}`;
   const key = Option.match(typed, {
     onNone: () => untyped,
-    onSome: (t) => Result.getOrElse(identityKey(t.checker, raw, t.context), () => untyped),
+    onSome: (target) =>
+      Result.getOrElse(identityKey(target.checker, raw, target.context), () => untyped),
   });
   return { key, shown };
 };
 
 /** The key sequence of one selected element: a value per field, `None` where a field is absent. */
 const keyOf = (
-  c: Compiled,
+  current: Compiled,
   element: XmlElement,
   typeOf: TypeOf,
 ): Result.Result<ReadonlyArray<Option.Option<FieldValue>>, string> =>
   Result.all(
-    Arr.map(c.fields, (field) => {
+    Array.map(current.fields, (field) => {
       const nodes = select(field, element);
       const [first, ...more] = nodes;
-      if (Arr.isReadonlyArrayNonEmpty(more))
+      if (Array.isReadonlyArrayNonEmpty(more))
         return Result.fail(
-          `the field ${field.expression} of ${c.constraint.name} selects more than one node`,
+          `the field ${field.expression} of ${current.constraint.name} selects more than one node`,
         );
-      return Result.succeed(Option.map(Option.fromNullishOr(first), (n) => fieldValue(n, typeOf)));
+      return Result.succeed(
+        Option.map(Option.fromNullishOr(first), (node) => fieldValue(node, typeOf)),
+      );
     }),
   );
 
 const ok: Result.Result<void, string> = Result.void;
 
 const encode = (values: ReadonlyArray<FieldValue>): string =>
-  Arr.map(values, (v) => v.key).join("\u0000");
+  Array.map(values, (value) => value.key).join("\u0000");
 
 const show = (values: ReadonlyArray<FieldValue>): string =>
-  Arr.map(values, (v) => v.shown).join(", ");
+  Array.map(values, (value) => value.shown).join(", ");
 
-const selected = (c: Compiled, scope: XmlElement): ReadonlyArray<XmlElement> =>
-  Arr.flatMap(c.selectors, (s) =>
-    Arr.filter(select(s, scope), (n): n is XmlElement => P.isTagged(n, "XmlElement")),
+const selected = (current: Compiled, scope: XmlElement): ReadonlyArray<XmlElement> =>
+  Array.flatMap(current.selectors, (selector) =>
+    Array.filter(select(selector, scope), (xPathNode): xPathNode is XmlElement =>
+      Predicate.isTagged(xPathNode, "XmlElement"),
+    ),
   );
 
 /**
- * Each element `c` selects in `scope`, in order: `complete` with its field
+ * Each element `current` selects in `scope`, in order: `complete` with its field
  * values, or `missing` when a field selects nothing. Stops at the first failure.
  */
 const eachKey = (
-  c: Compiled,
+  current: Compiled,
   scope: XmlElement,
   typeOf: TypeOf,
   missing: () => Result.Result<void, string>,
   complete: (values: ReadonlyArray<FieldValue>) => Result.Result<void, string>,
 ): Result.Result<void, string> =>
-  Arr.reduce(selected(c, scope), ok, (acc, element) =>
+  Array.reduce(selected(current, scope), ok, (acc, element) =>
     Result.flatMap(acc, () =>
-      Result.flatMap(keyOf(c, element, typeOf), (key) => {
-        const values = Arr.getSomes(key);
+      Result.flatMap(keyOf(current, element, typeOf), (key) => {
+        const values = Array.getSomes(key);
         return values.length < key.length ? missing() : complete(values);
       }),
     ),
@@ -150,24 +155,26 @@ const eachKey = (
  * element, not a copy of the table so far.
  */
 const table = (
-  c: Compiled,
+  current: Compiled,
   scope: XmlElement,
   typeOf: TypeOf,
 ): Result.Result<Array<string>, string> => {
   const rows: Array<string> = [];
   const seen = MutableHashSet.empty<string>();
   const filled = eachKey(
-    c,
+    current,
     scope,
     typeOf,
     () =>
-      P.isTagged(c.constraint, "Key")
-        ? Result.fail(`a field of the key ${c.constraint.name} is missing`)
+      Predicate.isTagged(current.constraint, "Key")
+        ? Result.fail(`a field of the key ${current.constraint.name} is missing`)
         : ok,
     (values) => {
       const encoded = encode(values);
       if (MutableHashSet.has(seen, encoded))
-        return Result.fail(`the value ${show(values)} is not unique for ${c.constraint.name}`);
+        return Result.fail(
+          `the value ${show(values)} is not unique for ${current.constraint.name}`,
+        );
       MutableHashSet.add(seen, encoded);
       rows.push(encoded);
       return ok;
@@ -177,24 +184,26 @@ const table = (
 };
 
 const checkReferences = (
-  c: Compiled,
+  current: Compiled,
   scope: XmlElement,
   tables: Tables,
   typeOf: TypeOf,
 ): Result.Result<void, string> => {
-  const refer = c.constraint.refer ?? "";
+  const refer = current.constraint.refer ?? "";
   const known = MutableHashSet.fromIterable(
     Option.getOrElse(MutableHashMap.get(tables, refer), (): ReadonlyArray<string> => []),
   );
   return eachKey(
-    c,
+    current,
     scope,
     typeOf,
     () => ok,
     (values) =>
       MutableHashSet.has(known, encode(values))
         ? ok
-        : Result.fail(`the value ${show(values)} of ${c.constraint.name} refers to no ${refer}`),
+        : Result.fail(
+            `the value ${show(values)} of ${current.constraint.name} refers to no ${refer}`,
+          ),
   );
 };
 
@@ -210,20 +219,20 @@ export const evaluateConstraints = (
   tables: Tables,
   typeOf: TypeOf,
 ): Result.Result<void, string> =>
-  Result.flatMap(Result.all(Arr.map(constraints, compiled)), (all) => {
-    const refs = Arr.filter(all, (c) => P.isTagged(c.constraint, "KeyRef"));
-    const keys = Arr.filter(all, (c) => !P.isTagged(c.constraint, "KeyRef"));
+  Result.flatMap(Result.all(Array.map(constraints, compiled)), (all) => {
+    const refs = Array.filter(all, (current) => Predicate.isTagged(current.constraint, "KeyRef"));
+    const keys = Array.filter(all, (current) => !Predicate.isTagged(current.constraint, "KeyRef"));
     return Result.flatMap(
-      Arr.reduce(keys, ok, (acc, c) =>
+      Array.reduce(keys, ok, (acc, key) =>
         Result.flatMap(acc, () =>
-          Result.map(table(c, scope, typeOf), (rows) => {
-            MutableHashMap.set(tables, c.constraint.name, rows);
+          Result.map(table(key, scope, typeOf), (rows) => {
+            MutableHashMap.set(tables, key.constraint.name, rows);
           }),
         ),
       ),
       () =>
-        Arr.reduce(refs, ok, (acc, c) =>
-          Result.flatMap(acc, () => checkReferences(c, scope, tables, typeOf)),
+        Array.reduce(refs, ok, (acc, ref) =>
+          Result.flatMap(acc, () => checkReferences(ref, scope, tables, typeOf)),
         ),
     );
   });

@@ -1,6 +1,6 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import { HTML_NS } from "../../Html/Namespaces.ts";
 import { type HtmlDocument, type HtmlNode, isHtmlElement } from "../../Html/Node.ts";
 import type { Limits } from "../../Limits.ts";
@@ -61,7 +61,9 @@ export const start = (
   scripting: boolean,
   context?: { readonly name: string; readonly ns: string },
 ): TreeState => {
-  const element = Option.map(Option.fromUndefinedOr(context), (c) => mkElement(c.name, [], c.ns));
+  const element = Option.map(Option.fromUndefinedOr(context), (current) =>
+    mkElement(current.name, [], current.ns),
+  );
   const state = initialState(limits, scripting, element);
   if (Option.isSome(element)) startFragment(state, element.value);
   return state;
@@ -149,7 +151,7 @@ const acceptCData = (state: TreeState, ev: Extract<TreeEvent, { _tag: "CData" }>
   const cur = adjustedCurrent(state);
   if (cur !== null && cur.ns !== HTML_NS) {
     // Foreign content: a real CDATA section is character data.
-    if (Str.isNonEmpty(ev.data)) insertText(state, ev.data);
+    if (String.isNonEmpty(ev.data)) insertText(state, ev.data);
   } else {
     // HTML content: `<![CDATA[…]]>` is a bogus comment.
     insert(state, Nodes.htmlComment("[CDATA[" + ev.data + "]]"));
@@ -167,8 +169,8 @@ const acceptStartElement = (
   ev: Extract<TreeEvent, { _tag: "StartElement" }>,
 ): void => {
   const name = ev.name.toLowerCase();
-  const attrs = ev.attributes.map((a) =>
-    Nodes.htmlAttribute(a.name.toLowerCase(), a.value, null, null),
+  const attrs = ev.attributes.map((attribute) =>
+    Nodes.htmlAttribute(attribute.name.toLowerCase(), attribute.value, null, null),
   );
   state.selfClosing = ev.selfClosing;
   const node = adjustedCurrent(state);
@@ -197,8 +199,8 @@ const closeAtEof = (state: TreeState): void => {
   // carry a template insertion mode (a foreign <svg template> does not).
   // Each template insertion mode closes one open HTML <template> (a template
   // fragment context has a mode but no element, so it closes nothing).
-  Arr.forEach(state.templateModes, () => {
-    if (Arr.some(state.open, isHtmlTemplate)) popOpenThrough(state, isHtmlTemplate);
+  Array.forEach(state.templateModes, () => {
+    if (Array.some(state.open, isHtmlTemplate)) popOpenThrough(state, isHtmlTemplate);
   });
   state.templateModes.splice(0);
 
@@ -230,5 +232,5 @@ export const finish = (state: TreeState): HtmlDocument => {
 
   populateSelectedContent(state);
 
-  return Nodes.htmlDocument(state.documentMode, state.doctype, Arr.map(state.topLevel, freeze));
+  return Nodes.htmlDocument(state.documentMode, state.doctype, Array.map(state.topLevel, freeze));
 };

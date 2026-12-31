@@ -22,13 +22,13 @@
  * materialization.
  */
 import { Input, ParseError, Parser } from "@thomasfosterau/effect-parse";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import { absurd } from "effect/Function";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import {
   InvalidDocumentStructure,
   InvalidEntity,
@@ -120,30 +120,35 @@ export type LexOutput = LexEvent | LexFault;
 // third of its throughput (`vp run bench`).
 
 /** Is this output a fault? */
-export const isFault = (o: LexOutput): o is Extract<LexOutput, { readonly _tag: "Fault" }> =>
-  o._tag === "Fault";
+export const isFault = (
+  lexOutput: LexOutput,
+): lexOutput is Extract<LexOutput, { readonly _tag: "Fault" }> => lexOutput._tag === "Fault";
 
 /** Guards for the {@link LexEvent} kinds the drivers branch on. */
 export const isStartElementEvent = (
-  o: LexOutput,
-): o is Extract<LexOutput, { readonly _tag: "StartElement" }> => o._tag === "StartElement";
+  lexOutput: LexOutput,
+): lexOutput is Extract<LexOutput, { readonly _tag: "StartElement" }> =>
+  lexOutput._tag === "StartElement";
 export const isEndElementEvent = (
-  o: LexOutput,
-): o is Extract<LexOutput, { readonly _tag: "EndElement" }> => o._tag === "EndElement";
+  lexOutput: LexOutput,
+): lexOutput is Extract<LexOutput, { readonly _tag: "EndElement" }> =>
+  lexOutput._tag === "EndElement";
 export const isDoctypeEvent = (
-  o: LexOutput,
-): o is Extract<LexOutput, { readonly _tag: "Doctype" }> => o._tag === "Doctype";
+  lexOutput: LexOutput,
+): lexOutput is Extract<LexOutput, { readonly _tag: "Doctype" }> => lexOutput._tag === "Doctype";
 export const isXmlDeclarationEvent = (
-  o: LexOutput,
-): o is Extract<LexOutput, { readonly _tag: "XmlDeclaration" }> => o._tag === "XmlDeclaration";
+  lexOutput: LexOutput,
+): lexOutput is Extract<LexOutput, { readonly _tag: "XmlDeclaration" }> =>
+  lexOutput._tag === "XmlDeclaration";
 export const isEntityReferenceEvent = (
-  o: LexOutput,
-): o is Extract<LexOutput, { readonly _tag: "EntityReference" }> => o._tag === "EntityReference";
+  lexOutput: LexOutput,
+): lexOutput is Extract<LexOutput, { readonly _tag: "EntityReference" }> =>
+  lexOutput._tag === "EntityReference";
 
-const isEndTag = (t: Tok): t is Extract<Tok, { readonly _tag: "EndElement" }> =>
-  t._tag === "EndElement";
-const isStartTag = (t: Tok): t is Extract<Tok, { readonly _tag: "StartElement" }> =>
-  t._tag === "StartElement";
+const isEndTag = (tok: Tok): tok is Extract<Tok, { readonly _tag: "EndElement" }> =>
+  tok._tag === "EndElement";
+const isStartTag = (tok: Tok): tok is Extract<Tok, { readonly _tag: "StartElement" }> =>
+  tok._tag === "StartElement";
 const isEntityIssue = Issue.$is("Entity");
 const isCharIssue = Issue.$is("Char");
 
@@ -286,10 +291,10 @@ class Positions {
     }
     if (index === this.index) return this.offset;
     // One per character, plus one per collapsed CRLF.
-    const k = crlfBound(this.crlf, this.crlfNext, index);
-    this.offset += index - this.index + (k - this.crlfNext);
+    const position = crlfBound(this.crlf, this.crlfNext, index);
+    this.offset += index - this.index + (position - this.crlfNext);
     this.index = index;
-    this.crlfNext = k;
+    this.crlfNext = position;
     return this.offset;
   }
 
@@ -312,19 +317,19 @@ class Positions {
 
   /** Forget CRLF records before `index` (the buffer has been trimmed). */
   trim(index: number): void {
-    const n = crlfBound(this.crlf, 0, index);
-    if (n > 0) {
-      this.crlf.splice(0, n);
-      this.crlfNext -= n;
-      this.anchorCrlf -= n;
+    const count = crlfBound(this.crlf, 0, index);
+    if (count > 0) {
+      this.crlf.splice(0, count);
+      this.crlfNext -= count;
+      this.anchorCrlf -= count;
     }
   }
 }
 
 /** The (whole) character at `index`, or `""` past the end. */
-const charAt = (s: string, index: number): string => {
-  const cp = s.codePointAt(index);
-  return cp === undefined ? "" : String.fromCodePoint(cp);
+const charAt = (text: string, index: number): string => {
+  const cp = text.codePointAt(index);
+  return cp === undefined ? "" : globalThis.String.fromCodePoint(cp);
 };
 
 // -----------------------------------------------------------------------------
@@ -425,7 +430,7 @@ export class Lexer {
       end: 0,
       count: 0,
       inside: false,
-      names: Arr.allocate<Context["names"][number]>(NAME_SLOTS),
+      names: Array.allocate<Context["names"][number]>(NAME_SLOTS),
       reused: new Reused(),
       marks: freshMarks(),
     };
@@ -474,22 +479,22 @@ export class Lexer {
 
   /** Add input without lexing it (see {@link pull}). */
   push(input: string): void {
-    if (Str.isEmpty(input)) return;
-    let s = input;
-    if (this.pendingCR && s.charCodeAt(0) === 10) {
+    if (String.isEmpty(input)) return;
+    let currentInput = input;
+    if (this.pendingCR && currentInput.charCodeAt(0) === 10) {
       // The LF of a CRLF split across chunks: the CR is already in as `\n`.
       this.positions.crlf.push(this.base + this.buf.length - 1);
-      s = s.slice(1);
+      currentInput = currentInput.slice(1);
     }
-    this.pendingCR = s.charCodeAt(s.length - 1) === 13;
+    this.pendingCR = currentInput.charCodeAt(currentInput.length - 1) === 13;
     // Keep only the unconsumed input: appending makes a new string anyway.
     if (this.cursor > 0) this.trimTo(this.cursor);
-    if (s.indexOf("\r") !== -1) s = this.normalize(s);
+    if (currentInput.indexOf("\r") !== -1) currentInput = this.normalize(currentInput);
     if (this.forbidden === -1 && this.options.mode === "xml") {
-      this.findForbidden(s, this.base + this.buf.length);
+      this.findForbidden(currentInput, this.base + this.buf.length);
     }
-    this.positions.lines.record(s, this.base + this.buf.length);
-    this.buf += s;
+    this.positions.lines.record(currentInput, this.base + this.buf.length);
+    this.buf += currentInput;
     resetMarks(this.scanner.marks);
   }
 
@@ -507,18 +512,18 @@ export class Lexer {
   }
 
   /** Look for the first forbidden character of a chunk that starts at offset `at`. */
-  private findForbidden(s: string, at: number): void {
-    if (Str.isEmpty(s)) return;
-    const pair = this.pendingHigh && /^[\uDC00-\uDFFF]/.test(s);
+  private findForbidden(text: string, at: number): void {
+    if (String.isEmpty(text)) return;
+    const pair = this.pendingHigh && /^[\uDC00-\uDFFF]/.test(text);
     if (this.pendingHigh && !pair) {
       this.forbidden = at - 1;
       return;
     }
-    const last = s.charCodeAt(s.length - 1);
+    const last = text.charCodeAt(text.length - 1);
     this.pendingHigh = last >= 0xd800 && last <= 0xdbff;
     const from = pair ? 1 : 0;
-    const i = s.slice(from, this.pendingHigh ? -1 : undefined).search(FORBIDDEN);
-    if (i !== -1) this.forbidden = at + from + i;
+    const found = text.slice(from, this.pendingHigh ? -1 : undefined).search(FORBIDDEN);
+    if (found !== -1) this.forbidden = at + from + found;
   }
 
   /**
@@ -572,7 +577,7 @@ export class Lexer {
     if (this.options.mode === "xml" && step.some(this.misplaced)) {
       this.failed = true;
       // `misplaced` recorded why.
-      return Arr.fromOption(
+      return Array.fromOption(
         Option.map(this.misplacement, (error): LexFault => ({ _tag: "Fault", error })),
       );
     }
@@ -583,9 +588,9 @@ export class Lexer {
   private accept(end: number, step: ReadonlyArray<Tok>): ReadonlyArray<LexOutput> {
     this.cursor = end;
     this.retryAt = 0;
-    const out = step.map((t) => this.event(t));
+    const out = step.map((tok) => this.event(tok));
     this.compact();
-    step.forEach((t) => this.transition(t));
+    step.forEach((tok) => this.transition(tok));
     return out;
   }
 
@@ -605,33 +610,33 @@ export class Lexer {
   private state_: Input.State<string> | undefined = undefined;
 
   /**
-   * Lex one token at a time, handing each output to `f` before the next token
+   * Lex one token at a time, handing each output to `transform` before the next token
    * is read, so a driver can react (switch raw text off, stop at a limit) in
-   * between. Stops when `f` returns `false`, after a whole token once `full`
+   * between. Stops when `transform` returns `false`, after a whole token once `full`
    * returns `true`, or when no more tokens can be read; returns whether it
    * stopped for the last reason.
    */
-  pullEach(f: (output: LexOutput) => boolean, full?: () => boolean): boolean {
-    if (!this.scans) return drive(() => this.pull(), f, full);
+  pullEach(transform: (output: LexOutput) => boolean, full?: () => boolean): boolean {
+    if (!this.scans) return drive(() => this.pull(), transform, full);
     // The scanned tokens one by one, without a batch each.
     for (;;) {
-      const more = this.next(f);
+      const more = this.next(transform);
       if (more !== true) return more === null;
       if (full !== undefined && full()) return false;
     }
   }
 
   /**
-   * Hand the next token's outputs to `f`: whether it took them all, or
+   * Hand the next token's outputs to `transform`: whether it took them all, or
    * `null` when no token can be read yet.
    */
-  private next(f: (output: LexOutput) => boolean): boolean | null {
+  private next(transform: (output: LexOutput) => boolean): boolean | null {
     const ev = this.scanned();
     if (ev === null) return null;
-    if (ev !== undefined) return f(ev);
+    if (ev !== undefined) return transform(ev);
     // (The scanner has had its turn.)
     const batch = this.parse();
-    return batch === null ? null : batch.every(f);
+    return batch === null ? null : batch.every(transform);
   }
 
   /**
@@ -676,8 +681,8 @@ export class Lexer {
     const out: Array<LexOutput> = [];
     drive(
       () => this.pull(),
-      (o) => {
-        out.push(o);
+      (lexOutput) => {
+        out.push(lexOutput);
         return true;
       },
     );
@@ -685,10 +690,10 @@ export class Lexer {
   }
 
   /** Collapse `\r\n` and `\r` to `\n`, recording where a CRLF was. */
-  private normalize(s: string): string {
+  private normalize(text: string): string {
     // Each CRLF collapsed so far shifts the output index of the next one back by one.
     let collapsed = 0;
-    return s.replace(/\r\n?/g, (match, at: number) => {
+    return text.replace(/\r\n?/g, (match, at: number) => {
       if (match.length === 2) {
         this.positions.crlf.push(this.base + this.buf.length + at - collapsed);
         collapsed++;
@@ -718,22 +723,22 @@ export class Lexer {
   }
 
   /** The tokenizer state after a token. */
-  private transition(t: Tok): void {
-    if (t._tag === "Doctype") {
+  private transition(tok: Tok): void {
+    if (tok._tag === "Doctype") {
       // A DOCTYPE that is kept (one that is out of place is a fault, or
       // dropped when recovering): see `afterDoctype`.
       if (!this.dtdOn && this.options.dtd !== undefined) this.doctypeRead = true;
-    } else if (isEndTag(t)) {
+    } else if (isEndTag(tok)) {
       this.state = DATA;
     } else if (
-      isStartTag(t) &&
-      !t.selfClosing &&
+      isStartTag(tok) &&
+      !tok.selfClosing &&
       this.options.mode === "html" &&
       !this.suppressRawText
     ) {
       // In HTML, certain elements switch the tokenizer into a raw mode — unless
       // we are inside foreign (SVG/MathML) content.
-      const name = t.name.toLowerCase();
+      const name = tok.name.toLowerCase();
       Option.map(this.rawKind(name), (kind) => {
         this.state = kind === "plaintext" ? PLAINTEXT : LexState.Raw({ name, kind });
       });
@@ -741,7 +746,7 @@ export class Lexer {
   }
 
   /**
-   * XML: is `t` out of place (§2.1, §2.8)? An XML declaration must open the
+   * XML: is `tok` out of place (§2.1, §2.8)? An XML declaration must open the
    * document (an entity's replacement text has none), and outside the root
    * element there may be no references or CDATA sections. A document type
    * declaration belongs to the prolog: at most one, before the root element.
@@ -749,10 +754,10 @@ export class Lexer {
    * {@link misplacement}, and counts the open elements as it goes.
    */
   // A `switch` and a method built once: this runs once per XML token.
-  private readonly misplaced = (t: Tok): boolean => {
-    switch (t._tag) {
+  private readonly misplaced = (tok: Tok): boolean => {
+    switch (tok._tag) {
       case "StartElement":
-        if (!t.selfClosing) this.depth++;
+        if (!tok.selfClosing) this.depth++;
         this.prologEnded = true;
         return false;
       case "EndElement":
@@ -763,7 +768,7 @@ export class Lexer {
         // entity expansion reports that.
         if (!this.options.content && this.prologEnded) {
           return this.misplace(
-            t.start,
+            tok.start,
             "a document type declaration is only allowed once, in the prolog before the root element",
           );
         }
@@ -771,24 +776,24 @@ export class Lexer {
         return false;
       case "XmlDeclaration":
         return (
-          (this.options.content || this.base + t.start !== 0) &&
-          this.misplace(t.start, "the XML declaration must be at the very start of the document")
+          (this.options.content || this.base + tok.start !== 0) &&
+          this.misplace(tok.start, "the XML declaration must be at the very start of the document")
         );
       case "Text":
         return (
           this.outside() &&
-          this.buf.slice(t.start, t.end).indexOf("&") !== -1 &&
-          this.misplace(t.start, "references are not allowed outside the root element")
+          this.buf.slice(tok.start, tok.end).indexOf("&") !== -1 &&
+          this.misplace(tok.start, "references are not allowed outside the root element")
         );
       case "EntityReference":
         return (
           this.outside() &&
-          this.misplace(t.start, "references are not allowed outside the root element")
+          this.misplace(tok.start, "references are not allowed outside the root element")
         );
       case "CData":
         return (
           this.outside() &&
-          this.misplace(t.start, "CDATA sections are not allowed outside the root element")
+          this.misplace(tok.start, "CDATA sections are not allowed outside the root element")
         );
       default:
         return false;
@@ -807,17 +812,17 @@ export class Lexer {
    * document's.
    */
   // A `switch` and a method built once, as `misplaced`.
-  private readonly placed = (t: Tok): boolean => {
-    switch (t._tag) {
+  private readonly placed = (tok: Tok): boolean => {
+    switch (tok._tag) {
       case "StartElement":
       case "EndElement":
-        return !this.misplaced(t);
+        return !this.misplaced(tok);
       case "Doctype":
         if (this.prologEnded) return false;
         this.prologEnded = true;
         return true;
       case "XmlDeclaration":
-        return this.base + t.start === 0;
+        return this.base + tok.start === 0;
       default:
         return true;
     }
@@ -832,30 +837,30 @@ export class Lexer {
     const kept = step.filter(this.placed);
     // A new array only for a `</>`, which is rare.
     if (!kept.some(isShortEndTag)) {
-      kept.forEach((t) => this.track(t));
+      kept.forEach((tok) => this.track(tok));
       return kept;
     }
-    return kept.flatMap((t): Step => {
-      if (!isShortEndTag(t)) {
-        this.track(t);
-        return [t];
+    return kept.flatMap((tok): Step => {
+      if (!isShortEndTag(tok)) {
+        this.track(tok);
+        return [tok];
       }
       const name = this.open.pop();
-      return name === undefined ? [] : [{ ...t, name }];
+      return name === undefined ? [] : [{ ...tok, name }];
     });
   }
 
   /** XML, recovering: keep {@link open} in step with a start or end tag. */
-  private track(t: Tok | LexEvent): void {
+  private track(target: Tok | LexEvent): void {
     const open = this.open;
-    if (t._tag === "StartElement") {
-      if (!t.selfClosing) open.push(t.name);
-    } else if (t._tag === "EndElement") {
+    if (target._tag === "StartElement") {
+      if (!target.selfClosing) open.push(target.name);
+    } else if (target._tag === "EndElement") {
       // Most end tags close the innermost element.
-      if (open[open.length - 1] === t.name) open.pop();
+      if (open[open.length - 1] === target.name) open.pop();
       else {
-        const i = open.lastIndexOf(t.name);
-        if (i !== -1) while (open.length > i) open.pop();
+        const index = open.lastIndexOf(target.name);
+        if (index !== -1) while (open.length > index) open.pop();
       }
     }
   }
@@ -879,9 +884,9 @@ export class Lexer {
     return this.positions.at(this.base + index);
   }
 
-  private span(t: { readonly start: number; readonly end: number }): Span {
+  private span(target: { readonly start: number; readonly end: number }): Span {
     return this.scanner.positions
-      ? this.positions.span(this.base + t.start, this.base + t.end)
+      ? this.positions.span(this.base + target.start, this.base + target.end)
       : NO_SPAN;
   }
 
@@ -902,66 +907,66 @@ export class Lexer {
   // Each event is built in the shape of its SAX event (the fields, then
   // `_tag`, as `SaxEvent.<Tag>(fields)` builds it), so the SAX layer can pass
   // it on instead of copying it.
-  private event(t: Tok): LexEvent {
-    switch (t._tag) {
+  private event(tok: Tok): LexEvent {
+    switch (tok._tag) {
       case "StartElement": {
         // The tag's start offset first: offsets are computed moving forward.
-        const start = this.positions.offsetAt(this.base + t.start);
-        const attributes = t.attributes.map((a): LexAttribute => ({
-          name: unsafeAttrName(a.name),
-          value: a.value,
-          span: this.span(a),
+        const start = this.positions.offsetAt(this.base + tok.start);
+        const attributes = tok.attributes.map((attribute): LexAttribute => ({
+          name: unsafeAttrName(attribute.name),
+          value: attribute.value,
+          span: this.span(attribute),
         }));
         return {
-          name: unsafeTagName(t.name),
+          name: unsafeTagName(tok.name),
           attributes,
-          selfClosing: t.selfClosing,
+          selfClosing: tok.selfClosing,
           span: this.scanner.positions
             ? new LazySpan(
                 this.positions.lines,
                 start,
-                this.base + t.start,
-                this.positions.offsetAt(this.base + t.end),
-                this.base + t.end,
+                this.base + tok.start,
+                this.positions.offsetAt(this.base + tok.end),
+                this.base + tok.end,
               )
             : NO_SPAN,
           _tag: "StartElement",
         };
       }
       case "EndElement":
-        return { name: unsafeTagName(t.name), span: this.span(t), _tag: "EndElement" };
+        return { name: unsafeTagName(tok.name), span: this.span(tok), _tag: "EndElement" };
       case "Text":
-        return { data: t.data, span: this.span(t), _tag: "Text" };
+        return { data: tok.data, span: this.span(tok), _tag: "Text" };
       case "CData":
-        return { data: t.data, span: this.span(t), _tag: "CData" };
+        return { data: tok.data, span: this.span(tok), _tag: "CData" };
       case "Comment":
-        return { data: t.data, span: this.span(t), _tag: "Comment" };
+        return { data: tok.data, span: this.span(tok), _tag: "Comment" };
       case "ProcessingInstruction":
-        return { target: t.target, data: t.data, span: this.span(t), _tag: t._tag };
+        return { target: tok.target, data: tok.data, span: this.span(tok), _tag: tok._tag };
       case "Doctype":
         return {
-          name: t.name,
-          publicId: t.publicId,
-          systemId: t.systemId,
-          internalSubset: t.internalSubset,
-          forceQuirks: t.forceQuirks,
-          span: this.span(t),
-          _tag: t._tag,
+          name: tok.name,
+          publicId: tok.publicId,
+          systemId: tok.systemId,
+          internalSubset: tok.internalSubset,
+          forceQuirks: tok.forceQuirks,
+          span: this.span(tok),
+          _tag: tok._tag,
         };
       case "XmlDeclaration":
         return {
-          version: t.version,
-          encoding: t.encoding,
-          standalone: t.standalone,
-          span: this.span(t),
-          _tag: t._tag,
+          version: tok.version,
+          encoding: tok.encoding,
+          standalone: tok.standalone,
+          span: this.span(tok),
+          _tag: tok._tag,
         };
       case "EntityReference":
-        return { name: t.name, span: this.span(t), _tag: t._tag };
+        return { name: tok.name, span: this.span(tok), _tag: tok._tag };
       default:
         // Unreachable (the cases above are exhaustive); it keeps every path
         // returning a value, and a new tag a compile error.
-        return absurd(t);
+        return absurd(tok);
     }
   }
 
@@ -1021,11 +1026,13 @@ export class Lexer {
       });
     }
     const char = charAt(this.buf, at);
-    const construct = failure.context.find((c) => HashSet.has(declarationContexts, c));
+    const construct = failure.context.find((character) =>
+      HashSet.has(declarationContexts, character),
+    );
     if (construct !== undefined) {
       return new MalformedDeclaration({
         construct,
-        expected: Arr.isReadonlyArrayNonEmpty(failure.expected)
+        expected: Array.isReadonlyArrayNonEmpty(failure.expected)
           ? ParseError.formatExpected(failure.expected)
           : (failure.message ?? "valid syntax"),
         found: quote(char),
@@ -1037,5 +1044,5 @@ export class Lexer {
 }
 
 /** `</>`, which the recovering grammar reads as an end tag with no name. */
-const isShortEndTag = (t: Tok): t is Extract<Tok, { readonly _tag: "EndElement" }> =>
-  t._tag === "EndElement" && t.name === "";
+const isShortEndTag = (tok: Tok): tok is Extract<Tok, { readonly _tag: "EndElement" }> =>
+  tok._tag === "EndElement" && tok.name === "";

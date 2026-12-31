@@ -17,7 +17,7 @@
  *
  * A collation URI other than these fails with `err:FOCH0002`.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { codepointCollation } from "../../parser/context.ts";
@@ -56,16 +56,16 @@ const htmlCaseInsensitive =
 /** A collation that compares by code point after `fold`, which keeps every string's length. */
 const folding = (uri: string, fold: (s: string) => string): Collation => ({
   uri,
-  compare: (a, b) => compareCodepoints(fold(a), fold(b)),
+  compare: (left, right) => compareCodepoints(fold(left), fold(right)),
   bucket: fold,
   key: Option.some(fold),
-  find: (s, sub, anchor) => {
-    const folded = fold(s);
+  find: (state, sub, anchor) => {
+    const folded = fold(state);
     const wanted = fold(sub);
     if (wanted === "")
       return Option.some({
-        start: anchor === "end" ? s.length : 0,
-        end: anchor === "end" ? s.length : 0,
+        start: anchor === "end" ? state.length : 0,
+        end: anchor === "end" ? state.length : 0,
       });
     const start =
       anchor === "first"
@@ -81,63 +81,66 @@ const folding = (uri: string, fold: (s: string) => string): Collation => ({
   },
 });
 
-const codepoint = folding(codepointCollation, (s) => s);
+const codepoint = folding(codepointCollation, (state) => state);
 
-const html = folding(htmlCaseInsensitive, (s) => s.replace(/[A-Z]+/g, (m) => m.toLowerCase()));
+const html = folding(htmlCaseInsensitive, (state) =>
+  state.replace(/[A-Z]+/g, (message) => message.toLowerCase()),
+);
 
 /** Whether a digit sits on either side of the index `p` of `s`. */
-const insideDigits = (s: string, p: number): boolean =>
-  /\p{Nd}$/u.test(s.slice(Math.max(0, p - 2), p)) && /^\p{Nd}/u.test(s.slice(p, p + 2));
+const insideDigits = (state: string, point: number): boolean =>
+  /\p{Nd}$/u.test(state.slice(Math.max(0, point - 2), point)) &&
+  /^\p{Nd}/u.test(state.slice(point, point + 2));
 
 /**
  * Where the grapheme clusters of `s` start, and its length; with `numeric`,
  * not inside a run of digits, which a numeric collation compares as one unit.
  */
-const boundaries = (s: string, numeric: boolean): ReadonlyArray<number> =>
+const boundaries = (state: string, numeric: boolean): ReadonlyArray<number> =>
   [
-    ...Array.from(
-      new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s),
-      (g) => g.index,
+    ...globalThis.Array.from(
+      new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(state),
+      (segmentData) => segmentData.index,
     ),
-    s.length,
-  ].filter((p) => !(numeric && insideDigits(s, p)));
+    state.length,
+  ].filter((point) => !(numeric && insideDigits(state, point)));
 
 /** Whether a collation ignores every character of `part`: it compares equal to the empty string. */
 const ignores = (compare: StringOrder, part: string): boolean => compare(part, "") === 0;
 
 /**
- * A match of `sub` in `s` under `compare`: the shortest range, cut at grapheme
+ * A match of `sub` in `state` under `compare`: the shortest range, cut at grapheme
  * cluster boundaries, that compares equal to it, starting as early as it can.
  * Ranges are tried from each start by growing them, which stops once one
  * orders after `sub`: adding to a string never moves it before.
  */
 const matching =
-  (compare: StringOrder, numeric: boolean) => (s: string, sub: string, anchor: Anchor) => {
-    const cuts = boundaries(s, numeric);
-    if (s === "") return Option.none<Span>();
+  (compare: StringOrder, numeric: boolean) => (state: string, sub: string, anchor: Anchor) => {
+    const cuts = boundaries(state, numeric);
+    if (state === "") return Option.none<Span>();
     // Characters the collation ignores match nothing and everything: a substring of them is empty.
     if (ignores(compare, sub)) {
-      const at = anchor === "end" ? s.length : 0;
+      const at = anchor === "end" ? state.length : 0;
       return Option.some({ start: at, end: at });
     }
-    const from = (i: number): Option.Option<Span> => {
-      const start = cuts[i] ?? 0;
-      const ends = anchor === "end" ? [cuts.length - 1] : Arr.range(i + 1, cuts.length - 1);
+    const from = (index: number): Option.Option<Span> => {
+      const start = cuts[index] ?? 0;
+      const ends = anchor === "end" ? [cuts.length - 1] : Array.range(index + 1, cuts.length - 1);
       // The first range that does not order before `sub` is the only one that can match.
-      return Arr.findFirst(ends, (k) => {
-        const end = cuts[k] ?? s.length;
-        const c = compare(s.slice(start, end), sub);
-        return c >= 0 ? Option.some({ end, c }) : Option.none();
+      return Array.findFirst(ends, (position) => {
+        const end = cuts[position] ?? state.length;
+        const compareValue = compare(state.slice(start, end), sub);
+        return compareValue >= 0 ? Option.some({ end, c: compareValue }) : Option.none();
       }).pipe(
-        Option.filter(({ c }) => c === 0),
+        Option.filter(({ c: code }) => code === 0),
         Option.map(({ end }) => ({ start, end })),
       );
     };
     if (anchor === "start") return from(0);
     // A match that begins with an ignored character is the same match without it.
-    return Arr.findFirst(
-      Arr.makeBy(cuts.length - 1, (i) => i).filter(
-        (i) => !ignores(compare, s.slice(cuts[i], cuts[i + 1])),
+    return Array.findFirst(
+      Array.makeBy(cuts.length - 1, (index) => index).filter(
+        (index) => !ignores(compare, state.slice(cuts[index], cuts[index + 1])),
       ),
       from,
     );
@@ -166,7 +169,7 @@ export const collationFor = (
   if (absolute === htmlCaseInsensitive) return html;
   if (isUcaUri(absolute))
     return Result.match(ucaCollation(absolute), {
-      onSuccess: (c) => uca(absolute, c.compare, c.numeric),
+      onSuccess: (current) => uca(absolute, current.compare, current.numeric),
       onFailure: (why) =>
         raise("FOCH0002", `the collation ${uri} is not supported: ${why}`, offset),
     });
@@ -181,6 +184,6 @@ export const collationNamed = (uri: string, call: Call): Collation =>
 export const collationOf = (uri: string | undefined, call: Call): Collation =>
   collationNamed(uri ?? call.statics.defaultCollation, call);
 
-/** The collation of a call's optional collation argument at `i`: the default collation when it is not given. */
-export const collationArg = (args: ReadonlyArray<Sequence>, i: number, call: Call): Collation =>
-  args.length > i ? collationNamed(text(args[i]), call) : collationOf(undefined, call);
+/** The collation of a call's optional collation argument at `index`: the default collation when it is not given. */
+export const collationArg = (args: ReadonlyArray<Sequence>, index: number, call: Call): Collation =>
+  args.length > index ? collationNamed(text(args[index]), call) : collationOf(undefined, call);

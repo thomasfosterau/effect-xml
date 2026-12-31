@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { depthExceeded } from "../guard.ts";
 import type { TreeState } from "./state.ts";
@@ -19,7 +19,7 @@ export const adjustedCurrent = (state: TreeState): MElement | null =>
 
 /** Whether a template is open (one template insertion mode per open <template>). */
 export const templateOpen = (state: TreeState): boolean =>
-  Arr.isReadonlyArrayNonEmpty(state.templateModes);
+  Array.isReadonlyArrayNonEmpty(state.templateModes);
 
 /** Push onto the stack of open elements, throwing {@link LimitExceeded} past `maxDepth`. */
 export const pushOpen = (state: TreeState, el: MElement): void => {
@@ -40,13 +40,17 @@ export const popOpen = (state: TreeState): void => {
   if (el !== undefined) state.openNames.add(el.name, -1);
 };
 
-/** Pop the stack down to its first `n` entries. */
-export const truncateOpen = (state: TreeState, n: number): void => {
+/** Pop the stack down to its first `count` entries. */
+export const truncateOpen = (state: TreeState, count: number): void => {
   const stack = state.stack;
-  for (let i = stack.length - 1, el = stack[i]; i >= n && el !== undefined; el = stack[--i]) {
+  for (
+    let index = stack.length - 1, el = stack[index];
+    index >= count && el !== undefined;
+    el = stack[--index]
+  ) {
     state.openNames.add(el.name, -1);
   }
-  if (n < stack.length) stack.length = n < 0 ? 0 : n;
+  if (count < stack.length) stack.length = count < 0 ? 0 : count;
 };
 
 /** Remove the entry at `index`. */
@@ -75,17 +79,27 @@ export const replaceOpen = (state: TreeState, index: number, el: MElement): void
 /** Pop up to and including the topmost entry satisfying `predicate` (everything if none does). */
 export const popOpenThrough = (state: TreeState, predicate: (el: MElement) => boolean): void => {
   const stack = state.stack;
-  let i = stack.length - 1;
-  for (let e = stack[i]; e !== undefined && !predicate(e); e = stack[i]) i--;
-  truncateOpen(state, i);
+  let difference = stack.length - 1;
+  for (
+    let stackEntry = stack[difference];
+    stackEntry !== undefined && !predicate(stackEntry);
+    stackEntry = stack[difference]
+  )
+    difference--;
+  truncateOpen(state, difference);
 };
 
 /** Pop while the current node satisfies `predicate`. */
 export const popOpenWhile = (state: TreeState, predicate: (el: MElement) => boolean): void => {
   const stack = state.stack;
-  let n = stack.length;
-  for (let e = stack[n - 1]; e !== undefined && predicate(e); e = stack[n - 1]) n--;
-  truncateOpen(state, n);
+  let count = stack.length;
+  for (
+    let stackEntry = stack[count - 1];
+    stackEntry !== undefined && predicate(stackEntry);
+    stackEntry = stack[count - 1]
+  )
+    count--;
+  truncateOpen(state, count);
 };
 
 export const popUntilIncluding = (state: TreeState, name: string): void => {
@@ -94,15 +108,16 @@ export const popUntilIncluding = (state: TreeState, name: string): void => {
 
 export const clearStackBackTo = (state: TreeState, context: number): void => {
   const open = state.open;
-  let n = open.length;
-  for (let el = open[n - 1]; el !== undefined && !isEl(context, el); el = open[n - 1]) n--;
-  truncateOpen(state, n);
+  let count = open.length;
+  for (let el = open[count - 1]; el !== undefined && !isEl(context, el); el = open[count - 1])
+    count--;
+  truncateOpen(state, count);
 };
 
 /** Whether an element in any of the categories `target` is in the given scope. */
 export const inScope = (state: TreeState, target: number, scope: number): boolean => {
   const open = state.open;
-  for (let i = open.length - 1, el = open[i]; el !== undefined; el = open[--i]) {
+  for (let index = open.length - 1, el = open[index]; el !== undefined; el = open[--index]) {
     if (isEl(target, el)) return true;
     if (isEl(scope, el)) return false;
   }
@@ -112,7 +127,7 @@ export const inScope = (state: TreeState, target: number, scope: number): boolea
 export const hasInScope = (state: TreeState, name: string, scope: number): boolean => {
   if (!state.openNames.has(name)) return false;
   const open = state.open;
-  for (let i = open.length - 1, el = open[i]; el !== undefined; el = open[--i]) {
+  for (let index = open.length - 1, el = open[index]; el !== undefined; el = open[--index]) {
     if (el.name === name) return true;
     if (isEl(scope, el)) return false;
   }
@@ -130,12 +145,12 @@ export const generateImpliedEndTagsThoroughly = (state: TreeState): void => {
 /** Pop while the current node is in `implied` and is not named `except` (`""` for none). */
 const popImplied = (state: TreeState, implied: number, except: string): void => {
   const open = state.open;
-  let n = open.length;
-  for (let el = open[n - 1]; el !== undefined; el = open[n - 1]) {
+  let count = open.length;
+  for (let el = open[count - 1]; el !== undefined; el = open[count - 1]) {
     if (el.name === except || !isEl(implied, el)) break;
-    n--;
+    count--;
   }
-  truncateOpen(state, n);
+  truncateOpen(state, count);
 };
 
 export const closeP = (state: TreeState): void => {

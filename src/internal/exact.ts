@@ -11,13 +11,13 @@
  * collection. (For arrays that don't survive, a `slice` is as cheap.)
  */
 export const exactly = <A>(items: ReadonlyArray<A>, from: number, to: number): ReadonlyArray<A> => {
-  const a = items[from];
-  const b = items[from + 1];
-  const c = items[from + 2];
-  const n = to - from;
-  if (n > 3 || a === undefined) return items.slice(from, to);
-  if (n === 1) return [a];
-  if (b === undefined) return items.slice(from, to);
-  if (n === 2) return [a, b];
-  return c === undefined ? items.slice(from, to) : [a, b, c];
+  const firstItem = items[from];
+  const secondItem = items[from + 1];
+  const thirdItem = items[from + 2];
+  const difference = to - from;
+  if (difference > 3 || firstItem === undefined) return items.slice(from, to);
+  if (difference === 1) return [firstItem];
+  if (secondItem === undefined) return items.slice(from, to);
+  if (difference === 2) return [firstItem, secondItem];
+  return thirdItem === undefined ? items.slice(from, to) : [firstItem, secondItem, thirdItem];
 };

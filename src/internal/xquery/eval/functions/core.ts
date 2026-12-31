@@ -6,9 +6,9 @@
  * accessors. The rest of Functions and Operators 3.1 is added as further
  * libraries (`registry.ts`).
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { isValidNCName, QName } from "../../../../Name.ts";
 import { XQueryError, errorCode } from "../../../../XQuery/Error.ts";
@@ -37,7 +37,7 @@ import { arg, arrayOf, atomOf, bool, int, isEmpty, mapOf, ofNode, str, text } fr
 const isQName = Schema.is(QName);
 
 /** How many characters (code points, not UTF-16 units) a string has. */
-const codepoints = (s: string): number => Arr.fromIterable(s).length;
+const codepoints = (state: string): number => Array.fromIterable(state).length;
 
 const nodeName = (node: XdmNode | undefined): Option.Option<QName> =>
   node === undefined ? Option.none() : node.name;
@@ -81,11 +81,11 @@ const focus: ReadonlyArray<BuiltinSpec> = [
  * (`to` absent: no upper bound). The bounds may be infinite, and a NaN bound
  * selects nothing (`-INF + INF`, from a three-argument call, is NaN).
  */
-const positions = (s: Sequence, from: number, to: number | undefined): Sequence => {
+const positions = (sequence: Sequence, from: number, to: number | undefined): Sequence => {
   if (Number.isNaN(from) || (to !== undefined && Number.isNaN(to))) return [];
-  const lo = from <= 1 ? 0 : Math.min(from - 1, s.length);
-  const hi = to === undefined ? s.length : to <= 1 ? 0 : Math.min(to - 1, s.length);
-  return s.slice(lo, Math.max(lo, hi));
+  const lo = from <= 1 ? 0 : Math.min(from - 1, sequence.length);
+  const hi = to === undefined ? sequence.length : to <= 1 ? 0 : Math.min(to - 1, sequence.length);
+  return sequence.slice(lo, Math.max(lo, hi));
 };
 
 const cardinality = (
@@ -99,10 +99,10 @@ const cardinality = (
   params: ["item()*"],
   result,
   impl: (args, call) => {
-    const s = arg(args, 0);
-    return ok(s.length)
-      ? s
-      : raise(code, `${name} was given ${s.length} items: ${what}`, call.offset);
+    const sequence = arg(args, 0);
+    return ok(sequence.length)
+      ? sequence
+      : raise(code, `${name} was given ${sequence.length} items: ${what}`, call.offset);
   },
 });
 
@@ -117,13 +117,13 @@ const sequences: ReadonlyArray<BuiltinSpec> = [
     name: "fn:empty",
     params: ["item()*"],
     result: "xs:boolean",
-    impl: (args) => bool(Arr.isReadonlyArrayEmpty(arg(args, 0))),
+    impl: (args) => bool(Array.isReadonlyArrayEmpty(arg(args, 0))),
   },
   {
     name: "fn:exists",
     params: ["item()*"],
     result: "xs:boolean",
-    impl: (args) => bool(Arr.isReadonlyArrayNonEmpty(arg(args, 0))),
+    impl: (args) => bool(Array.isReadonlyArrayNonEmpty(arg(args, 0))),
   },
   {
     name: "fn:head",
@@ -141,7 +141,7 @@ const sequences: ReadonlyArray<BuiltinSpec> = [
     name: "fn:reverse",
     params: ["item()*"],
     result: "item()*",
-    impl: (args) => Arr.reverse(arg(args, 0)),
+    impl: (args) => Array.reverse(arg(args, 0)),
   },
   {
     name: "fn:subsequence",
@@ -158,9 +158,27 @@ const sequences: ReadonlyArray<BuiltinSpec> = [
       return positions(arg(args, 0), from, from + Math.round(toNumber(atomOf(arg(args, 2)))));
     },
   },
-  cardinality("fn:zero-or-one", "item()?", (n) => n <= 1, "FORG0003", "expected at most one"),
-  cardinality("fn:one-or-more", "item()+", (n) => n >= 1, "FORG0004", "expected at least one"),
-  cardinality("fn:exactly-one", "item()", (n) => n === 1, "FORG0005", "expected exactly one"),
+  cardinality(
+    "fn:zero-or-one",
+    "item()?",
+    (count) => count <= 1,
+    "FORG0003",
+    "expected at most one",
+  ),
+  cardinality(
+    "fn:one-or-more",
+    "item()+",
+    (count) => count >= 1,
+    "FORG0004",
+    "expected at least one",
+  ),
+  cardinality(
+    "fn:exactly-one",
+    "item()",
+    (count) => count === 1,
+    "FORG0005",
+    "expected exactly one",
+  ),
   {
     name: "fn:deep-equal",
     params: ["item()*", "item()*"],
@@ -221,7 +239,7 @@ const strings: ReadonlyArray<BuiltinSpec> = [
     impl: (args) =>
       str(
         arg(args, 0)
-          .map((a) => text([a]))
+          .map((item) => text([item]))
           .join(""),
       ),
   },
@@ -232,7 +250,7 @@ const strings: ReadonlyArray<BuiltinSpec> = [
     impl: (args) =>
       str(
         arg(args, 0)
-          .map((a) => text([a]))
+          .map((item) => text([item]))
           .join(text(arg(args, 1))),
       ),
   },
@@ -265,39 +283,41 @@ const strings: ReadonlyArray<BuiltinSpec> = [
 ];
 
 /** `fn:number`: the value as an `xs:double`, NaN when it has none. */
-const numberOf = (s: Sequence): Sequence => {
-  const [a] = s;
+const numberOf = (sequence: Sequence): Sequence => {
+  const [item] = sequence;
   const nan = AtomicValue.double(Number.NaN);
-  return [a instanceof AtomicValue ? orElse(() => castAtomic(a, AtomicTypes.double), nan) : nan];
+  return [
+    item instanceof AtomicValue ? orElse(() => castAtomic(item, AtomicTypes.double), nan) : nan,
+  ];
 };
 
-const qnameValue = (q: Option.Option<QName>): Sequence =>
-  Arr.fromOption(Option.map(q, (n) => AtomicValue.qname(n)));
+const qnameValue = (option: Option.Option<QName>): Sequence =>
+  Array.fromOption(Option.map(option, (qName) => AtomicValue.qname(qName)));
 
 const names: ReadonlyArray<BuiltinSpec> = [
-  ...ofNode("fn:node-name", "xs:QName?", (n) => qnameValue(nodeName(n))),
-  ...ofNode("fn:name", "xs:string", (n) =>
+  ...ofNode("fn:node-name", "xs:QName?", (xdmNode) => qnameValue(nodeName(xdmNode))),
+  ...ofNode("fn:name", "xs:string", (xdmNode) =>
     str(
-      Option.match(nodeName(n), {
+      Option.match(nodeName(xdmNode), {
         onNone: () => "",
-        onSome: (q) => (n?.kind === "namespace" ? q.local : q.qualified),
+        onSome: (qName) => (xdmNode?.kind === "namespace" ? qName.local : qName.qualified),
       }),
     ),
   ),
-  ...ofNode("fn:local-name", "xs:string", (n) =>
-    str(Option.match(nodeName(n), { onNone: () => "", onSome: (q) => q.local })),
+  ...ofNode("fn:local-name", "xs:string", (xdmNode) =>
+    str(Option.match(nodeName(xdmNode), { onNone: () => "", onSome: (qName) => qName.local })),
   ),
-  ...ofNode("fn:namespace-uri", "xs:anyURI", (n) => [
+  ...ofNode("fn:namespace-uri", "xs:anyURI", (xdmNode) => [
     AtomicValue.anyURI(
-      n?.kind === "element" || n?.kind === "attribute"
-        ? Option.match(nodeName(n), {
+      xdmNode?.kind === "element" || xdmNode?.kind === "attribute"
+        ? Option.match(nodeName(xdmNode), {
             onNone: () => "",
-            onSome: (q) => Option.getOrElse(q.namespace, () => ""),
+            onSome: (qName) => Option.getOrElse(qName.namespace, () => ""),
           })
         : "",
     ),
   ]),
-  ...ofNode("fn:root", "node()?", (n) => (n === undefined ? [] : [n.root])),
+  ...ofNode("fn:root", "node()?", (xdmNode) => (xdmNode === undefined ? [] : [xdmNode.root])),
 ];
 
 /** A URI resolved against the static base URI: `err:FODC0005` if it is not a URI. */
@@ -321,7 +341,7 @@ const fetchDocument = (uri: string, call: Call): Sequence => {
     { kind: "document", uri: absolute(uri, call), encoding: undefined },
     call.offset,
   );
-  return P.isString(got) ? [] : got;
+  return Predicate.isString(got) ? [] : got;
 };
 
 const resources: ReadonlyArray<BuiltinSpec> = [
@@ -414,7 +434,7 @@ const collection = (uri: string, call: Call): Sequence => {
     { kind: "collection", uri, encoding: undefined },
     call.offset,
   );
-  return P.isString(got) ? [] : got;
+  return Predicate.isString(got) ? [] : got;
 };
 
 /**
@@ -422,10 +442,10 @@ const collection = (uri: string, call: Call): Sequence => {
  * the empty line after a final line ending.
  */
 const textLines = (content: Sequence): Sequence => {
-  const [t] = content;
-  if (t === undefined) return [];
-  const lines = unwrap(stringValue(t)).split(/\r\n|\r|\n/);
-  return (lines.at(-1) === "" ? lines.slice(0, -1) : lines).map((l) => AtomicValue.string(l));
+  const [item] = content;
+  if (item === undefined) return [];
+  const lines = unwrap(stringValue(item)).split(/\r\n|\r|\n/);
+  return (lines.at(-1) === "" ? lines.slice(0, -1) : lines).map((line) => AtomicValue.string(line));
 };
 
 /**
@@ -434,7 +454,9 @@ const textLines = (content: Sequence): Sequence => {
  */
 const uriCollection = (uri: string, call: Call): Sequence =>
   collection(uri, call).flatMap((item) =>
-    isNode(item) ? Option.toArray(Option.map(item.documentUri, (u) => AtomicValue.anyURI(u))) : [],
+    isNode(item)
+      ? Option.toArray(Option.map(item.documentUri, (url) => AtomicValue.anyURI(url)))
+      : [],
   );
 
 /** A character XML 1.0 does not allow (a lone surrogate included). */
@@ -451,16 +473,16 @@ const unparsedText = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
     { kind: "text", uri: absolute(text(arg(args, 0)), call, "FOUT1170", "FOUT1170"), encoding },
     call.offset,
   );
-  if (!P.isString(got)) return [];
+  if (!Predicate.isString(got)) return [];
   return NON_XML.test(got)
     ? raise("FOUT1190", "the resource contains a character that is not allowed in XML", call.offset)
     : str(got);
 };
 
-const errorQName = (s: Sequence, call: Call): QName => {
-  const [q] = s;
-  return q !== undefined && q instanceof AtomicValue && isQName(q.value)
-    ? q.value
+const errorQName = (sequence: Sequence, call: Call): QName => {
+  const [item] = sequence;
+  return item !== undefined && item instanceof AtomicValue && isQName(item.value)
+    ? item.value
     : raise("XPTY0004", "fn:error's code must be an xs:QName", call.offset);
 };
 
@@ -573,8 +595,8 @@ const mapsAndArrays: ReadonlyArray<BuiltinSpec> = [
     params: ["function(*)"],
     result: "xs:integer",
     impl: (args) => {
-      const f = arg(args, 0)[0];
-      return int(f instanceof FunctionItem ? f.arity : 1);
+      const item = arg(args, 0)[0];
+      return int(item instanceof FunctionItem ? item.arity : 1);
     },
   },
 ];
@@ -607,7 +629,7 @@ const context: ReadonlyArray<BuiltinSpec> = [
     params: [],
     result: "xs:anyURI?",
     impl: (_, call) =>
-      Arr.fromOption(Option.map(call.statics.baseUri, (u) => AtomicValue.anyURI(u))),
+      Array.fromOption(Option.map(call.statics.baseUri, (url) => AtomicValue.anyURI(url))),
   },
 ];
 

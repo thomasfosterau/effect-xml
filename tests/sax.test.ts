@@ -14,7 +14,7 @@ describe("Sax.tokenize — structure", () => {
   it.effect("emits start, text, end for a simple element", () =>
     Effect.gen(function* () {
       const evs = yield* collect("<a>hi</a>");
-      expect(evs.map((e) => e._tag)).toEqual(["StartElement", "Text", "EndElement"]);
+      expect(evs.map((entry) => entry._tag)).toEqual(["StartElement", "Text", "EndElement"]);
       expect(narrowAt(evs, 0, Sax.isStartElement).name).toBe("a");
       expect(narrowAt(evs, 1, Sax.isText).data).toBe("hi");
       expect(narrowAt(evs, 2, Sax.isEndElement).name).toBe("a");
@@ -27,7 +27,7 @@ describe("Sax.tokenize — structure", () => {
       expect(at(events, 0)._tag).toBe("StartElement");
       const start = narrowAt(events, 0, Sax.isStartElement);
       expect(start.selfClosing).toBe(true);
-      expect(start.attributes.map((a) => [a.name, a.value])).toEqual([
+      expect(start.attributes.map((attribute) => [attribute.name, attribute.value])).toEqual([
         ["a", "1"],
         ["b", "2"],
         ["c", "x y"],
@@ -37,20 +37,23 @@ describe("Sax.tokenize — structure", () => {
 
   it.effect("distinguishes self-closing from empty element", () =>
     Effect.gen(function* () {
-      const a = yield* collect("<x/>");
-      expect(a.map((e) => e._tag)).toEqual(["StartElement"]);
-      expect(narrowAt(a, 0, Sax.isStartElement).selfClosing).toBe(true);
+      const firstCollectResult = yield* collect("<x/>");
+      expect(firstCollectResult.map((entry) => entry._tag)).toEqual(["StartElement"]);
+      expect(narrowAt(firstCollectResult, 0, Sax.isStartElement).selfClosing).toBe(true);
 
-      const b = yield* collect("<x></x>");
-      expect(b.map((e) => e._tag)).toEqual(["StartElement", "EndElement"]);
-      expect(narrowAt(b, 0, Sax.isStartElement).selfClosing).toBe(false);
+      const secondCollectResult = yield* collect("<x></x>");
+      expect(secondCollectResult.map((entry) => entry._tag)).toEqual([
+        "StartElement",
+        "EndElement",
+      ]);
+      expect(narrowAt(secondCollectResult, 0, Sax.isStartElement).selfClosing).toBe(false);
     }),
   );
 
   it.effect("handles deep nesting", () =>
     Effect.gen(function* () {
       const evs = yield* collect("<a><b><c>x</c></b></a>");
-      expect(evs.map((e) => e._tag)).toEqual([
+      expect(evs.map((entry) => entry._tag)).toEqual([
         "StartElement",
         "StartElement",
         "StartElement",
@@ -67,16 +70,16 @@ describe("Sax.tokenize — special constructs", () => {
   it.effect("comments", () =>
     Effect.gen(function* () {
       const evs = yield* collect("<a><!-- hi - there --></a>");
-      const c = evs.find(Sax.isComment);
-      expect(c?.data).toBe(" hi - there ");
+      const comment = evs.find(Sax.isComment);
+      expect(comment?.data).toBe(" hi - there ");
     }),
   );
 
   it.effect("CDATA preserves raw content", () =>
     Effect.gen(function* () {
       const evs = yield* collect("<a><![CDATA[<b> & ]]]></a>");
-      const c = evs.find(Sax.isCData);
-      expect(c?.data).toBe("<b> & ]");
+      const cData = evs.find(Sax.isCData);
+      expect(cData?.data).toBe("<b> & ]");
     }),
   );
 
@@ -171,7 +174,11 @@ describe("Sax.tokenize — whitespace policy", () => {
   it.effect("dropWhitespaceOnlyText removes blank text", () =>
     Effect.gen(function* () {
       const evs = yield* collect("<a>\n   <b/>\n</a>", { dropWhitespaceOnlyText: true });
-      expect(evs.map((e) => e._tag)).toEqual(["StartElement", "StartElement", "EndElement"]);
+      expect(evs.map((entry) => entry._tag)).toEqual([
+        "StartElement",
+        "StartElement",
+        "EndElement",
+      ]);
     }),
   );
 });
@@ -191,9 +198,9 @@ describe("Sax — spans", () => {
   it.effect("tracks lines and columns across newlines", () =>
     Effect.gen(function* () {
       const evs = yield* collect("<a>\n<b/>\n</a>");
-      const b = evs.find((e) => Sax.isStartElement(e) && e.name === "b");
-      assert(b !== undefined, "expected <b>");
-      expect(plain(b.span.start)).toEqual({ offset: 4, line: 2, column: 1 });
+      const findResult = evs.find((entry) => Sax.isStartElement(entry) && entry.name === "b");
+      assert(findResult !== undefined, "expected <b>");
+      expect(plain(findResult.span.start)).toEqual({ offset: 4, line: 2, column: 1 });
     }),
   );
 });
@@ -207,7 +214,11 @@ describe("Sax — dual helpers", () => {
     Effect.gen(function* () {
       const last = yield* events.pipe(Sax.named("row"), Stream.runCollect);
       const first = yield* Stream.runCollect(Sax.named(events, "row"));
-      expect(last.map((e) => e._tag)).toEqual(["StartElement", "EndElement", "StartElement"]);
+      expect(last.map((element) => element._tag)).toEqual([
+        "StartElement",
+        "EndElement",
+        "StartElement",
+      ]);
       expect(first).toEqual(last);
     }),
   );

@@ -9,9 +9,10 @@ import { isValidName, isValidNCName } from "../src/Name.ts";
 const html = (input: string) => Sax.collect(input, { mode: "html" });
 const xmlError = (input: string) =>
   Effect.gen(function* () {
-    const r = yield* Sax.collect(input).pipe(Effect.result);
-    assert(Result.isFailure(r), `expected a failure for ${input}`);
-    return r.failure;
+    const result = yield* Sax.collect(input).pipe(Effect.result);
+
+    assert(Result.isFailure(result), `expected a failure for ${input}`);
+    return result.failure;
   });
 /** Assert that each input fails with an error message containing its expected text. */
 const rejects = (cases: ReadonlyArray<readonly [input: string, message: string]>) =>
@@ -19,8 +20,8 @@ const rejects = (cases: ReadonlyArray<readonly [input: string, message: string]>
     cases,
     ([input, message]) =>
       Effect.gen(function* () {
-        const e = yield* xmlError(input);
-        expect(e.message, input).toContain(message);
+        const saxError = yield* xmlError(input);
+        expect(saxError.message, input).toContain(message);
       }),
     { concurrency: 1, discard: true },
   );
@@ -47,7 +48,7 @@ describe("HTML tokenization follows WHATWG", () => {
       // `<!--<script>` double-escapes; `-->` ends the escape entirely, so the
       // next `</script>` closes the element.
       const events = yield* html(`<script><!--<script>--><script/</script>after`);
-      expect(events.filter(Sax.isText).map((t) => t.data)).toEqual([
+      expect(events.filter(Sax.isText).map((event) => event.data)).toEqual([
         "<!--<script>--><script/",
         "after",
       ]);
@@ -57,7 +58,9 @@ describe("HTML tokenization follows WHATWG", () => {
   it.effect("`</script>` inside a double-escaped section does not end the script", () =>
     Effect.gen(function* () {
       const events = yield* html(`<script><!--<script></script>x--></script>`);
-      expect(events.filter(Sax.isText).map((t) => t.data)).toEqual(["<!--<script></script>x-->"]);
+      expect(events.filter(Sax.isText).map((event) => event.data)).toEqual([
+        "<!--<script></script>x-->",
+      ]);
     }),
   );
 
@@ -85,7 +88,7 @@ describe("HTML tokenization follows WHATWG", () => {
   it.effect("rcdata cut short by EOF is still decoded", () =>
     Effect.gen(function* () {
       const events = yield* html(`<title>a &amp; b`);
-      expect(events.filter(Sax.isText).map((t) => t.data)).toEqual(["a & b"]);
+      expect(events.filter(Sax.isText).map((event) => event.data)).toEqual(["a & b"]);
     }),
   );
 
@@ -140,16 +143,16 @@ describe("HTML tokenization follows WHATWG", () => {
 describe("XML tokenization errors", () => {
   it.effect("an entity error in an attribute points at the `&`", () =>
     Effect.gen(function* () {
-      const e = yield* xmlError(`<a x="ab&bad;"/>`);
-      expect(e._tag).toBe("InvalidEntity");
-      expect(e.message).toContain("at 1:9");
+      const saxError = yield* xmlError(`<a x="ab&bad;"/>`);
+      expect(saxError._tag).toBe("InvalidEntity");
+      expect(saxError.message).toContain("at 1:9");
     }),
   );
 
   it.effect("an unexpected astral character is reported whole", () =>
     Effect.gen(function* () {
-      const e = yield* xmlError(`<a /😀>`);
-      expect(e.message).toContain(`"😀"`);
+      const saxError = yield* xmlError(`<a /😀>`);
+      expect(saxError.message).toContain(`"😀"`);
     }),
   );
 
@@ -249,7 +252,7 @@ describe("XML well-formedness", () => {
   it.effect("a document type declaration may follow the XML declaration, comments and PIs", () =>
     Effect.gen(function* () {
       const events = yield* Sax.collect(`<?xml version="1.0"?><!-- c --><?p?> <!DOCTYPE a><a/>`);
-      expect(events.filter(Sax.isDoctype).map((d) => d.name)).toStrictEqual(["a"]);
+      expect(events.filter(Sax.isDoctype).map((event) => event.name)).toStrictEqual(["a"]);
     }),
   );
 
@@ -261,7 +264,7 @@ describe("XML well-formedness", () => {
           dtd: "internal",
         },
       );
-      expect(events.filter(Sax.isCData).map((c) => c.data)).toStrictEqual(["x"]);
+      expect(events.filter(Sax.isCData).map((event) => event.data)).toStrictEqual(["x"]);
     }),
   );
 });

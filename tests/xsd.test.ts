@@ -1,12 +1,12 @@
 import * as Option from "effect/Option";
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
@@ -27,9 +27,10 @@ const compile = (xsd: string, options?: Xsd.CompileOptions) => Xsd.compile(xsd, 
 
 const compileError = (xsd: string, options?: Xsd.CompileOptions) =>
   Effect.gen(function* () {
-    const r = yield* Effect.result(Xsd.compile(xsd, options));
-    assert(Result.isFailure(r), "expected the schema to be rejected");
-    return r.failure;
+    const result = yield* Effect.result(Xsd.compile(xsd, options));
+
+    assert(Result.isFailure(result), "expected the schema to be rejected");
+    return result.failure;
   });
 
 const value = (model: Xsd.Model, doc: string, options?: Xsd.ParseOptions) =>
@@ -39,15 +40,19 @@ const value = (model: Xsd.Model, doc: string, options?: Xsd.ParseOptions) =>
 
 const invalid = (model: Xsd.Model, doc: string, options?: Xsd.ParseOptions) =>
   Effect.gen(function* () {
-    const r = yield* Effect.result(Xsd.parse(model, doc, options));
-    assert(Result.isFailure(r), "expected the document to be rejected");
-    return r.failure;
+    const result = yield* Effect.result(Xsd.parse(model, doc, options));
+
+    assert(Result.isFailure(result), "expected the document to be rejected");
+    return result.failure;
   });
 
 /** The error, failing the test unless it is a validation error. */
-const validation = (e: Xsd.ParserError): Xsd.XsdValidationError => {
-  assert(isXsdValidationError(e), `expected a validation error, got ${e.message}`);
-  return e;
+const validation = (parserError: Xsd.ParserError): Xsd.XsdValidationError => {
+  assert(
+    isXsdValidationError(parserError),
+    `expected a validation error, got ${parserError.message}`,
+  );
+  return parserError;
 };
 
 const rule = (model: Xsd.Model, doc: string) =>
@@ -55,25 +60,26 @@ const rule = (model: Xsd.Model, doc: string) =>
     return validation(yield* invalid(model, doc)).rule;
   });
 
-const isRecord = (v: Xsd.XsdValue): v is Xsd.XsdRecord =>
-  P.isObject(v) &&
-  !Arr.isArray(v) &&
-  !Option.isOption(v) &&
-  !isXmlElement(v) &&
-  !(v instanceof Uint8Array) &&
-  !BigDecimal.isBigDecimal(v);
+const isRecord = (xsdValue: Xsd.XsdValue): xsdValue is Xsd.XsdRecord =>
+  Predicate.isObject(xsdValue) &&
+  !Array.isArray(xsdValue) &&
+  !Option.isOption(xsdValue) &&
+  !isXmlElement(xsdValue) &&
+  !(xsdValue instanceof Uint8Array) &&
+  !BigDecimal.isBigDecimal(xsdValue);
 
 /** The value, failing the test unless it is a record. */
-const record = (v: Xsd.XsdValue): Xsd.XsdRecord => {
-  assert(isRecord(v), "expected a record");
-  return v;
+const record = (xsdValue: Xsd.XsdValue): Xsd.XsdRecord => {
+  assert(isRecord(xsdValue), "expected a record");
+  return xsdValue;
 };
 
-const isList = (v: Xsd.XsdRecord[string]): v is ReadonlyArray<Xsd.XsdValue> => Arr.isArray(v);
+const isList = (innerValue: Xsd.XsdRecord[string]): innerValue is ReadonlyArray<Xsd.XsdValue> =>
+  Array.isArray(innerValue);
 
 /** The property's array, failing the test unless it is one. */
-const list = (r: Xsd.XsdRecord, property: string): ReadonlyArray<Xsd.XsdValue> => {
-  const items = r[property];
+const list = (xsdRecord: Xsd.XsdRecord, property: string): ReadonlyArray<Xsd.XsdValue> => {
+  const items = xsdRecord[property];
   assert(isList(items), `expected ${property} to be an array`);
   return items;
 };
@@ -89,8 +95,8 @@ const restricted = (facets: string, base = "xs:string") =>
     ),
   );
 
-/** An `r` of `n` `i` children. */
-const repeatedItems = (n: number) => `<r>${"<i>1</i>".repeat(n)}</r>`;
+/** An `r` of `count` `i` children. */
+const repeatedItems = (count: number) => `<r>${"<i>1</i>".repeat(count)}</r>`;
 
 /** An attribute `p:x` in namespace `ns`, with its declaration. */
 const attr = (ns: string) => `xmlns:p="${ns}" p:x="1"`;
@@ -102,8 +108,11 @@ const db = (body: string) => `<db xmlns="urn:d">${body}</db>`;
 const shop = (body: string) => `<shop>${body}</shop>`;
 
 /** `n` sheet rows, each with two cells. */
-const rows = (n: number) =>
-  Array.from({ length: n }, (_, i) => `<row r="${i + 1}"><c>${i}</c><c>0${i}</c></row>`).join("");
+const rows = (count: number) =>
+  globalThis.Array.from(
+    { length: count },
+    (_, index) => `<row r="${index + 1}"><c>${index}</c><c>0${index}</c></row>`,
+  ).join("");
 
 /** A titled `sheet` document in `urn:s` around `body`. */
 const sheet = (body: string) => `<sheet xmlns="urn:s"><title>T</title>${body}</sheet>`;
@@ -121,7 +130,7 @@ describe("Xsd.compile", () => {
           `targetNamespace="urn:t" xmlns:t="urn:t"`,
         ),
       );
-      expect(R.keys(model.elements)).toEqual(["{urn:t}a"]);
+      expect(Record.keys(model.elements)).toEqual(["{urn:t}a"]);
       expect(model.elements["{urn:t}a"]?.type).toBe("{urn:t}T");
       expect(model.types["{urn:t}T"]?._tag).toBe("ComplexType");
     }),
@@ -171,7 +180,7 @@ describe("Xsd.compile", () => {
           },
         },
       );
-      expect(Arr.sort(R.keys(model.types), Order.String)).toEqual(["{urn:t}C", "{urn:t}X"]);
+      expect(Array.sort(Record.keys(model.types), Order.String)).toEqual(["{urn:t}C", "{urn:t}X"]);
       expect(yield* value(model, `<t:a xmlns:t="urn:t"><x>1</x></t:a>`)).toEqual({ x: 1 });
     }),
   );
@@ -191,7 +200,7 @@ describe("Xsd.compile", () => {
         },
       );
       expect(fetched).toEqual(["http://example.com/s/b.xsd"]);
-      expect(R.keys(model.elements)).toEqual(["b"]);
+      expect(Record.keys(model.elements)).toEqual(["b"]);
     }),
   );
 
@@ -267,9 +276,9 @@ describe("Xsd.parse — simple types", () => {
 
   it.effect("decimal values are BigDecimals", () =>
     Effect.gen(function* () {
-      const v = yield* value(yield* compile(element("v", "xs:decimal")), `<v>-.50</v>`);
-      assert(BigDecimal.isBigDecimal(v));
-      expect(BigDecimal.format(v)).toBe("-0.5");
+      const xsdValue = yield* value(yield* compile(element("v", "xs:decimal")), `<v>-.50</v>`);
+      assert(BigDecimal.isBigDecimal(xsdValue));
+      expect(BigDecimal.format(xsdValue)).toBe("-0.5");
     }),
   );
 
@@ -450,10 +459,10 @@ describe("Xsd.parse — content models", () => {
   it.effect("errors say what was expected, where", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const e = validation(yield* invalid(model, `<r>\n<b/>\n<e/></r>`));
-      expect(e.reason).toBe("<e> is not allowed here; expected <b> or <c> or <d>");
-      expect(e.path).toBe("/r");
-      expect(e.position).toEqual({ offset: 9, line: 3, column: 1 });
+      const error = validation(yield* invalid(model, `<r>\n<b/>\n<e/></r>`));
+      expect(error.reason).toBe("<e> is not allowed here; expected <b> or <c> or <d>");
+      expect(error.path).toBe("/r");
+      expect(error.position).toEqual({ offset: 9, line: 3, column: 1 });
     }),
   );
 
@@ -547,9 +556,9 @@ describe("Xsd.parse — complex types", () => {
   it.effect("simple content with attributes, restricted by facets", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const v = record(yield* value(model, `<money ${ns}>9.99</money>`));
-      expect(v["currency"]).toBe("AUD");
-      assert(BigDecimal.isBigDecimal(v["$value"]));
+      const xsdRecord = record(yield* value(model, `<money ${ns}>9.99</money>`));
+      expect(xsdRecord["currency"]).toBe("AUD");
+      assert(BigDecimal.isBigDecimal(xsdRecord["$value"]));
       expect(yield* rule(model, `<money ${ns}>11</money>`)).toBe("InvalidValue");
       expect(yield* rule(model, `<money ${ns} currency="USD">1</money>`)).toBe("InvalidValue");
       expect(yield* rule(model, `<money ${ns}>1<x/></money>`)).toBe("UnexpectedElement");
@@ -578,14 +587,14 @@ describe("Xsd.parse — complex types", () => {
   it.effect("an element without a type is anyType", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const v = record(
+      const xsdRecord = record(
         yield* value(model, `<anything ${ns} a="1">x<y:z xmlns:y="urn:y"><w/></y:z></anything>`),
       );
-      const [z] = list(v, "$any");
-      assert(isXmlElement(z));
-      expect(z.name.clark).toBe("{urn:y}z");
-      expect(v["$text"]).toBe("x");
-      expect(v["$attributes"]).toEqual({ a: "1" });
+      const [xsdValue] = list(xsdRecord, "$any");
+      assert(isXmlElement(xsdValue));
+      expect(xsdValue.name.clark).toBe("{urn:y}z");
+      expect(xsdRecord["$text"]).toBe("x");
+      expect(xsdRecord["$attributes"]).toEqual({ a: "1" });
     }),
   );
 });
@@ -697,12 +706,12 @@ describe("Xsd.parse — wildcards", () => {
   it.effect("skip wildcards keep elements as DOM", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const v = record(
+      const xsdRecord = record(
         yield* value(model, `<r xmlns="urn:t"><a/><o:x xmlns:o="urn:o"><y/></o:x></r>`),
       );
-      const [x] = list(v, "$any");
-      assert(isXmlElement(x));
-      expect(Xml.serialize(x)).toBe(`<o:x xmlns:o="urn:o"><y/></o:x>`);
+      const [xsdValue] = list(xsdRecord, "$any");
+      assert(isXmlElement(xsdValue));
+      expect(Xml.serialize(xsdValue)).toBe(`<o:x xmlns:o="urn:o"><y/></o:x>`);
     }),
   );
 
@@ -720,11 +729,11 @@ describe("Xsd.parse — wildcards", () => {
   it.effect("lax attribute wildcards validate what they know", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const v = yield* value(
+      const xsdValue = yield* value(
         model,
         `<r xmlns="urn:t" xmlns:t="urn:t" t:flag="true" x="1"><a/></r>`,
       );
-      expect(v).toMatchObject({ $attributes: { "{urn:t}flag": "true", x: "1" } });
+      expect(xsdValue).toMatchObject({ $attributes: { "{urn:t}flag": "true", x: "1" } });
       expect(yield* rule(model, `<r xmlns="urn:t" xmlns:t="urn:t" t:flag="maybe"><a/></r>`)).toBe(
         "InvalidValue",
       );
@@ -806,9 +815,9 @@ describe("Xsd.parse — identity constraints", () => {
   ] as const)("rejects %s", ([body, reason]) =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const e = validation(yield* invalid(model, db(body)));
-      expect(e.rule).toBe("IdentityConstraint");
-      expect(e.reason).toContain(reason);
+      const error = validation(yield* invalid(model, db(body)));
+      expect(error.rule).toBe("IdentityConstraint");
+      expect(error.reason).toContain(reason);
     }),
   );
 });
@@ -838,30 +847,31 @@ describe("Xsd.parse — identity constraints compare typed values", () => {
   const accepts = (body: string) =>
     Effect.gen(function* () {
       const model = yield* modelFx;
+
       return Result.isSuccess(yield* Effect.result(Xsd.parse(model, shop(body))));
     });
 
   it.effect("decimal 1.0 and 1 are the same value under a unique", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const e = validation(
+      const error = validation(
         yield* invalid(
           model,
           shop(`<item price="1.0"><code>1</code></item><item price="1"><code>2</code></item>`),
         ),
       );
-      expect(e.rule).toBe("IdentityConstraint");
-      expect(e.reason).toContain("not unique for price");
+      expect(error.rule).toBe("IdentityConstraint");
+      expect(error.reason).toContain("not unique for price");
     }),
   );
 
   it.effect("int 01 and 1 are the same value, so the same key", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const e = validation(
+      const error = validation(
         yield* invalid(model, shop(`<item><code>01</code></item><item><code> 1 </code></item>`)),
       );
-      expect(e.reason).toContain("not unique for code");
+      expect(error.reason).toContain("not unique for code");
     }),
   );
 
@@ -949,10 +959,10 @@ describe("Xsd.parse — well-formedness and roots", () => {
   it.effect("a parser accepts only its own root", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const b = Xsd.parser(model, "b", Schema.Int);
-      expect(yield* b.parse(`<b>4</b>`)).toBe(4);
-      const e = validation(yield* Effect.flip(b.parse(`<a>x</a>`)));
-      expect(e.reason).toBe("the document element is <a>, not <b>");
+      const parser = Xsd.parser(model, "b", Schema.Int);
+      expect(yield* parser.parse(`<b>4</b>`)).toBe(4);
+      const error = validation(yield* Effect.flip(parser.parse(`<a>x</a>`)));
+      expect(error.reason).toBe("the document element is <a>, not <b>");
     }),
   );
 });
@@ -963,13 +973,13 @@ describe("Xsd streaming", () => {
       <xs:element name="n" type="xs:int" maxOccurs="unbounded"/>
     </xs:sequence><xs:attribute name="v" type="xs:string"/></xs:complexType></xs:element>`),
   );
-  const doc = `<r v="é&amp;x">${Array.from({ length: 20 }, (_, i) => `<n> ${i} </n>`).join("")}</r>`;
+  const doc = `<r v="é&amp;x">${globalThis.Array.from({ length: 20 }, (_, index) => `<n> ${index} </n>`).join("")}</r>`;
 
   it.effect.each([1, 2, 3, 7, 64] as const)("chunks of %i give the same value", (size) =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const v = yield* Xsd.parseStream(model)(Stream.fromIterable(splitEvery(doc, size)));
-      expect(v.value).toEqual(yield* value(model, doc));
+      const stream = yield* Xsd.parseStream(model)(Stream.fromIterable(splitEvery(doc, size)));
+      expect(stream.value).toEqual(yield* value(model, doc));
     }),
   );
 
@@ -984,15 +994,17 @@ describe("Xsd streaming", () => {
         parser.streams("n"),
         Stream.runCollect,
       );
-      expect(Array.from(ns)).toEqual(Array.from({ length: 20 }, (_, i) => i));
+      expect(globalThis.Array.from(ns)).toEqual(
+        globalThis.Array.from({ length: 20 }, (_, index) => index),
+      );
     }),
   );
 
   it.effect("bytes", () =>
     Effect.gen(function* () {
       const model = yield* modelFx;
-      const v = yield* Xsd.parseBytes(model, new TextEncoder().encode(doc));
-      expect(v.value).toEqual(yield* value(model, doc));
+      const validated = yield* Xsd.parseBytes(model, new TextEncoder().encode(doc));
+      expect(validated.value).toEqual(yield* value(model, doc));
     }),
   );
 
@@ -1003,7 +1015,7 @@ describe("Xsd streaming", () => {
         Xsd.validate(model),
         Stream.runCollect,
       );
-      expect(Array.from(events).map((e) => e._tag)).toEqual([
+      expect(globalThis.Array.from(events).map((entry) => entry._tag)).toEqual([
         "StartElement",
         "StartElement",
         "Text",
@@ -1100,7 +1112,7 @@ describe("Xsd.select", () => {
       const program = Stream.make(sheet(`<head n="1"/>${rows(2)}`)).pipe(
         Sax.tokenize(),
         Xsd.select(model, "/s:sheet/s:row | /s:sheet/s:head", ns),
-        Stream.runForEach((v) => Effect.sync(() => events.push(v))),
+        Stream.runForEach((xsdValue) => Effect.sync(() => events.push(xsdValue))),
       );
       const failed = yield* Effect.flip(program);
       // A union is not streamable.
@@ -1146,7 +1158,7 @@ describe("Xsd.select", () => {
         Stream.make(sheet(`${rows(2)}<row r="x"/>${rows(2)}`)).pipe(
           Sax.tokenize(),
           Xsd.select(model, "/s:sheet/s:row", ns),
-          Stream.runForEach((v) => Effect.sync(() => seen.push(v))),
+          Stream.runForEach((xsdValue) => Effect.sync(() => seen.push(xsdValue))),
         ),
       );
       expect(failed._tag).toBe("XsdValidationError");
@@ -1177,7 +1189,7 @@ describe("Xsd.select", () => {
         Stream.make(doc).pipe(
           Sax.tokenize(),
           Xsd.select(model, "//s:item", ns),
-          Stream.runForEach((v) => Effect.sync(() => seen.push(v))),
+          Stream.runForEach((xsdValue) => Effect.sync(() => seen.push(xsdValue))),
         ),
       );
       expect(failed._tag).toBe("XsdValidationError");
@@ -1346,7 +1358,9 @@ describe("the generated example (examples/xsd)", () => {
       expect(line.quantity).toBe(2n);
       expect(line.price.currency).toBe("EUR");
       expect(BigDecimal.format(line.price.$value)).toBe("1.5");
-      expect(Arr.map(order.$any, (e) => e.name.clark)).toEqual(["{urn:x}extra"]);
+      expect(Array.map(order.$any, (xmlElement) => xmlElement.name.clark)).toEqual([
+        "{urn:x}extra",
+      ]);
     }),
   );
 
@@ -1357,8 +1371,8 @@ describe("the generated example (examples/xsd)", () => {
            <customer xsi:type="Person"><name>A</name></customer><placed>2026-01-01T00:00:00Z</placed>
            ${orderLine("a", 1)}${orderLine("b", 2)}</order>`,
       ).pipe(Example.order.streams("line"), Stream.runCollect);
-      const typed: ReadonlyArray<Example.Line> = Array.from(lines);
-      expect(Arr.map(typed, (l) => [l.id, l.quantity])).toEqual([
+      const typed: ReadonlyArray<Example.Line> = globalThis.Array.from(lines);
+      expect(Array.map(typed, (left) => [left.id, left.quantity])).toEqual([
         ["a", 1n],
         ["b", 2n],
       ]);
@@ -1368,7 +1382,7 @@ describe("the generated example (examples/xsd)", () => {
   it.effect("its unique constraint holds", () =>
     Effect.gen(function* () {
       const line = `<line id="ID"><sku>ABC-0001</sku><quantity>1</quantity><price>1</price></line>`;
-      const e = validation(
+      const error = validation(
         yield* Effect.flip(
           Example.order.parse(
             `<order xmlns="urn:example:order" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" number="1">
@@ -1377,7 +1391,7 @@ describe("the generated example (examples/xsd)", () => {
           ),
         ),
       );
-      expect(e.rule).toBe("IdentityConstraint");
+      expect(error.rule).toBe("IdentityConstraint");
     }),
   );
 });
@@ -1447,7 +1461,7 @@ describe("the generated features module (tests/xsd)", () => {
         `<node xmlns="urn:features"><node/><node label="b"/></node>`,
       );
       expect(node).toEqual({ node: [{ node: [] }, { label: "b", node: [] }] });
-      const settings: ReadonlyArray<Features.Setting> = Array.from(
+      const settings: ReadonlyArray<Features.Setting> = globalThis.Array.from(
         yield* Sax.tokenizeString(
           featuresDoc(
             `${featuresTree}<item sku="i"/><words/><setting>1</setting><setting>false</setting>`,

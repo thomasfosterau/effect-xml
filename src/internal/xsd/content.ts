@@ -13,10 +13,10 @@
  * schema's Unique Particle Attribution constraint means there is never more
  * than one candidate in a valid schema; in one that breaks it, the first wins.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type { MaxOccurs, Particle, Wildcard } from "../../Xsd/Model.ts";
 
 /** A term: an element declaration or a wildcard, numbered in document order. */
@@ -88,7 +88,9 @@ export class State {
 }
 
 const sortedUnion = (lists: ReadonlyArray<ReadonlyArray<number>>): ReadonlyArray<number> =>
-  Arr.sort(Arr.dedupe(Arr.flatten(lists)), (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0));
+  Array.sort(Array.dedupe(Array.flatten(lists)), (left: number, right: number) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
 
 const firstsOf = (form: Form): ReadonlyArray<number> => {
   if (form.kind === "term") return [form.term];
@@ -96,10 +98,15 @@ const firstsOf = (form: Form): ReadonlyArray<number> => {
     return form.first.nullable
       ? sortedUnion([form.first.firsts, form.rest.firsts])
       : form.first.firsts;
-  if (form.kind === "alt") return sortedUnion(Arr.map(form.options, (o) => o.firsts));
+  if (form.kind === "alt") return sortedUnion(Array.map(form.options, (option) => option.firsts));
   if (form.kind === "repeat") return form.body.firsts;
   if (form.kind === "all")
-    return sortedUnion(Arr.map(form.remaining, (i) => form.members[i]?.body.firsts ?? []));
+    return sortedUnion(
+      Array.map(
+        form.remaining,
+        (remainingEntry) => form.members[remainingEntry]?.body.firsts ?? [],
+      ),
+    );
   return [];
 };
 
@@ -159,22 +166,24 @@ export class Automaton {
   }
 
   alt(options: ReadonlyArray<State>): State {
-    const flat = Arr.flatMap(options, (o) => (o.form.kind === "alt" ? o.form.options : [o]));
-    const kept = Arr.sort(
-      Arr.dedupeWith(
-        Arr.filter(flat, (o) => o !== this.empty),
-        (a, b) => a === b,
-      ),
-      (a: State, b: State) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    const flat = Array.flatMap(options, (option) =>
+      option.form.kind === "alt" ? option.form.options : [option],
     );
-    if (Arr.isReadonlyArrayEmpty(kept)) return this.empty;
+    const kept = Array.sort(
+      Array.dedupeWith(
+        Array.filter(flat, (state) => state !== this.empty),
+        (left, right) => left === right,
+      ),
+      (left: State, right: State) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    );
+    if (Array.isReadonlyArrayEmpty(kept)) return this.empty;
     const [only, ...more] = kept;
     if (only === undefined) return this.empty;
-    if (Arr.isReadonlyArrayEmpty(more)) return only;
+    if (Array.isReadonlyArrayEmpty(more)) return only;
     return this.make(
-      `a${Arr.map(kept, (o) => o.id).join(",")}`,
+      `a${Array.map(kept, (state) => state.id).join(",")}`,
       { kind: "alt", options: kept },
-      kept.some((o) => o.nullable),
+      kept.some((state) => state.nullable),
     );
   }
 
@@ -190,11 +199,11 @@ export class Automaton {
   }
 
   all(members: ReadonlyArray<AllMember>, remaining: ReadonlyArray<number>): State {
-    if (Arr.isReadonlyArrayEmpty(remaining)) return this.epsilon;
+    if (Array.isReadonlyArrayEmpty(remaining)) return this.epsilon;
     return this.make(
-      `l${Arr.map(members, (m) => `${m.body.id}${m.required ? "!" : "?"}`).join(",")}|${remaining.join(",")}`,
+      `l${Array.map(members, (member) => `${member.body.id}${member.required ? "!" : "?"}`).join(",")}|${remaining.join(",")}`,
       { kind: "all", members, remaining },
-      remaining.every((i) => members[i]?.required !== true),
+      remaining.every((index) => members[index]?.required !== true),
     );
   }
 
@@ -205,33 +214,33 @@ export class Automaton {
   ): State {
     const min = particle.min ?? 1;
     const max = particle.max ?? 1;
-    if (P.isTagged(particle, "Element") || P.isTagged(particle, "Any")) {
+    if (Predicate.isTagged(particle, "Element") || Predicate.isTagged(particle, "Any")) {
       const index = terms.length;
       terms.push(
-        P.isTagged(particle, "Element")
+        Predicate.isTagged(particle, "Element")
           ? { kind: "element", index, element: particle.element, name: nameOf(particle.element) }
           : { kind: "any", index, wildcard: particle.wildcard },
       );
       return this.repeat(this.term(index), min, max);
     }
-    const parts = Arr.map(particle.particles, (p) => this.build(p, terms, nameOf));
-    if (P.isTagged(particle, "All")) {
+    const parts = Array.map(particle.particles, (part) => this.build(part, terms, nameOf));
+    if (Predicate.isTagged(particle, "All")) {
       // An `all` member occurs at most once; whether it must is the member's own bound.
-      const members = Arr.map(particle.particles, (p, i) => ({
-        body: this.unbound(parts[i] ?? this.empty),
-        required: (p.min ?? 1) > 0,
+      const members = Array.map(particle.particles, (part, index) => ({
+        body: this.unbound(parts[index] ?? this.empty),
+        required: (part.min ?? 1) > 0,
       }));
       return this.repeat(
         this.all(
           members,
-          Arr.map(members, (_, i) => i),
+          Array.map(members, (_, index) => index),
         ),
         min,
         max,
       );
     }
-    const body = P.isTagged(particle, "Sequence")
-      ? Arr.reduceRight(parts, this.epsilon, (rest, p) => this.seq(p, rest))
+    const body = Predicate.isTagged(particle, "Sequence")
+      ? Array.reduceRight(parts, this.epsilon, (rest, part) => this.seq(part, rest))
       : this.alt(parts);
     return this.repeat(body, min, max);
   }
@@ -257,7 +266,8 @@ export class Automaton {
       const head = this.seq(this.derive(form.first, term), form.rest);
       return form.first.nullable ? this.alt([head, this.derive(form.rest, term)]) : head;
     }
-    if (form.kind === "alt") return this.alt(Arr.map(form.options, (o) => this.derive(o, term)));
+    if (form.kind === "alt")
+      return this.alt(Array.map(form.options, (option) => this.derive(option, term)));
     if (form.kind === "repeat")
       return this.seq(
         this.derive(form.body, term),
@@ -265,14 +275,14 @@ export class Automaton {
       );
     if (form.kind === "all")
       return this.alt(
-        Arr.map(form.remaining, (i) => {
-          const member = form.members[i];
+        Array.map(form.remaining, (remainingEntry) => {
+          const member = form.members[remainingEntry];
           if (member === undefined || !member.body.firsts.includes(term)) return this.empty;
           return this.seq(
             this.derive(member.body, term),
             this.all(
               form.members,
-              Arr.filter(form.remaining, (j) => j !== i),
+              Array.filter(form.remaining, (innerIndex) => innerIndex !== remainingEntry),
             ),
           );
         }),
@@ -290,7 +300,7 @@ export class Automaton {
       return this.allows(term.wildcard, namespace) ? Option.some(Option.none()) : Option.none();
     // A substitution group head stands for its members, and itself only if it isn't abstract.
     return Option.map(
-      Arr.findFirst(this.substitutes(term.element), ([member]) => member === name),
+      Array.findFirst(this.substitutes(term.element), ([member]) => member === name),
       ([, element]) => Option.some(element),
     );
   }
@@ -298,16 +308,16 @@ export class Automaton {
   /** Read an element: the term it matches and the state after it, or nothing when it isn't allowed. */
   step(state: State, name: string, namespace: string): Option.Option<Match> {
     return Option.getOrElse(MutableHashMap.get(state.transitions, name), () => {
-      const candidates = Arr.getSomes(
-        Arr.map(state.firsts, (i) =>
-          Option.flatMap(Option.fromNullishOr(this.terms[i]), (term) =>
+      const candidates = Array.getSomes(
+        Array.map(state.firsts, (first) =>
+          Option.flatMap(Option.fromNullishOr(this.terms[first]), (term) =>
             Option.map(this.matchTerm(term, name, namespace), (element) => ({ term, element })),
           ),
         ),
       );
       const chosen = Option.orElse(
-        Arr.findFirst(candidates, (c) => c.term.kind === "element"),
-        () => Arr.head(candidates),
+        Array.findFirst(candidates, (candidate) => candidate.term.kind === "element"),
+        () => Array.head(candidates),
       );
       const out = Option.map(chosen, ({ term, element }) => ({
         term,
@@ -323,6 +333,8 @@ export class Automaton {
 
   /** The terms that could come next, for messages. */
   expected(state: State): ReadonlyArray<Term> {
-    return Arr.getSomes(Arr.map(state.firsts, (i) => Option.fromNullishOr(this.terms[i])));
+    return Array.getSomes(
+      Array.map(state.firsts, (first) => Option.fromNullishOr(this.terms[first])),
+    );
   }
 }

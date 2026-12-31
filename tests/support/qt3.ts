@@ -19,7 +19,7 @@
  * `assert-string-value`, `assert-xml`, `error`) are checked here against the
  * XDM model.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -28,8 +28,8 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { Encoding, Xml, XQuery } from "../../src/index.ts";
@@ -263,11 +263,16 @@ const paramName = (element: Xml.XmlElement): string => {
   if (colon < 0) return name;
   const prefix = name.slice(0, colon);
   return Option.match(
-    Arr.findFirst(
+    Array.findFirst(
       element.attributes,
-      (a) => Option.contains(a.name.namespace, Namespaces.xmlns) && a.name.local === prefix,
+      (xmlAttribute) =>
+        Option.contains(xmlAttribute.name.namespace, Namespaces.xmlns) &&
+        xmlAttribute.name.local === prefix,
     ),
-    { onNone: () => name, onSome: (a) => `{${a.value}}${name.slice(colon + 1)}` },
+    {
+      onNone: () => name,
+      onSome: (xmlAttribute) => `{${xmlAttribute.value}}${name.slice(colon + 1)}`,
+    },
   );
 };
 
@@ -281,10 +286,12 @@ const readSource = (element: Xml.XmlElement, base: URL): Source => ({
 /** The namespace bindings an element declares itself, for QName-valued attributes. */
 const declared = (element: Xml.XmlElement, prefix: string): string =>
   Option.match(
-    Arr.findFirst(element.attributes, (a) =>
-      prefix === "" ? a.name.qualified === "xmlns" : a.name.qualified === `xmlns:${prefix}`,
+    Array.findFirst(element.attributes, (xmlAttribute) =>
+      prefix === ""
+        ? xmlAttribute.name.qualified === "xmlns"
+        : xmlAttribute.name.qualified === `xmlns:${prefix}`,
     ),
-    { onNone: () => "", onSome: (a) => a.value },
+    { onNone: () => "", onSome: (xmlAttribute) => xmlAttribute.value },
   );
 
 const readDecimalFormat = (element: Xml.XmlElement): DecimalFormat => ({
@@ -294,59 +301,62 @@ const readDecimalFormat = (element: Xml.XmlElement): DecimalFormat => ({
       ? { namespace: "", local: raw }
       : { namespace: declared(element, raw.slice(0, colon)), local: raw.slice(colon + 1) };
   }),
-  properties: R.fromEntries(
+  properties: Record.fromEntries(
     element.attributes
       .filter(
-        (a) => Option.isNone(a.name.prefix) && a.name.local !== "name" && a.name.local !== "xmlns",
+        (xmlAttribute) =>
+          Option.isNone(xmlAttribute.name.prefix) &&
+          xmlAttribute.name.local !== "name" &&
+          xmlAttribute.name.local !== "xmlns",
       )
-      .map((a) => [a.name.local, a.value]),
+      .map((xmlAttribute) => [xmlAttribute.name.local, xmlAttribute.value]),
   ),
 });
 
 const readEnvironment = (element: Xml.XmlElement, base: URL): Environment => ({
   name: attribute(element, "name"),
-  sources: children(element, "source").map((s) => readSource(s, base)),
-  resources: children(element, "resource").map((r) => ({
-    file: new URL(required(r, "file"), base),
-    uri: required(r, "uri"),
-    mediaType: attribute(r, "media-type"),
-    encoding: attribute(r, "encoding"),
+  sources: children(element, "source").map((xmlElement) => readSource(xmlElement, base)),
+  resources: children(element, "resource").map((xmlElement) => ({
+    file: new URL(required(xmlElement, "file"), base),
+    uri: required(xmlElement, "uri"),
+    mediaType: attribute(xmlElement, "media-type"),
+    encoding: attribute(xmlElement, "encoding"),
   })),
-  params: children(element, "param").map((p) => ({
-    name: paramName(p),
-    select: attribute(p, "select"),
-    as: attribute(p, "as"),
-    declared: Option.contains(attribute(p, "declared"), "true"),
-    source: attribute(p, "source"),
+  params: children(element, "param").map((xmlElement) => ({
+    name: paramName(xmlElement),
+    select: attribute(xmlElement, "select"),
+    as: attribute(xmlElement, "as"),
+    declared: Option.contains(attribute(xmlElement, "declared"), "true"),
+    source: attribute(xmlElement, "source"),
   })),
-  namespaces: children(element, "namespace").map((n) => ({
-    prefix: required(n, "prefix"),
-    uri: required(n, "uri"),
+  namespaces: children(element, "namespace").map((xmlElement) => ({
+    prefix: required(xmlElement, "prefix"),
+    uri: required(xmlElement, "uri"),
   })),
   schemas: children(element, "schema").length,
-  collections: children(element, "collection").map((c) => ({
-    uri: required(c, "uri"),
-    sources: children(c, "source").map((s) => readSource(s, base)),
-    queries: children(c, "query").map((q) => q.textContent),
+  collections: children(element, "collection").map((xmlElement) => ({
+    uri: required(xmlElement, "uri"),
+    sources: children(xmlElement, "source").map((state) => readSource(state, base)),
+    queries: children(xmlElement, "query").map((query) => query.textContent),
   })),
-  contextItem: Option.flatMap(Arr.head(children(element, "context-item")), (c) =>
-    attribute(c, "select"),
+  contextItem: Option.flatMap(Array.head(children(element, "context-item")), (xmlElement) =>
+    attribute(xmlElement, "select"),
   ),
-  staticBaseUri: Option.map(Arr.head(children(element, "static-base-uri")), (s) =>
-    Option.filter(attribute(s, "uri"), (uri) => uri !== "#UNDEFINED"),
+  staticBaseUri: Option.map(Array.head(children(element, "static-base-uri")), (xmlElement) =>
+    Option.filter(attribute(xmlElement, "uri"), (uri) => uri !== "#UNDEFINED"),
   ),
   decimalFormats: children(element, "decimal-format").map(readDecimalFormat),
-  collations: children(element, "collation").map((c) => ({
-    uri: required(c, "uri"),
-    isDefault: Option.contains(attribute(c, "default"), "true"),
+  collations: children(element, "collation").map((xmlElement) => ({
+    uri: required(xmlElement, "uri"),
+    isDefault: Option.contains(attribute(xmlElement, "default"), "true"),
   })),
 });
 
 const readDependencies = (element: Xml.XmlElement): ReadonlyArray<Dependency> =>
-  children(element, "dependency").map((d) => ({
-    type: required(d, "type"),
-    value: required(d, "value"),
-    satisfied: !Option.contains(attribute(d, "satisfied"), "false"),
+  children(element, "dependency").map((xmlElement) => ({
+    type: required(xmlElement, "type"),
+    value: required(xmlElement, "value"),
+    satisfied: !Option.contains(attribute(xmlElement, "satisfied"), "false"),
   }));
 
 type ReadAssertion = (e: Xml.XmlElement) => Assertion;
@@ -354,57 +364,66 @@ type ReadAssertion = (e: Xml.XmlElement) => Assertion;
 const assertionKinds: HashMap.HashMap<string, ReadAssertion> = /*#__PURE__*/ HashMap.make<
   ReadonlyArray<readonly [string, ReadAssertion]>
 >(
-  ["any-of", (e) => Assertion.AnyOf({ of: e.elements.map(readAssertion) })],
-  ["all-of", (e) => Assertion.AllOf({ of: e.elements.map(readAssertion) })],
+  ["any-of", (xmlElement) => Assertion.AnyOf({ of: xmlElement.elements.map(readAssertion) })],
+  ["all-of", (xmlElement) => Assertion.AllOf({ of: xmlElement.elements.map(readAssertion) })],
   [
     "not",
-    (e) =>
+    (xmlElement) =>
       Assertion.Not({
-        of: Option.match(Arr.head(e.elements), {
+        of: Option.match(Array.head(xmlElement.elements), {
           onNone: () => Assertion.Unknown({ element: "not (empty)" }),
           onSome: readAssertion,
         }),
       }),
   ],
-  ["assert", (e) => Assertion.Assert({ expr: e.textContent })],
-  ["assert-eq", (e) => Assertion.AssertEq({ expr: e.textContent })],
-  ["assert-deep-eq", (e) => Assertion.AssertDeepEq({ expr: e.textContent })],
-  ["assert-permutation", (e) => Assertion.AssertPermutation({ expr: e.textContent })],
+  ["assert", (xmlElement) => Assertion.Assert({ expr: xmlElement.textContent })],
+  ["assert-eq", (xmlElement) => Assertion.AssertEq({ expr: xmlElement.textContent })],
+  ["assert-deep-eq", (xmlElement) => Assertion.AssertDeepEq({ expr: xmlElement.textContent })],
+  [
+    "assert-permutation",
+    (xmlElement) => Assertion.AssertPermutation({ expr: xmlElement.textContent }),
+  ],
   [
     "assert-string-value",
-    (e) =>
+    (xmlElement) =>
       Assertion.AssertStringValue({
-        expected: e.textContent,
-        normalizeSpace: Option.contains(attribute(e, "normalize-space"), "true"),
+        expected: xmlElement.textContent,
+        normalizeSpace: Option.contains(attribute(xmlElement, "normalize-space"), "true"),
       }),
   ],
-  ["assert-type", (e) => Assertion.AssertType({ type: e.textContent })],
-  ["assert-count", (e) => Assertion.AssertCount({ count: Number(e.textContent.trim()) })],
+  ["assert-type", (xmlElement) => Assertion.AssertType({ type: xmlElement.textContent })],
+  [
+    "assert-count",
+    (xmlElement) => Assertion.AssertCount({ count: Number(xmlElement.textContent.trim()) }),
+  ],
   ["assert-empty", () => Assertion.AssertCount({ count: 0 })],
   ["assert-true", () => Assertion.AssertBoolean({ expected: true })],
   ["assert-false", () => Assertion.AssertBoolean({ expected: false })],
   [
     "assert-xml",
-    (e) =>
+    (xmlElement) =>
       Assertion.AssertXml({
-        expected: e.textContent,
-        ignorePrefixes: Option.contains(attribute(e, "ignore-prefixes"), "true"),
+        expected: xmlElement.textContent,
+        ignorePrefixes: Option.contains(attribute(xmlElement, "ignore-prefixes"), "true"),
       }),
   ],
-  ["assert-serialization", (e) => Assertion.AssertSerialization({ expected: e.textContent })],
+  [
+    "assert-serialization",
+    (xmlElement) => Assertion.AssertSerialization({ expected: xmlElement.textContent }),
+  ],
   [
     "serialization-matches",
-    (e) =>
+    (xmlElement) =>
       Assertion.SerializationMatches({
-        regex: e.textContent,
-        flags: Option.getOrElse(attribute(e, "flags"), () => ""),
+        regex: xmlElement.textContent,
+        flags: Option.getOrElse(attribute(xmlElement, "flags"), () => ""),
       }),
   ],
   [
     "assert-serialization-error",
-    (e) => Assertion.AssertSerializationError({ code: required(e, "code") }),
+    (xmlElement) => Assertion.AssertSerializationError({ code: required(xmlElement, "code") }),
   ],
-  ["error", (e) => Assertion.Error({ code: required(e, "code") })],
+  ["error", (xmlElement) => Assertion.Error({ code: required(xmlElement, "code") })],
 );
 
 /** An assertion element. Expected XML or serializations given as `file=` are read later, by {@link loadExpected}. */
@@ -422,7 +441,7 @@ const expectedFiles = (
   ...Option.toArray(
     Option.map(attribute(element, "file"), (file) => [element, new URL(file, base)] as const),
   ),
-  ...element.elements.flatMap((e) => expectedFiles(e, base)),
+  ...element.elements.flatMap((xmlElement) => expectedFiles(xmlElement, base)),
 ];
 
 const latin1 = /*#__PURE__*/ new TextDecoder("latin1");
@@ -452,42 +471,43 @@ const loadAssertion = Effect.fnUntraced(function* (element: Xml.XmlElement, base
   const texts = yield* Effect.forEach(files, ([, file]) => Fixtures.readText(file, ""), {
     concurrency: 1,
   });
-  const byElement = Arr.zip(
-    files.map(([e]) => e),
+
+  const byElement = Array.zip(
+    files.map(([xmlElement]) => xmlElement),
     texts,
   );
-  const withFile = (e: Xml.XmlElement): Assertion => {
+  const withFile = (xmlElement: Xml.XmlElement): Assertion => {
     const text = Option.map(
-      Arr.findFirst(byElement, ([f]) => f === e),
-      ([, t]) => t,
+      Array.findFirst(byElement, ([candidate]) => candidate === xmlElement),
+      ([, target]) => target,
     );
-    if (Option.isNone(text)) return readAssertion(e);
-    const kind = e.name.local;
+    if (Option.isNone(text)) return readAssertion(xmlElement);
+    const kind = xmlElement.name.local;
     if (kind === "assert-xml")
       return Assertion.AssertXml({
         expected: text.value,
-        ignorePrefixes: Option.contains(attribute(e, "ignore-prefixes"), "true"),
+        ignorePrefixes: Option.contains(attribute(xmlElement, "ignore-prefixes"), "true"),
       });
     if (kind === "assert-serialization")
       return Assertion.AssertSerialization({ expected: text.value });
     if (kind === "serialization-matches")
       return Assertion.SerializationMatches({
         regex: text.value,
-        flags: Option.getOrElse(attribute(e, "flags"), () => ""),
+        flags: Option.getOrElse(attribute(xmlElement, "flags"), () => ""),
       });
-    return readAssertion(e);
+    return readAssertion(xmlElement);
   };
   // Re-read containers so the file-backed leaves are the filled ones.
-  const fill = (e: Xml.XmlElement): Assertion => {
-    const kind = e.name.local;
-    if (kind === "any-of") return Assertion.AnyOf({ of: e.elements.map(fill) });
-    if (kind === "all-of") return Assertion.AllOf({ of: e.elements.map(fill) });
+  const fill = (xmlElement: Xml.XmlElement): Assertion => {
+    const kind = xmlElement.name.local;
+    if (kind === "any-of") return Assertion.AnyOf({ of: xmlElement.elements.map(fill) });
+    if (kind === "all-of") return Assertion.AllOf({ of: xmlElement.elements.map(fill) });
     if (kind === "not")
-      return Option.match(Arr.head(e.elements), {
-        onNone: () => readAssertion(e),
+      return Option.match(Array.head(xmlElement.elements), {
+        onNone: () => readAssertion(xmlElement),
         onSome: (inner) => Assertion.Not({ of: fill(inner) }),
       });
-    return withFile(e);
+    return withFile(xmlElement);
   };
   return fill(element);
 });
@@ -501,45 +521,49 @@ const readTestCase = Effect.fnUntraced(function* (
 ) {
   const name = required(element, "name");
   const environment: Result.Result<Environment, string> = Option.match(
-    Arr.head(children(element, "environment")),
+    Array.head(children(element, "environment")),
     {
       onNone: () => Result.succeed(emptyEnvironment),
-      onSome: (e) =>
-        Option.match(attribute(e, "ref"), {
-          onNone: () => Result.succeed(readEnvironment(e, base)),
+      onSome: (xmlElement) =>
+        Option.match(attribute(xmlElement, "ref"), {
+          onNone: () => Result.succeed(readEnvironment(xmlElement, base)),
           onSome: (ref) =>
             Result.fromOption(HashMap.get(environments, ref), () => `no environment "${ref}"`),
         }),
     },
   );
-  const test = Arr.head(children(element, "test"));
+  const test = Array.head(children(element, "test"));
   const query = Option.match(
-    Option.flatMap(test, (t) => attribute(t, "file")),
+    Option.flatMap(test, (xmlElement) => attribute(xmlElement, "file")),
     {
       onNone: () =>
         ({
           _tag: "Inline",
-          text: Option.match(test, { onNone: () => "", onSome: (t) => t.textContent }),
+          text: Option.match(test, {
+            onNone: () => "",
+            onSome: (xmlElement) => xmlElement.textContent,
+          }),
         }) as const,
       onSome: (file) => ({ _tag: "File", file: new URL(file, base) }) as const,
     },
   );
-  const resultElement = Arr.head(children(element, "result"));
+  const resultElement = Array.head(children(element, "result"));
   const result = yield* Option.match(
-    Option.flatMap(resultElement, (r) => Arr.head(r.elements)),
+    Option.flatMap(resultElement, (xmlElement) => Array.head(xmlElement.elements)),
     {
       onNone: () => Effect.succeed(Assertion.Unknown({ element: "result (empty)" })),
-      onSome: (a) => loadAssertion(a, base),
+      onSome: (xmlElement) => loadAssertion(xmlElement, base),
     },
   );
+
   const testCase: TestCase = {
     set,
     name,
-    base: P.isTagged(query, "File") ? query.file : base,
+    base: Predicate.isTagged(query, "File") ? query.file : base,
     environment,
-    modules: children(element, "module").map((m) => ({
-      uri: required(m, "uri"),
-      file: new URL(required(m, "file"), base),
+    modules: children(element, "module").map((xmlElement) => ({
+      uri: required(xmlElement, "uri"),
+      file: new URL(required(xmlElement, "file"), base),
     })),
     dependencies: [...setDependencies, ...readDependencies(element)],
     query,
@@ -564,9 +588,12 @@ const emptyEnvironment: Environment = {
 
 const environmentsOf = (root: Xml.XmlElement, base: URL): HashMap.HashMap<string, Environment> =>
   HashMap.fromIterable(
-    children(root, "environment").flatMap((e) =>
-      Arr.fromOption(
-        Option.map(attribute(e, "name"), (name) => [name, readEnvironment(e, base)] as const),
+    children(root, "environment").flatMap((xmlElement) =>
+      Array.fromOption(
+        Option.map(
+          attribute(xmlElement, "name"),
+          (name) => [name, readEnvironment(xmlElement, base)] as const,
+        ),
       ),
     ),
   );
@@ -587,6 +614,7 @@ const readTestSet = Effect.fnUntraced(function* (
     (tc) => readTestCase(tc, name, url, dependencies, environments),
     { concurrency: 1 },
   );
+
   const set: TestSet = { name, file, cases };
   return set;
 });
@@ -596,10 +624,10 @@ export const readCatalog = Effect.fnUntraced(function* () {
   const catalogUrl = new URL("catalog.xml", QT3);
   const catalog = yield* readXml(catalogUrl);
   const environments = environmentsOf(catalog.root, catalogUrl);
-  const sets = children(catalog.root, "test-set").flatMap((s) => {
-    const file = required(s, "file");
-    return Arr.contains(VENDORED, file.split("/")[0] ?? "")
-      ? [[required(s, "name"), file] as const]
+  const sets = children(catalog.root, "test-set").flatMap((xmlElement) => {
+    const file = required(xmlElement, "file");
+    return Array.contains(VENDORED, file.split("/")[0] ?? "")
+      ? [[required(xmlElement, "name"), file] as const]
       : [];
   });
   return yield* Effect.forEach(sets, ([name, file]) => readTestSet(name, file, environments), {
@@ -619,47 +647,56 @@ const versionsOf = (language: string): ReadonlyArray<number> =>
 export const specApplies = (spec: Spec, value: string): boolean =>
   value
     .split(/\s+/)
-    .filter((t) => t !== "")
+    .filter((part) => part !== "")
     .some((token) => {
-      const m = /^(XP|XQ|XT)(\d\d)(\+?)$/.exec(token);
-      if (m === null || m[1] !== spec.slice(0, 2)) return false;
-      const version = Number(m[2]);
+      const match = /^(XP|XQ|XT)(\d\d)(\+?)$/.exec(token);
+      if (match === null || match[1] !== spec.slice(0, 2)) return false;
+      const version = Number(match[2]);
       const target = Number(spec.slice(2));
       return (
-        Arr.contains(versionsOf(m[1] ?? ""), version) &&
-        (m[3] === "+" ? version <= target : version === target)
+        Array.contains(versionsOf(match[1] ?? ""), version) &&
+        (match[3] === "+" ? version <= target : version === target)
       );
     });
 
-const dependencySatisfied = (spec: Spec, d: Dependency): boolean => {
-  if (d.type === "spec") return specApplies(spec, d.value);
+const dependencySatisfied = (spec: Spec, dependency: Dependency): boolean => {
+  if (dependency.type === "spec") return specApplies(spec, dependency.value);
   const has =
-    d.type === "feature"
-      ? Option.getOrElse(HashMap.get(FEATURES, d.value), () => false)
-      : d.value.split(/\s+/).some((v) =>
-          Arr.contains(
-            Option.getOrElse(HashMap.get(SATISFIED, d.type), () => []),
-            v,
+    dependency.type === "feature"
+      ? Option.getOrElse(HashMap.get(FEATURES, dependency.value), () => false)
+      : dependency.value.split(/\s+/).some((part) =>
+          Array.contains(
+            Option.getOrElse(HashMap.get(SATISFIED, dependency.type), () => []),
+            part,
           ),
         );
-  return has === d.satisfied;
+  return has === dependency.satisfied;
 };
 
 /** What an environment needs beyond its test's dependencies: validated sources, schemas, other collations. */
 const environmentNeeds = (environment: Environment): Option.Option<string> => {
-  if (environment.schemas > 0 || environment.sources.some((s) => Option.isSome(s.validation)))
+  if (
+    environment.schemas > 0 ||
+    environment.sources.some((source) => Option.isSome(source.validation))
+  )
     return Option.some("environment needs schema awareness");
-  const collation = Arr.findFirst(
+  const collation = Array.findFirst(
     environment.collations,
-    (c) => !Arr.contains(COLLATIONS, c.uri) && c.uri !== UCA && !c.uri.startsWith(`${UCA}?`),
+    (current) =>
+      !Array.contains(COLLATIONS, current.uri) &&
+      current.uri !== UCA &&
+      !current.uri.startsWith(`${UCA}?`),
   );
-  return Option.map(collation, (c) => `environment needs the collation ${c.uri}`);
+  return Option.map(collation, (current) => `environment needs the collation ${current.uri}`);
 };
 
 /** Why a test does not apply to a run of `spec`, or `None` when it is runnable. */
 export const notApplicable = (spec: Spec, test: TestCase): Option.Option<string> => {
   // A test without a spec dependency applies to every language and version.
-  const unmet = Arr.findFirst(test.dependencies, (d) => !dependencySatisfied(spec, d));
+  const unmet = Array.findFirst(
+    test.dependencies,
+    (dependency) => !dependencySatisfied(spec, dependency),
+  );
   if (Option.isSome(unmet))
     return Option.some(
       `${unmet.value.type} ${unmet.value.value}${unmet.value.satisfied ? "" : " (absent)"}`,
@@ -755,7 +792,7 @@ const clarkOf = (request: Request, name: string): string => {
   const colon = name.indexOf(":");
   if (colon < 0) return `{}${name}`;
   const prefix = name.slice(0, colon);
-  const uri = request.namespaces.find((b) => b.prefix === prefix)?.uri ?? "";
+  const uri = request.namespaces.find((namespace) => namespace.prefix === prefix)?.uri ?? "";
   return `{${uri}}${name.slice(colon + 1)}`;
 };
 
@@ -783,7 +820,7 @@ const decodeResource = (resource: LoadedResource, asked: Option.Option<string>) 
         Option.orElse(resource.encoding, () => Option.flatMap(resource.mediaType, charsetOf)),
       ) ?? Option.getOrUndefined(asked),
     ),
-  }).pipe(Effect.mapError((e) => XQuery.xqueryError("FOUT1190", e.message)));
+  }).pipe(Effect.mapError((entry) => XQuery.xqueryError("FOUT1190", entry.message)));
 
 const resolverOf = (request: Request): XQuery.ResourceResolver => {
   return {
@@ -791,10 +828,9 @@ const resolverOf = (request: Request): XQuery.ResourceResolver => {
       Option.match(HashMap.get(request.documents, uri), {
         onNone: () => missing("FODC0002", uri),
         onSome: (node) =>
-          Result.match(node, {
-            onFailure: (reason) => Effect.fail(XQuery.xqueryError("FODC0002", reason)),
-            onSuccess: Effect.succeed,
-          }),
+          Effect.fromResult(
+            Result.mapError(node, (reason) => XQuery.xqueryError("FODC0002", reason)),
+          ),
       }),
     collection: (uri) =>
       Option.match(HashMap.get(request.collections, uri), {
@@ -814,20 +850,20 @@ const resolverOf = (request: Request): XQuery.ResourceResolver => {
                 ),
               ),
             ),
-        onSome: (r) => decodeResource(r, encoding),
+        onSome: (loadedResource) => decodeResource(loadedResource, encoding),
       }),
     module: (uri) =>
       Effect.succeed(
         request.modules
-          .filter((m) => m.uri === uri)
-          .map((m) => ({ text: m.text, location: m.location })),
+          .filter((module) => module.uri === uri)
+          .map((module) => ({ text: module.text, location: module.location })),
       ),
   };
 };
 
-const isNotImplementedCode = (e: XQuery.XQueryError): boolean =>
-  Option.contains(e.code.namespace, XQuery.ImplementationNamespace) &&
-  e.code.local === "NotImplemented";
+const isNotImplementedCode = (error: XQuery.XQueryError): boolean =>
+  Option.contains(error.code.namespace, XQuery.ImplementationNamespace) &&
+  error.code.local === "NotImplemented";
 
 /**
  * Compiled queries by language, text and static context: assertions repeat
@@ -840,12 +876,12 @@ const compileCached = (spec: Spec, query: string, options: XQuery.CompileOptions
   const key = [
     spec,
     query,
-    R.toEntries(options.namespaces ?? {}).join(" "),
+    Record.toEntries(options.namespaces ?? {}).join(" "),
     (options.variables ?? []).join(" "),
     options.baseUri ?? "",
     String(options.xpath1Compatibility ?? false),
-    R.toEntries(options.decimalFormats ?? {})
-      .map(([name, properties]) => `${name}=${R.toEntries(properties).join(",")}`)
+    Record.toEntries(options.decimalFormats ?? {})
+      .map(([name, properties]) => `${name}=${Record.toEntries(properties).join(",")}`)
       .join(" "),
   ].join("\u0000");
   return Option.getOrElse(HashMap.get(compiledQueries, key), () => {
@@ -860,38 +896,42 @@ const compileCached = (spec: Spec, query: string, options: XQuery.CompileOptions
 export const xqueryEngine: Engine = {
   evaluate: (request) => {
     const options: XQuery.CompileOptions = {
-      namespaces: R.fromEntries(request.namespaces.map((b) => [b.prefix, b.uri] as const)),
-      variables: request.variables.map((v) => clarkOf(request, v.name)),
+      namespaces: Record.fromEntries(
+        request.namespaces.map((namespace) => [namespace.prefix, namespace.uri] as const),
+      ),
+      variables: request.variables.map((variable) => clarkOf(request, variable.name)),
       ...maybe("baseUri", Option.getOrUndefined(request.baseUri)),
       xpath1Compatibility: request.xpath1Compatibility,
-      decimalFormats: R.fromEntries(
-        request.decimalFormats.map((f) => [
-          Option.match(f.name, {
+      decimalFormats: Record.fromEntries(
+        request.decimalFormats.map((decimalFormat) => [
+          Option.match(decimalFormat.name, {
             onNone: () => "",
-            onSome: (n) => `{${n.namespace}}${n.local}`,
+            onSome: (node) => `{${node.namespace}}${node.local}`,
           }),
-          f.properties,
+          decimalFormat.properties,
         ]),
       ),
     };
     const compiled = compileCached(request.spec, request.query, options);
     const collation = Option.filter(
       request.defaultCollation,
-      (c) => c !== "http://www.w3.org/2005/xpath-functions/collation/codepoint",
+      (character) => character !== "http://www.w3.org/2005/xpath-functions/collation/codepoint",
     );
     if (Option.isSome(collation)) return failed(`the default collation ${collation.value}`);
     return Effect.fromResult(compiled).pipe(
       Effect.flatMap((query) =>
         XQuery.evaluate(query, {
           ...maybe("context", Option.getOrUndefined(request.contextItem)),
-          variables: R.fromEntries(
-            request.variables.map((v) => [clarkOf(request, v.name), v.value] as const),
+          variables: Record.fromEntries(
+            request.variables.map(
+              (variable) => [clarkOf(request, variable.name), variable.value] as const,
+            ),
           ),
           dtd: "internal",
         }),
       ),
       Effect.provideService(XQuery.Resolver, resolverOf(request)),
-      Effect.catchIf(isNotImplementedCode, (e) => failed(e.description)),
+      Effect.catchIf(isNotImplementedCode, (error) => failed(error.description)),
     );
   },
   serialize: () => Effect.fail(new NotImplemented({ what: "serialization" })),
@@ -927,12 +967,15 @@ export type Documents = HashMap.HashMap<string, Result.Result<Xml.XmlDocument, s
 
 /** Every source file the given tests' environments use. */
 const sourceFiles = (tests: ReadonlyArray<TestCase>): ReadonlyArray<string> =>
-  Arr.dedupe(
-    tests.flatMap((t) =>
-      Result.match(t.environment, {
+  Array.dedupe(
+    tests.flatMap((test) =>
+      Result.match(test.environment, {
         onFailure: () => [],
-        onSuccess: (e) =>
-          [...e.sources, ...e.collections.flatMap((c) => c.sources)].map((s) => s.file.href),
+        onSuccess: (environment) =>
+          [
+            ...environment.sources,
+            ...environment.collections.flatMap((collection) => collection.sources),
+          ].map((source) => source.file.href),
       }),
     ),
   );
@@ -944,7 +987,7 @@ export const loadDocuments = (tests: ReadonlyArray<TestCase>) =>
     (href) =>
       readXml(new URL(href)).pipe(
         Effect.result,
-        Effect.map((r) => [href, Result.mapError(r, (e) => e.message)] as const),
+        Effect.map((value) => [href, Result.mapError(value, (entry) => entry.message)] as const),
       ),
     { concurrency: 8 },
   ).pipe(Effect.map((entries): Documents => HashMap.fromIterable(entries)));
@@ -1001,13 +1044,13 @@ const buildRequest = Effect.fnUntraced(function* (
   const documentsByUri = HashMap.fromIterable(
     nodes.flatMap(([source, uri, node]) => [
       [source.file.href, node] as const,
-      ...Option.toArray(Option.map(uri, (u) => [u, node] as const)),
+      ...Option.toArray(Option.map(uri, (url) => [url, node] as const)),
     ]),
   );
-  const contextDocument = Arr.findFirst(nodes, ([source]) => Option.contains(source.role, "."));
+  const contextDocument = Array.findFirst(nodes, ([source]) => Option.contains(source.role, "."));
   const roleVariables = nodes.flatMap(([source, , node]) =>
     Option.match(
-      Option.filter(source.role, (r) => r.startsWith("$")),
+      Option.filter(source.role, (raw) => raw.startsWith("$")),
       {
         onNone: () => [],
         onSome: (role) =>
@@ -1026,34 +1069,41 @@ const buildRequest = Effect.fnUntraced(function* (
   );
   const collections = yield* Effect.forEach(
     environment.collections,
-    (c) =>
+    (collection) =>
       Effect.forEach(
-        c.sources,
+        collection.sources,
         (source) =>
           Result.match(documentNode(documents, source, Option.map(source.uri, resolve)), {
             onFailure: (reason) => failed(`collection source ${source.file.href}: ${reason}`),
             onSuccess: (node) => Effect.succeed<XQuery.Item>(node),
           }),
         { concurrency: 1 },
-      ).pipe(Effect.map((items) => [c.uri === "" ? "" : resolve(c.uri), items] as const)),
+      ).pipe(
+        Effect.map(
+          (items) => [collection.uri === "" ? "" : resolve(collection.uri), items] as const,
+        ),
+      ),
     { concurrency: 1 },
   );
   const resources = yield* Effect.forEach(
     environment.resources,
-    (r) =>
-      Fixtures.readBytes(r.file, "").pipe(
+    (resource) =>
+      Fixtures.readBytes(resource.file, "").pipe(
         Effect.map(
           (bytes) =>
-            [resolve(r.uri), { bytes, mediaType: r.mediaType, encoding: r.encoding }] as const,
+            [
+              resolve(resource.uri),
+              { bytes, mediaType: resource.mediaType, encoding: resource.encoding },
+            ] as const,
         ),
       ),
     { concurrency: 1 },
   );
   const modules = yield* Effect.forEach(
     test.modules,
-    (m) =>
-      Fixtures.readText(m.file, "").pipe(
-        Effect.map((text) => ({ uri: m.uri, location: m.file.href, text })),
+    (module) =>
+      Fixtures.readText(module.file, "").pipe(
+        Effect.map((text) => ({ uri: module.uri, location: module.file.href, text })),
       ),
     { concurrency: 1 },
   );
@@ -1080,50 +1130,54 @@ const buildRequest = Effect.fnUntraced(function* (
     modules,
     decimalFormats: environment.decimalFormats,
     xpath1Compatibility: test.dependencies.some(
-      (d) => d.type === "feature" && d.value === "xpath-1.0-compatibility" && d.satisfied,
+      (dependency) =>
+        dependency.type === "feature" &&
+        dependency.value === "xpath-1.0-compatibility" &&
+        dependency.satisfied,
     ),
     defaultCollation: Option.map(
-      Arr.findFirst(environment.collations, (c) => c.isDefault),
-      (c) => c.uri,
+      Array.findFirst(environment.collations, (collation) => collation.isDefault),
+      (current) => current.uri,
     ),
   };
   // Parameters and the context item are XPath expressions, evaluated by the engine in this context.
   const evaluateIn = (expr: string) =>
     engine.evaluate({ ...base, spec: "XP31", query: expr, contextItem: Option.none() });
-  const valueOf = (p: Param): Effect.Effect<XQuery.Sequence, EngineError> =>
-    Option.match(p.source, {
+  const valueOf = (param: Param): Effect.Effect<XQuery.Sequence, EngineError> =>
+    Option.match(param.source, {
       onSome: (src) =>
         Option.match(HashMap.get(documentsByUri, resolve(src)), {
-          onNone: () => failed(`param ${p.name}: no source ${src}`),
+          onNone: () => failed(`param ${param.name}: no source ${src}`),
           onSome: (node) =>
             Result.match(node, {
-              onFailure: (reason) => failed(`param ${p.name}: ${reason}`),
-              onSuccess: (n) => Effect.succeed<XQuery.Sequence>([n]),
+              onFailure: (reason) => failed(`param ${param.name}: ${reason}`),
+              onSuccess: (xdmNode) => Effect.succeed<XQuery.Sequence>([xdmNode]),
             }),
         }),
       onNone: () =>
-        Option.match(p.select, {
+        Option.match(param.select, {
           onNone: () => Effect.succeed<XQuery.Sequence>([]),
           onSome: evaluateIn,
         }),
     });
   const params = yield* Effect.forEach(
     environment.params,
-    (p) =>
-      valueOf(p).pipe(
+    (param) =>
+      valueOf(param).pipe(
         Effect.map((value): Variable => ({
-          name: p.name,
+          name: param.name,
           value,
-          declared: p.declared,
-          type: p.as,
+          declared: param.declared,
+          type: param.as,
         })),
       ),
     { concurrency: 1 },
   );
   const contextItem = yield* Option.match(environment.contextItem, {
     onNone: () => Effect.succeed(base.contextItem),
-    onSome: (select) => evaluateIn(select).pipe(Effect.map((items) => Arr.head(items))),
+    onSome: (select) => evaluateIn(select).pipe(Effect.map((items) => Array.head(items))),
   });
+
   const request: Request = { ...base, contextItem, variables: [...roleVariables, ...params] };
   return request;
 });
@@ -1165,6 +1219,7 @@ export const runTest = Effect.fnUntraced(function* (
   }
   const request = built.success;
   const outcome = outcomeOf(yield* Effect.result(engine.evaluate(request)));
+
   return verdict(yield* check(test.result, outcome, { engine, request }));
 });
 
@@ -1241,8 +1296,8 @@ const evaluateWith = (
     spec: "XP31",
     query: keepCarriageReturns(query),
     contextItem: Option.flatMap(
-      Arr.findFirst(bindings, ([name]) => name === "result"),
-      ([, value]) => (value.length === 1 ? Arr.head(value) : Option.none()),
+      Array.findFirst(bindings, ([name]) => name === "result"),
+      ([, value]) => (value.length === 1 ? Array.head(value) : Option.none()),
     ),
     variables: [
       ...context.request.variables,
@@ -1268,26 +1323,26 @@ const holds = (
   evaluateWith(context, query, bindings).pipe(
     Effect.map((value) =>
       Result.match(XQuery.effectiveBooleanValue(value), {
-        onFailure: (e) => Option.some(`${what}: ${e.message}`),
+        onFailure: (error) => Option.some(`${what}: ${error.message}`),
         onSuccess: (ok) => (ok ? Option.none() : Option.some(`${what} is false`)),
       }),
     ),
-    Effect.catch((e: EngineError) => fail(`${what}: ${describe(e)}`)),
+    Effect.catch((engineError: EngineError) => fail(`${what}: ${describe(engineError)}`)),
   );
 
 /** The result's items' string values joined by spaces, as `assert-string-value` compares them. */
 const stringOf = (sequence: XQuery.Sequence): Result.Result<string, string> =>
-  Result.mapError(Result.all(sequence.map(XQuery.stringValue)), (e) => e.message).pipe(
+  Result.mapError(Result.all(sequence.map(XQuery.stringValue)), (error) => error.message).pipe(
     Result.map((parts) => parts.join(" ")),
   );
 
-const normalizeSpace = (s: string): string => s.replace(/[ \t\r\n]+/g, " ").trim();
+const normalizeSpace = (text: string): string => text.replace(/[ \t\r\n]+/g, " ").trim();
 
 // ---- assert-xml: comparing a result's nodes with expected XML ---------------
 
 /** A canonical rendering of DOM nodes: names by namespace URI, attributes sorted, adjacent text merged. */
 const isTextLike = (node: Xml.XmlNode): node is Xml.XmlText | Xml.XmlCData =>
-  P.isTagged(node, "XmlText") || P.isTagged(node, "XmlCData");
+  Predicate.isTagged(node, "XmlText") || Predicate.isTagged(node, "XmlCData");
 
 /** Adjacent text and CDATA as one text node. */
 const mergeText = (nodes: ReadonlyArray<Xml.XmlNode>): ReadonlyArray<Xml.XmlNode> =>
@@ -1300,42 +1355,44 @@ const mergeText = (nodes: ReadonlyArray<Xml.XmlNode>): ReadonlyArray<Xml.XmlNode
     return out;
   }, []);
 
-const isNamespaceDeclaration = (a: Xml.XmlAttribute): boolean =>
-  Option.contains(a.name.prefix, "xmlns") ||
-  (Option.isNone(a.name.prefix) && a.name.local === "xmlns");
+const isNamespaceDeclaration = (xmlAttribute: Xml.XmlAttribute): boolean =>
+  Option.contains(xmlAttribute.name.prefix, "xmlns") ||
+  (Option.isNone(xmlAttribute.name.prefix) && xmlAttribute.name.local === "xmlns");
 
 /** A canonical rendering of DOM nodes: names by namespace URI, attributes sorted, adjacent text merged. */
 const canonicalNodes = (nodes: ReadonlyArray<Xml.XmlNode>, prefixes: boolean): string => {
-  const name = (q: {
+  const name = (query: {
     readonly prefix: Option.Option<string>;
     readonly namespace: Option.Option<string>;
     readonly local: string;
   }) =>
-    `${prefixes && Option.isSome(q.prefix) ? `${q.prefix.value}=` : ""}{${Option.getOrElse(q.namespace, () => "")}}${q.local}`;
+    `${prefixes && Option.isSome(query.prefix) ? `${query.prefix.value}=` : ""}{${Option.getOrElse(query.namespace, () => "")}}${query.local}`;
   // Recursive: expected results are small.
   return mergeText(nodes)
     .map((node) =>
       Match.valueTags(node, {
-        XmlText: (t) => escapeText(t.data),
-        XmlCData: (t) => escapeText(t.data),
-        XmlComment: (c) => `<!--${c.data}-->`,
+        XmlText: (xmlText) => escapeText(xmlText.data),
+        XmlCData: (xmlCData) => escapeText(xmlCData.data),
+        XmlComment: (xmlComment) => `<!--${xmlComment.data}-->`,
         XmlProcessingInstruction: (pi) => `<?${pi.target} ${pi.data}?>`,
-        XmlElement: (e) => {
-          const attributes = Arr.sort(
-            e.attributes
-              .filter((a) => !isNamespaceDeclaration(a))
-              .map((a) => `${name(a.name)}="${escapeText(a.value)}"`),
+        XmlElement: (xmlElement) => {
+          const attributes = Array.sort(
+            xmlElement.attributes
+              .filter((xmlAttribute) => !isNamespaceDeclaration(xmlAttribute))
+              .map(
+                (xmlAttribute) => `${name(xmlAttribute.name)}="${escapeText(xmlAttribute.value)}"`,
+              ),
             Order.String,
           );
-          return `<${name(e.name)}${attributes.map((a) => ` ${a}`).join("")}>${canonicalNodes(e.children, prefixes)}</>`;
+          return `<${name(xmlElement.name)}${attributes.map((left) => ` ${left}`).join("")}>${canonicalNodes(xmlElement.children, prefixes)}</>`;
         },
       }),
     )
     .join("");
 };
 
-const escapeText = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const escapeText = (text: string): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 const isComment = Schema.is(Xml.XmlComment);
 const isProcessingInstruction = Schema.is(Xml.XmlProcessingInstruction);
@@ -1344,7 +1401,7 @@ const isProcessingInstruction = Schema.is(Xml.XmlProcessingInstruction);
 const domOf = (node: XQuery.XdmNode): Result.Result<ReadonlyArray<Xml.XmlNode>, string> => {
   const dom = node.dom;
   if (node.kind === "document")
-    return Result.map(Result.all(node.children.map(domOf)), Arr.flatten);
+    return Result.map(Result.all(node.children.map(domOf)), Array.flatten);
   if (node.kind === "text") return Result.succeed([Xml.text(node.stringValue)]);
   if (isComment(dom) || isProcessingInstruction(dom)) return Result.succeed([dom]);
   return Option.match(node.element, {
@@ -1358,18 +1415,18 @@ const resultNodes = (
   sequence: XQuery.Sequence,
 ): Result.Result<ReadonlyArray<Xml.XmlNode>, string> =>
   Result.all(
-    sequence.map((item, i): Result.Result<ReadonlyArray<Xml.XmlNode>, string> => {
+    sequence.map((item, index): Result.Result<ReadonlyArray<Xml.XmlNode>, string> => {
       if (XQuery.isNode(item)) return domOf(item);
-      const previous = sequence[i - 1];
+      const previous = sequence[index - 1];
       return Result.match(XQuery.stringValue(item), {
-        onFailure: (e) => Result.fail(e.message),
-        onSuccess: (s) =>
+        onFailure: (error) => Result.fail(error.message),
+        onSuccess: (text) =>
           Result.succeed([
-            Xml.text(previous !== undefined && XQuery.isAtomic(previous) ? ` ${s}` : s),
+            Xml.text(previous !== undefined && XQuery.isAtomic(previous) ? ` ${text}` : text),
           ]),
       });
     }),
-  ).pipe(Result.map(Arr.flatten));
+  ).pipe(Result.map(Array.flatten));
 
 /** Parse expected XML content (a fragment: any number of nodes, an XML declaration dropped). */
 const expectedNodes = (xml: string) =>
@@ -1383,11 +1440,17 @@ const assertXml = (sequence: XQuery.Sequence, expected: string, ignorePrefixes: 
     onSuccess: (got) =>
       expectedNodes(expected).pipe(
         Effect.flatMap((want) => {
-          const a = canonicalNodes(got, !ignorePrefixes);
-          const b = canonicalNodes(want, !ignorePrefixes);
-          return a === b ? pass : fail(`assert-xml: got ${a}, expected ${b}`);
+          const firstCanonicalNodesText = canonicalNodes(got, !ignorePrefixes);
+          const secondCanonicalNodesText = canonicalNodes(want, !ignorePrefixes);
+          return firstCanonicalNodesText === secondCanonicalNodesText
+            ? pass
+            : fail(
+                `assert-xml: got ${firstCanonicalNodesText}, expected ${secondCanonicalNodesText}`,
+              );
         }),
-        Effect.catch((e) => fail(`assert-xml: the expected XML does not parse: ${e.message}`)),
+        Effect.catch((saxError) =>
+          fail(`assert-xml: the expected XML does not parse: ${saxError.message}`),
+        ),
       ),
   });
 
@@ -1396,11 +1459,13 @@ const assertXml = (sequence: XQuery.Sequence, expected: string, ignorePrefixes: 
 type Unmatched = Option.Option<ReadonlyArray<XQuery.Item>>;
 
 /** Whether two items are `deep-equal`, as the engine says. */
-const deepEqual = (context: CheckContext, a: XQuery.Item, b: XQuery.Item) =>
+const deepEqual = (context: CheckContext, firstItem: XQuery.Item, secondItem: XQuery.Item) =>
   evaluateWith(context, "deep-equal($a, $b)", [
-    ["a", [a]],
-    ["b", [b]],
-  ]).pipe(Effect.map((r) => Result.getOrElse(XQuery.effectiveBooleanValue(r), () => false)));
+    ["a", [firstItem]],
+    ["b", [secondItem]],
+  ]).pipe(
+    Effect.map((sequence) => Result.getOrElse(XQuery.effectiveBooleanValue(sequence), () => false)),
+  );
 
 /** Remove from `left` an item deep-equal to `want`; `None` once some expected item has no match. */
 const matchOne = (context: CheckContext, left: Unmatched, want: XQuery.Item) =>
@@ -1409,7 +1474,7 @@ const matchOne = (context: CheckContext, left: Unmatched, want: XQuery.Item) =>
     onSome: (items) =>
       Effect.findFirst(items, (item) => deepEqual(context, want, item)).pipe(
         Effect.map((found): Unmatched =>
-          Option.map(found, (f) => Arr.remove(items, items.indexOf(f))),
+          Option.map(found, (item) => Array.remove(items, items.indexOf(item))),
         ),
       ),
   });
@@ -1429,7 +1494,9 @@ const permutation = (context: CheckContext, sequence: XQuery.Sequence, expr: str
           )
         : fail(`assert-permutation: ${sequence.length} items, expected ${expected.length}`),
     ),
-    Effect.catch((e: EngineError) => fail(`assert-permutation: ${describe(e)}`)),
+    Effect.catch((engineError: EngineError) =>
+      fail(`assert-permutation: ${describe(engineError)}`),
+    ),
   );
 
 // ---- serialization -----------------------------------------------------------
@@ -1441,11 +1508,11 @@ const serialized = (
 ) =>
   context.engine.serialize(context.request, sequence).pipe(
     Effect.flatMap(then),
-    Effect.catch((e: EngineError) => fail(`serialization: ${describe(e)}`)),
+    Effect.catch((engineError: EngineError) => fail(`serialization: ${describe(engineError)}`)),
   );
 
 /** A string as an XPath string literal. */
-const literal = (s: string): string => `"${s.replace(/"/g, '""')}"`;
+const literal = (text: string): string => `"${text.replace(/"/g, '""')}"`;
 
 /** Check an assertion against an outcome: `None` when it holds, otherwise why not. */
 export const check = (
@@ -1456,7 +1523,7 @@ export const check = (
   if (Outcome.$is("Broken")(outcome)) return fail(outcome.reason);
   return Assertion.$match(assertion, {
     AnyOf: ({ of }) =>
-      Effect.forEach(of, (a) => check(a, outcome, context), { concurrency: 1 }).pipe(
+      Effect.forEach(of, (value) => check(value, outcome, context), { concurrency: 1 }).pipe(
         Effect.map((results) =>
           results.some(Option.isNone)
             ? Option.none()
@@ -1464,18 +1531,18 @@ export const check = (
         ),
       ),
     AllOf: ({ of }) =>
-      Effect.forEach(of, (a) => check(a, outcome, context), { concurrency: 1 }).pipe(
+      Effect.forEach(of, (value) => check(value, outcome, context), { concurrency: 1 }).pipe(
         Effect.map((results) =>
           Option.map(
-            Arr.findFirst(results, Option.isSome),
-            (r) => `all-of: ${Option.getOrElse(r, () => "")}`,
+            Array.findFirst(results, Option.isSome),
+            (some) => `all-of: ${Option.getOrElse(some, () => "")}`,
           ),
         ),
       ),
     Not: ({ of }) =>
       check(of, outcome, context).pipe(
-        Effect.map((r) =>
-          Option.isSome(r) ? Option.none() : Option.some("not: the assertion holds"),
+        Effect.map((option) =>
+          Option.isSome(option) ? Option.none() : Option.some("not: the assertion holds"),
         ),
       ),
     Error: ({ code }) =>
@@ -1495,11 +1562,12 @@ export const check = (
           ? context.engine.serialize(context.request, outcome.sequence).pipe(
               Effect.map(() => Option.some(`expected serialization error ${code}, serialized`)),
               Effect.catchTags({
-                XQueryError: (e) =>
-                  codeMatches(code, e.code)
+                XQueryError: (error) =>
+                  codeMatches(code, error.code)
                     ? pass
-                    : fail(`expected serialization error ${code}, got ${e.message}`),
-                NotImplemented: (e) => fail(`serialization: not implemented: ${e.what}`),
+                    : fail(`expected serialization error ${code}, got ${error.message}`),
+                NotImplemented: (notImplemented) =>
+                  fail(`serialization: not implemented: ${notImplemented.what}`),
               }),
             )
           : fail("no result"),
@@ -1539,54 +1607,65 @@ const result = (sequence: XQuery.Sequence) => [["result", sequence]] as const;
 /** The assertions about a returned sequence: each fails when the query raised an error instead. */
 const valueAssertions = (outcome: Outcome, context: CheckContext): ValueAssertions => {
   const onValue =
-    <A>(f: (sequence: XQuery.Sequence, a: A) => Effect.Effect<Option.Option<string>>) =>
-    (a: A) =>
+    <A>(transform: (sequence: XQuery.Sequence, a: A) => Effect.Effect<Option.Option<string>>) =>
+    (value: A) =>
       Outcome.$is("Value")(outcome)
-        ? f(outcome.sequence, a)
+        ? transform(outcome.sequence, value)
         : Outcome.$is("Raised")(outcome)
           ? fail(`expected a result, got ${outcome.error.message}`)
           : fail("no result");
 
   return {
-    AssertCount: onValue((s, { count }) =>
-      s.length === count ? pass : fail(`expected ${count} items, got ${s.length}`),
+    AssertCount: onValue((sequence, { count }) =>
+      sequence.length === count ? pass : fail(`expected ${count} items, got ${sequence.length}`),
     ),
-    AssertBoolean: onValue((s, { expected }) => singleBoolean(s, expected)),
-    AssertStringValue: onValue((s, { expected, normalizeSpace: normalize }) =>
-      Result.match(stringOf(s), {
+    AssertBoolean: onValue((sequence, { expected }) => singleBoolean(sequence, expected)),
+    AssertStringValue: onValue((sequence, { expected, normalizeSpace: normalize }) =>
+      Result.match(stringOf(sequence), {
         onFailure: (reason) => fail(`assert-string-value: ${reason}`),
         onSuccess: (got) => {
-          const [a, b] = normalize
+          const [left, right] = normalize
             ? [normalizeSpace(got), normalizeSpace(expected)]
             : [got, expected];
-          return a === b ? pass : fail(`expected string value ${show(b)}, got ${show(a)}`);
+          return left === right
+            ? pass
+            : fail(`expected string value ${show(right)}, got ${show(left)}`);
         },
       }),
     ),
-    AssertXml: onValue((s, { expected, ignorePrefixes }) => assertXml(s, expected, ignorePrefixes)),
-    Assert: onValue((s, { expr }) => holds(context, expr, result(s), `assert ${expr.trim()}`)),
-    AssertEq: onValue((s, { expr }) =>
+    AssertXml: onValue((sequence, { expected, ignorePrefixes }) =>
+      assertXml(sequence, expected, ignorePrefixes),
+    ),
+    Assert: onValue((sequence, { expr }) =>
+      holds(context, expr, result(sequence), `assert ${expr.trim()}`),
+    ),
+    AssertEq: onValue((sequence, { expr }) =>
       holds(
         context,
         `let $expected := (${expr}) return ($result eq $expected) or ($result ne $result and $expected ne $expected)`,
-        result(s),
+        result(sequence),
         `assert-eq ${expr.trim()}`,
       ),
     ),
-    AssertDeepEq: onValue((s, { expr }) =>
-      holds(context, `deep-equal($result, (${expr}))`, result(s), `assert-deep-eq ${expr.trim()}`),
+    AssertDeepEq: onValue((sequence, { expr }) =>
+      holds(
+        context,
+        `deep-equal($result, (${expr}))`,
+        result(sequence),
+        `assert-deep-eq ${expr.trim()}`,
+      ),
     ),
-    AssertType: onValue((s, { type }) =>
-      holds(context, `$result instance of ${type}`, result(s), `assert-type ${type.trim()}`),
+    AssertType: onValue((sequence, { type }) =>
+      holds(context, `$result instance of ${type}`, result(sequence), `assert-type ${type.trim()}`),
     ),
-    AssertPermutation: onValue((s, { expr }) => permutation(context, s, expr)),
-    AssertSerialization: onValue((s, { expected }) =>
-      serialized(context, s, (got) =>
+    AssertPermutation: onValue((sequence, { expr }) => permutation(context, sequence, expr)),
+    AssertSerialization: onValue((sequence, { expected }) =>
+      serialized(context, sequence, (got) =>
         got === expected ? pass : fail(`serialized ${show(got)}, expected ${show(expected)}`),
       ),
     ),
-    SerializationMatches: onValue((s, { regex, flags }) =>
-      serialized(context, s, (got) =>
+    SerializationMatches: onValue((sequence, { regex, flags }) =>
+      serialized(context, sequence, (got) =>
         holds(
           context,
           `matches($serialized, ${literal(regex)}, ${literal(flags)})`,

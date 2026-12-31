@@ -5,9 +5,9 @@
  * an automaton built as far as values need it: a backtracking `RegExp` takes
  * exponential time on patterns as plain as `([a-z]+-?)*`.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 
 /** A parsed expression. A class is the source of a `v`-flag `RegExp` that matches one character. */
@@ -70,18 +70,18 @@ const EMPTY: Node = { kind: "empty", id: 0 };
 /** Matches nothing. */
 const NOTHING: Node = { kind: "alt", id: 1, options: [] };
 
-const nodeKey = (n: Node): string => {
-  switch (n.kind) {
+const nodeKey = (node: Node): string => {
+  switch (node.kind) {
     case "empty":
       return "e";
     case "class":
-      return `c${n.index}`;
+      return `c${node.index}`;
     case "seq":
-      return `s${n.first.id},${n.rest.id}`;
+      return `s${node.first.id},${node.rest.id}`;
     case "alt":
-      return `a${n.options.map((o) => o.id).join(",")}`;
+      return `a${node.options.map((option) => option.id).join(",")}`;
     default:
-      return `r${n.body.id},${n.min},${n.max}`;
+      return `r${node.body.id},${node.min},${node.max}`;
   }
 };
 
@@ -111,7 +111,7 @@ class Matcher {
   private readonly symbols = new Map<string, Symbol>();
   private symbolOf = new Map<number, Symbol>();
   /** {@link symbolOf} for ASCII. */
-  private readonly ascii: Array<Symbol | undefined> = Arr.makeBy(128, () => undefined);
+  private readonly ascii: Array<Symbol | undefined> = Array.makeBy(128, () => undefined);
 
   /** Throws a `SyntaxError` for a class the platform's `RegExp` does not take (see {@link matcher}). */
   constructor(pattern: Pattern) {
@@ -134,9 +134,9 @@ class Matcher {
   /** Whether the whole of `value` matches. */
   test(value: string): boolean {
     let state = this.start;
-    for (let i = 0; i < value.length; i++) {
-      const cp = value.codePointAt(i) ?? 0;
-      if (cp > 0xffff) i++;
+    for (let index = 0; index < value.length; index++) {
+      const cp = value.codePointAt(index) ?? 0;
+      if (cp > 0xffff) index++;
       const symbol = (cp < 128 ? this.ascii[cp] : this.symbolOf.get(cp)) ?? this.symbol(cp);
       state = state.next[symbol.index] ?? this.step(state, symbol);
       if (state.dead) return false;
@@ -145,8 +145,8 @@ class Matcher {
   }
 
   private symbol(cp: number): Symbol {
-    const c = String.fromCodePoint(cp);
-    const classes = this.tests.flatMap(([index, regex]) => (regex.test(c) ? [index] : []));
+    const codePoint = String.fromCodePoint(cp);
+    const classes = this.tests.flatMap(([index, regex]) => (regex.test(codePoint) ? [index] : []));
     const literal = this.literals.get(cp);
     if (literal !== undefined) classes.push(literal);
     const key = classes.join(",");
@@ -164,7 +164,7 @@ class Matcher {
   }
 
   private step(state: State, symbol: Symbol): State {
-    const rests = state.rests.filter((_, i) => symbol.classes.has(state.classes[i] ?? -1));
+    const rests = state.rests.filter((_, index) => symbol.classes.has(state.classes[index] ?? -1));
     const full = this.size + this.made.size > MAX_AUTOMATON;
     if (full) this.drop(rests);
     const next = this.closure(rests);
@@ -182,18 +182,19 @@ class Matcher {
     // A node made while matching is a sequence of the pattern's own nodes and
     // repeats, ending in another such node.
     for (const rest of rests) {
-      for (let n = rest; !this.known(n);) {
-        this.made.set(nodeKey(n), n);
-        if (n.kind !== "seq") break;
-        if (!this.known(n.first)) this.made.set(nodeKey(n.first), n.first);
-        n = n.rest;
+      for (let currentRest = rest; !this.known(currentRest);) {
+        this.made.set(nodeKey(currentRest), currentRest);
+        if (currentRest.kind !== "seq") break;
+        if (!this.known(currentRest.first))
+          this.made.set(nodeKey(currentRest.first), currentRest.first);
+        currentRest = currentRest.rest;
       }
     }
   }
 
-  private known(n: Node): boolean {
-    const key = nodeKey(n);
-    return n.id < 2 || this.own.has(key) || this.made.has(key);
+  private known(node: Node): boolean {
+    const key = nodeKey(node);
+    return node.id < 2 || this.own.has(key) || this.made.has(key);
   }
 
   /** What `head` then `rest` may be instead, before a character is read. */
@@ -218,9 +219,9 @@ class Matcher {
     const seen = new Set<Node>(nodes);
     const edges: Array<readonly [number, Node]> = [];
     const pending = [...nodes];
-    for (let n = pending.pop(); n !== undefined; n = pending.pop()) {
-      const head = n.kind === "seq" ? n.first : n;
-      const rest = n.kind === "seq" ? n.rest : EMPTY;
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      const head = node.kind === "seq" ? node.first : node;
+      const rest = node.kind === "seq" ? node.rest : EMPTY;
       if (head.kind === "class") edges.push([head.index, rest]);
       for (const next of this.unfold(head, rest)) {
         if (seen.has(next)) continue;
@@ -229,15 +230,15 @@ class Matcher {
       }
     }
     const accepts = seen.has(EMPTY);
-    const sorted = Arr.sort(edges, byClass);
-    const key = `${accepts ? "+" : "-"}${sorted.map(([c, n]) => `${c}:${n.id}`).join(",")}`;
+    const sorted = Array.sort(edges, byClass);
+    const key = `${accepts ? "+" : "-"}${sorted.map(([code, node]) => `${code}:${node.id}`).join(",")}`;
     const known = this.states.get(key);
     if (known !== undefined) return known;
     const state: State = {
       accepts,
-      dead: !accepts && Arr.isReadonlyArrayEmpty(sorted),
-      classes: sorted.map(([c]) => c),
-      rests: sorted.map(([, n]) => n),
+      dead: !accepts && Array.isReadonlyArrayEmpty(sorted),
+      classes: sorted.map(([code]) => code),
+      rests: sorted.map(([, node]) => node),
       next: [],
     };
     this.states.set(key, state);
@@ -265,7 +266,7 @@ class Matcher {
   }
 
   private alt(options: ReadonlyArray<Node>): Node {
-    const some = [...new Set(options)].filter((o) => o !== NOTHING);
+    const some = [...new Set(options)].filter((node) => node !== NOTHING);
     const [first, second] = some;
     return first === undefined || second === undefined
       ? (first ?? NOTHING)
@@ -280,18 +281,18 @@ class Matcher {
       : this.intern({ kind: "repeat", id: this.ids, body, min, max });
   }
 
-  private compile(p: Pattern, indices: Map<string, number>): Compiled {
-    switch (p.kind) {
+  private compile(pattern: Pattern, indices: Map<string, number>): Compiled {
+    switch (pattern.kind) {
       case "class": {
-        const index = indices.get(p.source) ?? indices.size;
-        indices.set(p.source, index);
+        const index = indices.get(pattern.source) ?? indices.size;
+        indices.set(pattern.source, index);
         const node = this.intern({ kind: "class", id: this.ids, index });
         return { node, nonEmpty: node, nullable: false };
       }
       case "seq":
-        return this.compileSeq(p.items.map((item) => this.compile(item, indices)));
+        return this.compileSeq(pattern.items.map((item) => this.compile(item, indices)));
       case "alt": {
-        const options = p.options.map((option) => this.compile(option, indices));
+        const options = pattern.options.map((option) => this.compile(option, indices));
         const nullable = options.some((option) => option.nullable);
         const node = this.alt(options.map((option) => option.node));
         return {
@@ -301,7 +302,7 @@ class Matcher {
         };
       }
       default:
-        return this.compileRepeat(this.compile(p.body, indices), p.min, p.max);
+        return this.compileRepeat(this.compile(pattern.body, indices), pattern.min, pattern.max);
     }
   }
 
@@ -332,7 +333,7 @@ class Matcher {
 }
 
 /** Whether a pattern matches the whole of a value, or why the platform can't match one of its classes. */
-export const matcher = (pattern: Pattern): Result.Result<P.Predicate<string>, string> =>
+export const matcher = (pattern: Pattern): Result.Result<Predicate.Predicate<string>, string> =>
   Result.try({
     try: () => {
       const automaton = new Matcher(pattern);

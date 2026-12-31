@@ -27,7 +27,7 @@
  * None of them reports positions per event.
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -41,20 +41,20 @@ const SML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const megabytes = Number(process.argv[2] ?? 8);
 
 /** One row of the worksheet: eight cells. */
-const rowOf = (r: number): string =>
-  `<row r="${r}" spans="1:8">${Arr.map(Arr.range(0, 7), (c) => {
-    const ref = `${String.fromCharCode(65 + c)}${r}`;
-    return c % 3 === 0
-      ? `<c r="${ref}" t="s"><v>${(r * 7 + c) % 1000}</v></c>`
-      : `<c r="${ref}" s="1"><v>${(r * c) / 7}</v></c>`;
+const rowOf = (result: number): string =>
+  `<row r="${result}" spans="1:8">${Array.map(Array.range(0, 7), (code) => {
+    const ref = `${String.fromCharCode(65 + code)}${result}`;
+    return code % 3 === 0
+      ? `<c r="${ref}" t="s"><v>${(result * 7 + code) % 1000}</v></c>`
+      : `<c r="${ref}" s="1"><v>${(result * code) / 7}</v></c>`;
   }).join("")}</row>`;
 
 /** Whole rows, generated until their text reaches `bytes`. */
 const sheet = (bytes: number): string => {
-  const rows = Arr.unfold({ r: 1, size: 0 }, ({ r, size }) => {
+  const rows = Array.unfold({ r: 1, size: 0 }, ({ r: result, size }) => {
     if (size >= bytes) return Option.none();
-    const row = rowOf(r);
-    return Option.some([row, { r: r + 1, size: size + row.length }] as const);
+    const row = rowOf(result);
+    return Option.some([row, { r: result + 1, size: size + row.length }] as const);
   });
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${SML}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData>${rows.join("")}</sheetData></worksheet>`;
 };
@@ -102,16 +102,17 @@ const time = <E>(name: string, run: Effect.Effect<unknown, E>, runs = 5, size = 
     if (Option.isSome(only) && !name.includes(only.value)) return;
     yield* run; // warm up
     const samples = yield* Effect.forEach(
-      Arr.range(1, runs),
+      Array.range(1, runs),
       () =>
         Effect.gen(function* () {
           const start = performance.now();
           yield* run;
+
           return performance.now() - start;
         }),
       { concurrency: 1 },
     );
-    const median = Arr.sort(samples, Order.Number)[Math.floor(samples.length / 2)] ?? 0;
+    const median = Array.sort(samples, Order.Number)[Math.floor(samples.length / 2)] ?? 0;
     const mbps = size / 1024 / 1024 / (median / 1000);
     yield* Console.log(
       `${name.padEnd(36)} ${median.toFixed(0).padStart(6)} ms  ${mbps.toFixed(1).padStart(6)} MB/s`,
@@ -127,14 +128,14 @@ const timeCompile = <A, E>(
 ) =>
   Effect.gen(function* () {
     if (Option.isSome(only) && !name.includes(only.value)) return;
-    const batch = () => Arr.makeBy(count, compile);
+    const batch = () => Array.makeBy(count, compile);
     batch(); // warm up
-    const samples = Arr.makeBy(runs, () => {
+    const samples = Array.makeBy(runs, () => {
       const start = performance.now();
       batch();
       return performance.now() - start;
     });
-    const median = Arr.sort(samples, Order.Number)[Math.floor(runs / 2)] ?? 0;
+    const median = Array.sort(samples, Order.Number)[Math.floor(runs / 2)] ?? 0;
     yield* Console.log(
       `${name.padEnd(36)} ${((median * 1000) / count).toFixed(1).padStart(6)} µs per compile`,
     );
@@ -293,25 +294,25 @@ const catalogSchema = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xm
   </xs:sequence><xs:attribute name="updated" type="xs:dateTime"/></xs:complexType></xs:element>
 </xs:schema>`;
 /** One product of the catalog, a book or a disc by turns. */
-const itemOf = (n: number): string => {
-  const sku = `${String.fromCharCode(65 + (n % 26), 65 + ((n >> 3) % 26), 65 + ((n >> 6) % 26))}-${String(n % 10000).padStart(4, "0")}`;
+const itemOf = (count: number): string => {
+  const sku = `${String.fromCharCode(65 + (count % 26), 65 + ((count >> 3) % 26), 65 + ((count >> 6) % 26))}-${String(count % 10000).padStart(4, "0")}`;
   const released =
-    n % 2 === 0
+    count % 2 === 0
       ? ""
-      : `<released>20${String(n % 25).padStart(2, "0")}-0${(n % 9) + 1}-1${n % 10}</released>`;
-  const common = `<title>Item ${n} &amp; co</title><price>${(n % 997) + 0.25}</price>${released}<tags>t${n % 7} new sale</tags>`;
-  return n % 3 === 0
-    ? `<disc sku="${sku}" rating="${["G", "PG", "M", "R"][n % 4]}">${common}` +
-        `<track n="1">PT3M${n % 60}S</track><track n="2">PT4M1S</track><track n="3">PT2M59.5S</track></disc>`
-    : `<book sku="${sku}" stock="${n % 50}" pages="${(n % 900) + 1}">${common}` +
-        `<isbn>978-0-${n}</isbn><author>A. Writer</author><author>B. Other</author></book>`;
+      : `<released>20${String(count % 25).padStart(2, "0")}-0${(count % 9) + 1}-1${count % 10}</released>`;
+  const common = `<title>Item ${count} &amp; co</title><price>${(count % 997) + 0.25}</price>${released}<tags>t${count % 7} new sale</tags>`;
+  return count % 3 === 0
+    ? `<disc sku="${sku}" rating="${["G", "PG", "M", "R"][count % 4]}">${common}` +
+        `<track n="1">PT3M${count % 60}S</track><track n="2">PT4M1S</track><track n="3">PT2M59.5S</track></disc>`
+    : `<book sku="${sku}" stock="${count % 50}" pages="${(count % 900) + 1}">${common}` +
+        `<isbn>978-0-${count}</isbn><author>A. Writer</author><author>B. Other</author></book>`;
 };
 
 const catalogOf = (): string => {
-  const items = Arr.unfold({ n: 0, size: 0 }, ({ n, size }) => {
+  const items = Array.unfold({ n: 0, size: 0 }, ({ n: count, size }) => {
     if (size >= megabytes * 1024 * 1024) return Option.none();
-    const item = itemOf(n);
-    return Option.some([item, { n: n + 1, size: size + item.length }] as const);
+    const item = itemOf(count);
+    return Option.some([item, { n: count + 1, size: size + item.length }] as const);
   });
   return `<?xml version="1.0"?>\n<catalog xmlns="${CAT}" updated="2026-11-04T12:00:00Z">${items.join("")}</catalog>`;
 };
@@ -348,14 +349,14 @@ const catalog = catalogOf();
 // The same megabytes of HTML: a block that runs the adoption agency
 // (misnested <b>/<i>), implied end tags (<p>, <td>), table insertion modes,
 // SVG foreign content, a character reference and CRLF line ends.
-const htmlBlock = (n: number): string =>
-  `<div class="x"><p>Hello <b>world <i>${n}</b> &amp; more</i></p>` +
+const htmlBlock = (count: number): string =>
+  `<div class="x"><p>Hello <b>world <i>${count}</b> &amp; more</i></p>` +
   `<table><tr><td>x<td>y</table><svg><rect/></svg></div>\r\n`;
 const html = ((): string => {
-  const blocks = Arr.unfold({ n: 0, size: 0 }, ({ n, size }) => {
+  const blocks = Array.unfold({ n: 0, size: 0 }, ({ n: count, size }) => {
     if (size >= megabytes * 1024 * 1024) return Option.none();
-    const block = htmlBlock(n);
-    return Option.some([block, { n: n + 1, size: size + block.length }] as const);
+    const block = htmlBlock(count);
+    return Option.some([block, { n: count + 1, size: size + block.length }] as const);
   });
   return `<!DOCTYPE html><html><head><title>bench</title></head><body>${blocks.join("")}</body></html>`;
 })();
@@ -498,7 +499,7 @@ const main = Effect.fn("bench")(function* () {
       Xml.XPath.select(cells, sheetDom);
     });
     yield* timeSync("effect-xml XPath lookups (per row)", () => {
-      Arr.forEach(rowElements, (row) => Xml.XPath.first(cell, row));
+      Array.forEach(rowElements, (row) => Xml.XPath.first(cell, row));
     });
   }
 
@@ -531,44 +532,51 @@ const main = Effect.fn("bench")(function* () {
 
   yield* Effect.all(
     [
-      compare("saxes (SAX)", optional<SaxesModule>("saxes"), (m) => {
-        const p = new m.SaxesParser({ xmlns: true });
-        p.on("opentag", () => {});
-        p.on("text", () => {});
-        p.write(input).close();
+      compare("saxes (SAX)", optional<SaxesModule>("saxes"), (saxesModule) => {
+        const saxesParser = new saxesModule.SaxesParser({ xmlns: true });
+        saxesParser.on("opentag", () => {});
+        saxesParser.on("text", () => {});
+        saxesParser.write(input).close();
       }),
-      compare("sax (SAX)", optional<SaxModule>("sax"), (m) => {
-        const p = m.parser(true, { xmlns: true });
-        p.onopentag = () => {};
-        p.write(input).close();
+      compare("sax (SAX)", optional<SaxModule>("sax"), (saxModule) => {
+        const parserResult = saxModule.parser(true, { xmlns: true });
+        parserResult.onopentag = () => {};
+        parserResult.write(input).close();
       }),
-      compare("htmlparser2 (SAX, xmlMode)", optional<Htmlparser2Module>("htmlparser2"), (m) => {
-        const p = new m.Parser({ onopentag: () => {}, ontext: () => {} }, { xmlMode: true });
-        p.write(input);
-        p.end();
+      compare(
+        "htmlparser2 (SAX, xmlMode)",
+        optional<Htmlparser2Module>("htmlparser2"),
+        (htmlparser2Module) => {
+          const parser = new htmlparser2Module.Parser(
+            { onopentag: () => {}, ontext: () => {} },
+            { xmlMode: true },
+          );
+          parser.write(input);
+          parser.end();
+        },
+      ),
+      compare("easysax (SAX)", optional<EasysaxModule>("easysax"), (easysaxModule) => {
+        const writable = new easysaxModule.default();
+        writable.on("startNode", () => {});
+        writable.on("textNode", () => {});
+        writable.write(input);
+        writable.end();
       }),
-      compare("easysax (SAX)", optional<EasysaxModule>("easysax"), (m) => {
-        const p = new m.default();
-        p.on("startNode", () => {});
-        p.on("textNode", () => {});
-        p.write(input);
-        p.end();
+      compare("@eksml/xml (SAX)", optional<EksmlSaxModule>("@eksml/xml/sax"), (eksmlSaxModule) => {
+        const saxParser = eksmlSaxModule.createSaxParser({ entities: true });
+        saxParser.on("openTag", () => {});
+        saxParser.on("text", () => {});
+        saxParser.write(input);
+        saxParser.close();
       }),
-      compare("@eksml/xml (SAX)", optional<EksmlSaxModule>("@eksml/xml/sax"), (m) => {
-        const p = m.createSaxParser({ entities: true });
-        p.on("openTag", () => {});
-        p.on("text", () => {});
-        p.write(input);
-        p.close();
+      compare("@eksml/xml (DOM)", optional<DomModule>("@eksml/xml/parser"), (domModule) => {
+        domModule.parse(input, { entities: true });
       }),
-      compare("@eksml/xml (DOM)", optional<DomModule>("@eksml/xml/parser"), (m) => {
-        m.parse(input, { entities: true });
+      compare("txml (DOM)", optional<DomModule>("txml"), (domModule) => {
+        domModule.parse(input);
       }),
-      compare("txml (DOM)", optional<DomModule>("txml"), (m) => {
-        m.parse(input);
-      }),
-      compare("fast-xml-parser (DOM)", optional<FxpModule>("fast-xml-parser"), (m) => {
-        new m.XMLParser({ ignoreAttributes: false }).parse(input);
+      compare("fast-xml-parser (DOM)", optional<FxpModule>("fast-xml-parser"), (fxpModule) => {
+        new fxpModule.XMLParser({ ignoreAttributes: false }).parse(input);
       }),
     ],
     { concurrency: 1, discard: true },

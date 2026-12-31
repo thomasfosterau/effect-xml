@@ -11,10 +11,10 @@
  * with element name tests, and predicates on the element's own attributes
  * and name, evaluated as XPath 1.0 (`Xml.XPath`) evaluates them.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import type { QName } from "../Name.ts";
 import { Cursor } from "../Xml/Cursor.ts";
@@ -75,45 +75,51 @@ export const unmatched: StepLevel = { matched: none, reached: none };
 export type ExpandedName = Pick<QName, "local" | "namespace">;
 
 /** Whether `name` passes an element test. */
-const namePasses = (t: ElementTest, name: ExpandedName): boolean =>
-  t._tag === "Name"
-    ? name.local === t.local && uriOf(name) === t.namespace
-    : (t.namespace === undefined || uriOf(name) === t.namespace) &&
-      (t.local === undefined || name.local === t.local);
+const namePasses = (elementTest: ElementTest, name: ExpandedName): boolean =>
+  elementTest._tag === "Name"
+    ? name.local === elementTest.local && uriOf(name) === elementTest.namespace
+    : (elementTest.namespace === undefined || uriOf(name) === elementTest.namespace) &&
+      (elementTest.local === undefined || name.local === elementTest.local);
 
 /** A name's namespace URI, `""` for none: an element test's form. */
 const uriOf = (name: ExpandedName): string =>
   Option.isSome(name.namespace) ? name.namespace.value : "";
 
-/** `a ∪ b`, both ascending; `a` itself when `b` adds nothing. */
-const union = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): ReadonlyArray<number> => {
-  if (Arr.isReadonlyArrayEmpty(b)) return a;
-  if (Arr.isReadonlyArrayEmpty(a)) return b;
+/** `a ∪ b`, both ascending; `left` itself when `right` adds nothing. */
+const union = (
+  left: ReadonlyArray<number>,
+  right: ReadonlyArray<number>,
+): ReadonlyArray<number> => {
+  if (Array.isReadonlyArrayEmpty(right)) return left;
+  if (Array.isReadonlyArrayEmpty(left)) return right;
   const out: Array<number> = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    const x = a[i] ?? Infinity;
-    const y = b[j] ?? Infinity;
-    out.push(Math.min(x, y));
-    if (x <= y) i++;
-    if (y <= x) j++;
+  let index = 0;
+  let innerIndex = 0;
+  while (index < left.length || innerIndex < right.length) {
+    const xValue = left[index] ?? Infinity;
+    const yValue = right[innerIndex] ?? Infinity;
+    out.push(Math.min(xValue, yValue));
+    if (xValue <= yValue) index++;
+    if (yValue <= xValue) innerIndex++;
   }
-  return out.length === a.length ? a : out;
+  return out.length === left.length ? left : out;
 };
 
-/** Whether step `i` can match at an element, from what it and its parent matched. */
+/** Whether step `index` can match at an element, from what it and its parent matched. */
 const follows = (
   axis: StepAxis,
-  i: number,
+  index: number,
   up: StepLevel | undefined,
   here: ReadonlyArray<number>,
 ): boolean => {
   if (axis === "child")
-    return i === 0 ? up === undefined : up !== undefined && up.matched.includes(i - 1);
-  if (axis === "descendant") return i === 0 || (up !== undefined && up.reached.includes(i - 1));
-  if (axis === "self") return i > 0 && here.includes(i - 1);
-  return i === 0 || here.includes(i - 1) || (up !== undefined && up.reached.includes(i - 1));
+    return index === 0 ? up === undefined : up !== undefined && up.matched.includes(index - 1);
+  if (axis === "descendant")
+    return index === 0 || (up !== undefined && up.reached.includes(index - 1));
+  if (axis === "self") return index > 0 && here.includes(index - 1);
+  return (
+    index === 0 || here.includes(index - 1) || (up !== undefined && up.reached.includes(index - 1))
+  );
 };
 
 /** The counters of a positional step at a parent level, made on first use. */
@@ -121,27 +127,27 @@ const countsOf = (level: StepLevel, step: number, predicates: number): Array<num
   const all = (level.counts ??= []);
   const counts = all[step];
   if (counts !== undefined) return counts;
-  const made = Arr.makeBy(predicates, () => 0);
+  const made = Array.makeBy(predicates, () => 0);
   all[step] = made;
   return made;
 };
 
 /**
- * Whether an element passes step `i`'s predicates, each given the element's
+ * Whether an element passes step `index`'s predicates, each given the element's
  * position among the siblings (counted on `parent`) that passed the step's
  * test and the predicates before it.
  */
 const predicatesPass = <P>(
   step: MatchStep<P>,
-  i: number,
+  index: number,
   parent: StepLevel,
   passes: (predicate: P, position: number) => boolean,
 ): boolean => {
   if (!step.positional) return step.predicates.every((predicate) => passes(predicate, 1));
-  const counts = countsOf(parent, i, step.predicates.length);
-  return step.predicates.every((predicate, k) => {
-    const position = (counts[k] ?? 0) + 1;
-    counts[k] = position;
+  const counts = countsOf(parent, index, step.predicates.length);
+  return step.predicates.every((predicate, offset) => {
+    const position = (counts[offset] ?? 0) + 1;
+    counts[offset] = position;
     return passes(predicate, position);
   });
 };
@@ -163,11 +169,11 @@ export const advanceWith = <P>(
   fresh: boolean,
 ): StepLevel => {
   let found: Array<number> | undefined;
-  for (let i = 0; i < steps.length; i++) {
-    const step = steps[i];
-    if (step === undefined || !follows(step.axis, i, up, found ?? none)) continue;
-    if (namePasses(step.test, name) && predicatesPass(step, i, up ?? root, passes))
-      (found ??= []).push(i);
+  for (let index = 0; index < steps.length; index++) {
+    const step = steps[index];
+    if (step === undefined || !follows(step.axis, index, up, found ?? none)) continue;
+    if (namePasses(step.test, name) && predicatesPass(step, index, up ?? root, passes))
+      (found ??= []).push(index);
   }
   const matched = found ?? none;
   const reached = up === undefined ? none : up.reached;
@@ -231,14 +237,17 @@ const resolveTranslated: Resolve = (name) => ({
   local: name.local,
 });
 
-const nodeTest = (t: XPathNodeTest): NodeTestT =>
-  Match.valueTags(t, {
-    Name: (n) => NodeTest.Name({ name: resolvedName(n.namespace, n.local) }),
-    Any: (n) =>
+const nodeTest = (target: XPathNodeTest): NodeTestT =>
+  Match.valueTags(target, {
+    Name: (name) => NodeTest.Name({ name: resolvedName(name.namespace, name.local) }),
+    Any: (node) =>
       NodeTest.Wildcard({
         wildcard: {
           prefix: Option.none(),
-          uri: n.namespace === undefined ? Option.none() : Option.orElseSome(n.namespace, () => ""),
+          uri:
+            node.namespace === undefined
+              ? Option.none()
+              : Option.orElseSome(node.namespace, () => ""),
           local: Option.none(),
           offset: 0,
         },
@@ -253,23 +262,27 @@ interface Translated {
   readonly source: XPathStep;
 }
 
-const translateExpr = (e: XPathExpr): ExprT =>
-  Match.valueTags(e, {
-    Path: (p) =>
+const translateExpr = (expr: XPathExpr): ExprT =>
+  Match.valueTags(expr, {
+    Path: (path) =>
       Expr.Path({
-        root: p.path.absolute ? "root" : "relative",
-        steps: p.path.steps.map((s) => translateStep(s).step),
+        root: path.path.absolute ? "root" : "relative",
+        steps: path.path.steps.map((step) => translateStep(step).step),
         offset: 0,
       }),
-    Number: (n) => Expr.DoubleLiteral({ value: String(n.value), offset: 0 }),
-    Literal: (l) => Expr.StringLiteral({ value: l.value, offset: 0 }),
-    Call: (c) =>
-      Expr.FunctionCall({ name: functionName(c.fn), args: c.args.map(translateExpr), offset: 0 }),
-    Binary: (b) =>
+    Number: (node) => Expr.DoubleLiteral({ value: String(node.value), offset: 0 }),
+    Literal: (literal) => Expr.StringLiteral({ value: literal.value, offset: 0 }),
+    Call: (call) =>
+      Expr.FunctionCall({
+        name: functionName(call.fn),
+        args: call.args.map(translateExpr),
+        offset: 0,
+      }),
+    Binary: (binary) =>
       Expr.Binary({
-        op: b.op,
-        left: translateExpr(b.left),
-        right: translateExpr(b.right),
+        op: binary.op,
+        left: translateExpr(binary.left),
+        right: translateExpr(binary.right),
         offset: 0,
       }),
   });
@@ -294,9 +307,11 @@ const beyondXPath = (plan: Plan): string | undefined => {
       ? `the ${op.expr.axis} axis can't be streamed`
       : "only element name tests can be streamed";
   }
-  const step = plan.steps.find((s) => s.axis !== "child" && s.axis !== "descendant");
+  const step = plan.steps.find(
+    (selectionStep) => selectionStep.axis !== "child" && selectionStep.axis !== "descendant",
+  );
   if (step !== undefined) return `the ${step.axis} axis can't be streamed`;
-  return plan.steps.some((s) => s.positional)
+  return plan.steps.some((selectionStep) => selectionStep.positional)
     ? "predicates can only test the element's own attributes and name, not positions or content"
     : undefined;
 };
@@ -307,7 +322,7 @@ const toStreamSteps = (path: Path): ReadonlyArray<StreamStep> | string => {
   const plan = analyze(
     Expr.Path({
       root: path.path.absolute ? "root" : "relative",
-      steps: translated.map((t) => t.step),
+      steps: translated.map((target) => target.step),
       offset: 0,
     }),
     resolveTranslated,
@@ -315,15 +330,15 @@ const toStreamSteps = (path: Path): ReadonlyArray<StreamStep> | string => {
   if (failed(plan)) return plan.reason;
   const beyond = beyondXPath(plan);
   if (beyond !== undefined) return beyond;
-  return plan.steps.map((s): StreamStep => {
+  return plan.steps.map((step): StreamStep => {
     // Predicates are evaluated as written, by `Xml.XPath`.
-    const source = translated.find((t) => t.step === s.source)?.source;
+    const source = translated.find((target) => target.step === step.source)?.source;
     return {
-      axis: s.axis,
-      test: s.test,
+      axis: step.axis,
+      test: step.test,
       positional: false,
-      predicates: s.predicates.map((p) => {
-        const written = source?.predicates[s.source.predicates.indexOf(p.expr)];
+      predicates: step.predicates.map((predicate) => {
+        const written = source?.predicates[step.source.predicates.indexOf(predicate.expr)];
         return (cursor) => written !== undefined && test(written, cursor);
       }),
     };
@@ -338,9 +353,12 @@ export const compileStreamable = (
   path: string | Path,
   options: CompileOptions | undefined,
 ): Result.Result<ReadonlyArray<StreamStep>, XPathError> =>
-  Result.flatMap(P.isString(path) ? compile(path, options) : Result.succeed(path), (compiled) => {
-    const steps = toStreamSteps(compiled);
-    return P.isString(steps)
-      ? Result.fail(new XPathError({ expression: compiled.expression, offset: 0, reason: steps }))
-      : Result.succeed(steps);
-  });
+  Result.flatMap(
+    Predicate.isString(path) ? compile(path, options) : Result.succeed(path),
+    (compiled) => {
+      const steps = toStreamSteps(compiled);
+      return Predicate.isString(steps)
+        ? Result.fail(new XPathError({ expression: compiled.expression, offset: 0, reason: steps }))
+        : Result.succeed(steps);
+    },
+  );

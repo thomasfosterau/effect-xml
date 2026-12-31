@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { MATHML_NS, SVG_NS } from "../../Html/Namespaces.ts";
 import { adjustForeignAttrs } from "../foreign.ts";
@@ -41,7 +41,7 @@ import {
 import { isHeading, isSpecialElement } from "./workingTree.ts";
 
 const inTableContext = (state: TreeState): boolean =>
-  Arr.some(
+  Array.some(
     state.open,
     (el) =>
       el.name === "table" ||
@@ -56,7 +56,7 @@ const inTableContext = (state: TreeState): boolean =>
 
 /** Whether a tag's attributes have `type=hidden`, which `<input>` is treated differently for. */
 export const isHiddenInput = (attrs: Attributes): boolean =>
-  attrs.some((a) => a.name === "type" && a.value.toLowerCase() === "hidden");
+  attrs.some((attr) => attr.name === "type" && attr.value.toLowerCase() === "hidden");
 
 /** An `<option>` start tag: closes an open option first. */
 export const insertOption = (state: TreeState, attrs: Attributes): void => {
@@ -76,7 +76,7 @@ export const insertOptgroup = (state: TreeState, attrs: Attributes): void => {
 const closeListItem = (state: TreeState, names: ReadonlyArray<string>): void => {
   // The innermost list item of the given kind, unless a special element (other
   // than address/div/p) comes first.
-  const found = Arr.findLast(
+  const found = Array.findLast(
     state.open,
     (el) =>
       names.includes(el.name) ||
@@ -255,10 +255,10 @@ const endP = (state: TreeState): void => {
 const endForm = (state: TreeState): void => {
   const node = state.formEl;
   state.formEl = Option.none();
-  const i = Option.isSome(node) ? state.open.indexOf(node.value) : -1;
-  if (i === -1) return;
+  const found = Option.isSome(node) ? state.open.indexOf(node.value) : -1;
+  if (found === -1) return;
   generateImpliedEndTags(state);
-  removeOpen(state, i);
+  removeOpen(state, found);
 };
 
 /** Close up to and including the nearest `name` if it is in `scope`: whether it was. */

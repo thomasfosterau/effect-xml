@@ -1,7 +1,7 @@
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { Encoding, Html, Limits, Sax, Xml } from "../src/index.ts";
@@ -13,31 +13,34 @@ import { some } from "./support/narrow.ts";
 const limitFailure = (effect: Effect.Effect<unknown, SaxError>, budgetMs = 5000) =>
   Effect.gen(function* () {
     const start = performance.now();
-    const r = yield* Effect.result(effect);
+    const result = yield* Effect.result(effect);
+
     expect(performance.now() - start).toBeLessThan(budgetMs);
-    assert(Result.isFailure(r), "expected failure");
-    expect(r.failure._tag).toBe("LimitExceeded");
-    assert(P.isTagged(r.failure, "LimitExceeded"));
-    return r.failure;
+    assert(Result.isFailure(result), "expected failure");
+    expect(result.failure._tag).toBe("LimitExceeded");
+    assert(Predicate.isTagged(result.failure, "LimitExceeded"));
+    return result.failure;
   });
 
-const deep = (n: number) => "<a>".repeat(n) + "x" + "</a>".repeat(n);
+const deep = (count: number) => "<a>".repeat(count) + "x" + "</a>".repeat(count);
 
 describe("resource limits", () => {
   it.effect("100,000 levels of nesting: a typed failure, not a stack overflow", () =>
     Effect.gen(function* () {
-      const e = yield* limitFailure(Xml.parse(deep(100_000)));
-      expect(e.limit).toBe("maxDepth");
-      expect(e.max).toBe(Limits.defaultLimits.maxDepth);
-      expect(some(e.position)).toEqual({ offset: 3072, line: 1, column: 3073 });
+      const limitExceeded = yield* limitFailure(Xml.parse(deep(100_000)));
+      expect(limitExceeded.limit).toBe("maxDepth");
+      expect(limitExceeded.max).toBe(Limits.defaultLimits.maxDepth);
+      expect(some(limitExceeded.position)).toEqual({ offset: 3072, line: 1, column: 3073 });
     }),
   );
 
   it.effect("100,000 levels while streaming", () =>
     Effect.gen(function* () {
       const chunks = splitEvery(deep(100_000), 4096);
-      const e = yield* limitFailure(Stream.fromIterable(chunks).pipe(Xml.parseStream()));
-      expect(e.limit).toBe("maxDepth");
+      const limitExceeded = yield* limitFailure(
+        Stream.fromIterable(chunks).pipe(Xml.parseStream()),
+      );
+      expect(limitExceeded.limit).toBe("maxDepth");
     }),
   );
 
@@ -90,9 +93,9 @@ describe("resource limits", () => {
 
   it.effect("a huge attribute list", () =>
     Effect.gen(function* () {
-      const attrs = Array.from({ length: 100_000 }, (_, i) => ` a${i}="v"`).join("");
-      const e = yield* limitFailure(Xml.parse(`<a${attrs}/>`));
-      expect(e.limit).toBe("maxAttributes");
+      const attrs = Array.from({ length: 100_000 }, (_, index) => ` a${index}="v"`).join("");
+      const limitExceeded = yield* limitFailure(Xml.parse(`<a${attrs}/>`));
+      expect(limitExceeded.limit).toBe("maxAttributes");
     }),
   );
 
@@ -112,10 +115,10 @@ describe("resource limits", () => {
 
   it.effect("text longer than maxTextLength", () =>
     Effect.gen(function* () {
-      const e = yield* limitFailure(
+      const limitExceeded = yield* limitFailure(
         Xml.parse(`<a>${"x".repeat(2000)}</a>`, { limits: { maxTextLength: 1000 } }),
       );
-      expect(e.limit).toBe("maxTextLength");
+      expect(limitExceeded.limit).toBe("maxTextLength");
     }),
   );
 
@@ -136,10 +139,10 @@ describe("resource limits", () => {
           ),
         ),
       );
-      const e = yield* limitFailure(
+      const limitExceeded = yield* limitFailure(
         chunks.pipe(Xml.parseStream({ limits: { maxTextLength: 50_000 } })),
       );
-      expect(e.limit).toBe("maxTextLength");
+      expect(limitExceeded.limit).toBe("maxTextLength");
       expect(pulled).toBeLessThan(10_000);
     }),
   );
@@ -159,12 +162,12 @@ describe("resource limits", () => {
 
   it.effect("limits apply to the SAX stream", () =>
     Effect.gen(function* () {
-      const e = yield* limitFailure(
+      const limitExceeded = yield* limitFailure(
         Sax.tokenizeString(`<a b="1" c="2"/>`, { limits: { maxAttributes: 1 } }).pipe(
           Stream.runDrain,
         ),
       );
-      expect(e.limit).toBe("maxAttributes");
+      expect(limitExceeded.limit).toBe("maxAttributes");
     }),
   );
 
@@ -205,9 +208,9 @@ describe("Limits.CurrentLimits", () => {
     ["Html.buildFragment", Html.buildFragment(Sax.tokenizeString(divs, { mode: "html" }))],
   ] as const)("%s reads the limits an application provides", ([, effect]) =>
     Effect.gen(function* () {
-      const e = yield* limitFailure(effect.pipe(shallow));
-      expect(e.limit).toBe("maxDepth");
-      expect(e.max).toBe(3);
+      const limitExceeded = yield* limitFailure(effect.pipe(shallow));
+      expect(limitExceeded.limit).toBe("maxDepth");
+      expect(limitExceeded.max).toBe(3);
     }),
   );
 
@@ -248,7 +251,7 @@ describe("Limits.CurrentLimits", () => {
         Xml.parse(deep(5), { limits: { maxDepth: 10 } }).pipe(shallow),
       );
       expect(Result.isSuccess(fine)).toBe(true);
-      const e = yield* limitFailure(
+      const limitExceeded = yield* limitFailure(
         Xml.parse(`<a x="1" y="2"/>`, { limits: { maxDepth: 10 } }).pipe(
           Effect.provideService(Limits.CurrentLimits, {
             ...Limits.defaultLimits,
@@ -256,7 +259,7 @@ describe("Limits.CurrentLimits", () => {
           }),
         ),
       );
-      expect(e.limit).toBe("maxAttributes");
+      expect(limitExceeded.limit).toBe("maxAttributes");
     }),
   );
 

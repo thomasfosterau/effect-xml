@@ -89,39 +89,40 @@ const BANG = 33;
 const QUESTION = 63;
 
 /** Whitespace as the tag grammars skip it (`\r` never reaches a pass). */
-const isWs = (c: number): boolean => c === 32 || c === 10 || c === 9 || c === 12;
+const isWs = (code: number): boolean => code === 32 || code === 10 || code === 9 || code === 12;
 
 /** Characters that end a name: whitespace, `/`, `>` and `=`. */
 const DELIMITERS = /*#__PURE__*/ (() => {
-  const t = new Uint8Array(128);
-  for (const c of [32, 10, 9, 12, SLASH, GT, EQ]) t[c] = 1;
-  return t;
+  const bytes = new Uint8Array(128);
+  for (const code of [32, 10, 9, 12, SLASH, GT, EQ]) bytes[code] = 1;
+  return bytes;
 })();
 
-/** Does `c` end a name (a delimiter, or the end of the input)? */
-const endsName = (c: number): boolean => (c < 128 && DELIMITERS[c] === 1) || Number.isNaN(c);
+/** Does `code` end a name (a delimiter, or the end of the input)? */
+const endsName = (code: number): boolean =>
+  (code < 128 && DELIMITERS[code] === 1) || Number.isNaN(code);
 
 /**
- * Decode the predefined and numeric references in `s`, leaving any other
+ * Decode the predefined and numeric references in `text`, leaving any other
  * `&` as it is.
  */
-const decodeLeniently = (s: string, entities: Record<string, string>): string => {
-  let i = s.indexOf("&");
-  if (i === -1) return s;
+const decodeLeniently = (text: string, entities: Record<string, string>): string => {
+  let found = text.indexOf("&");
+  if (found === -1) return text;
   const ref: Ref = { end: 0 };
   let out = "";
   let last = 0;
-  for (; i !== -1; i = s.indexOf("&", i + 1)) {
+  for (; found !== -1; found = text.indexOf("&", found + 1)) {
     const decoded =
-      s.charCodeAt(i + 1) === 35 /* # */
-        ? numericReference(s, i, ref)
-        : namedReference(s, i, entities, ref);
+      text.charCodeAt(found + 1) === 35 /* # */
+        ? numericReference(text, found, ref)
+        : namedReference(text, found, entities, ref);
     if (decoded === undefined) continue;
-    out += s.slice(last, i) + decoded;
+    out += text.slice(last, found) + decoded;
     last = ref.end;
-    i = ref.end - 1;
+    found = ref.end - 1;
   }
-  return out + s.slice(last);
+  return out + text.slice(last);
 };
 
 /** A lenient pass's failure to read markup at `at`. */
@@ -152,33 +153,36 @@ class Pass {
 
   run(): SaxError | null {
     const { input } = this;
-    const n = input.length;
-    let i = 0;
-    while (i < n) {
-      const lt = input.indexOf("<", i);
-      const to = lt === -1 ? n : lt;
-      if (to > i) {
-        const failure = this.text(i, to);
+    const count = input.length;
+    let index = 0;
+    while (index < count) {
+      const lt = input.indexOf("<", index);
+      const to = lt === -1 ? count : lt;
+      if (to > index) {
+        const failure = this.text(index, to);
         if (failure !== null) return failure;
       }
       if (lt === -1) return null;
       const next = this.markup(lt);
       if (next < 0) return this.failure;
-      i = next;
+      index = next;
     }
     return null;
   }
 
   /** The text `input[i, to)`, its references decoded, to the visitor. */
-  private text(i: number, to: number): SaxError | null {
+  private text(index: number, to: number): SaxError | null {
     const { input } = this;
     // The next `&`, searched for once per occurrence rather than per run.
-    if (this.amp < i) {
-      const amp = input.indexOf("&", i);
+    if (this.amp < index) {
+      const amp = input.indexOf("&", index);
       this.amp = amp === -1 ? input.length : amp;
     }
-    const raw = input.slice(i, to);
-    return this.visitor.text(this.amp < to ? decodeLeniently(raw, this.options.entities) : raw, i);
+    const raw = input.slice(index, to);
+    return this.visitor.text(
+      this.amp < to ? decodeLeniently(raw, this.options.entities) : raw,
+      index,
+    );
   }
 
   /** Where the next `&` is (from where it was last looked for), or the input's length. */
@@ -194,10 +198,10 @@ class Pass {
 
   /** The markup at `lt` (a `<`): where it ends, or -1 with {@link failure} set. */
   private markup(lt: number): number {
-    const c = this.input.charCodeAt(lt + 1);
-    if (c === SLASH) return this.endTag(lt);
-    if (c === BANG) return this.bang(lt);
-    if (c === QUESTION) return this.question(lt);
+    const code = this.input.charCodeAt(lt + 1);
+    if (code === SLASH) return this.endTag(lt);
+    if (code === BANG) return this.bang(lt);
+    if (code === QUESTION) return this.question(lt);
     return this.startTag(lt);
   }
 
@@ -207,34 +211,34 @@ class Pass {
 
   private endTag(lt: number): number {
     const { input } = this;
-    let i = lt + 2;
-    while (!endsName(input.charCodeAt(i))) i++;
-    const name = input.slice(lt + 2, i);
-    while (isWs(input.charCodeAt(i))) i++;
-    if (name === "" || input.charCodeAt(i) !== GT) {
-      return this.fail(unreadable(input, i, "reading an end tag"));
+    let sum = lt + 2;
+    while (!endsName(input.charCodeAt(sum))) sum++;
+    const name = input.slice(lt + 2, sum);
+    while (isWs(input.charCodeAt(sum))) sum++;
+    if (name === "" || input.charCodeAt(sum) !== GT) {
+      return this.fail(unreadable(input, sum, "reading an end tag"));
     }
     if (this.depth > 0) this.depth--;
-    return this.step(this.visitor.end(name, lt), i + 1);
+    return this.step(this.visitor.end(name, lt), sum + 1);
   }
 
   private startTag(lt: number): number {
     const { input } = this;
-    let i = lt + 1;
-    while (!endsName(input.charCodeAt(i))) i++;
-    const name = input.slice(lt + 1, i);
-    if (name === "") return this.fail(unreadable(input, i, "reading a start tag"));
+    let sum = lt + 1;
+    while (!endsName(input.charCodeAt(sum))) sum++;
+    const name = input.slice(lt + 1, sum);
+    if (name === "") return this.fail(unreadable(input, sum, "reading a start tag"));
     let count = 0;
     for (;;) {
-      while (isWs(input.charCodeAt(i))) i++;
-      const c = input.charCodeAt(i);
-      if (c === GT || (c === SLASH && input.charCodeAt(i + 1) === GT)) {
-        return this.opened(name, count, c === SLASH, lt, i);
+      while (isWs(input.charCodeAt(sum))) sum++;
+      const code = input.charCodeAt(sum);
+      if (code === GT || (code === SLASH && input.charCodeAt(sum + 1) === GT)) {
+        return this.opened(name, count, code === SLASH, lt, sum);
       }
-      const after = this.attribute(i, count);
+      const after = this.attribute(sum, count);
       if (after < 0) return -1;
       count++;
-      i = after;
+      sum = after;
     }
   }
 
@@ -257,31 +261,31 @@ class Pass {
     return this.step(failure, selfClosing ? close + 2 : close + 1);
   }
 
-  /** The attribute at `i`, as attribute `k` of the tag: where it ends, or -1. */
-  private attribute(start: number, k: number): number {
+  /** The attribute at `i`, as attribute `position` of the tag: where it ends, or -1. */
+  private attribute(start: number, position: number): number {
     const { input, attributes } = this;
-    let i = start;
-    while (!endsName(input.charCodeAt(i))) i++;
-    const name = input.slice(start, i);
-    while (isWs(input.charCodeAt(i))) i++;
-    if (name === "" || input.charCodeAt(i) !== EQ) {
-      return this.fail(unreadable(input, i, "reading an attribute"));
+    let currentStart = start;
+    while (!endsName(input.charCodeAt(currentStart))) currentStart++;
+    const name = input.slice(start, currentStart);
+    while (isWs(input.charCodeAt(currentStart))) currentStart++;
+    if (name === "" || input.charCodeAt(currentStart) !== EQ) {
+      return this.fail(unreadable(input, currentStart, "reading an attribute"));
     }
-    i++;
-    while (isWs(input.charCodeAt(i))) i++;
-    const quote = input.charCodeAt(i);
+    currentStart++;
+    while (isWs(input.charCodeAt(currentStart))) currentStart++;
+    const quote = input.charCodeAt(currentStart);
     if (quote !== QUOT && quote !== APOS) {
-      return this.fail(unreadable(input, i, "reading an attribute value"));
+      return this.fail(unreadable(input, currentStart, "reading an attribute value"));
     }
-    const close = this.valueEnd(i + 1, quote);
+    const close = this.valueEnd(currentStart + 1, quote);
     if (close >= input.length) {
       return this.fail(unreadable(input, close, "reading an attribute value"));
     }
-    attributes.names[k] = name;
-    const raw = input.slice(i + 1, close);
+    attributes.names[position] = name;
+    const raw = input.slice(currentStart + 1, close);
     // Literal whitespace is a space (§3.3.3), then references are decoded.
     const value = this.spaced ? raw.replace(/[\t\n]/g, " ") : raw;
-    attributes.values[k] = this.refs ? decodeLeniently(value, this.options.entities) : value;
+    attributes.values[position] = this.refs ? decodeLeniently(value, this.options.entities) : value;
     return close + 1;
   }
 
@@ -294,14 +298,14 @@ class Pass {
     const { input } = this;
     this.spaced = false;
     this.refs = false;
-    let i = from;
-    for (; i < input.length; i++) {
-      const c = input.charCodeAt(i);
-      if (c === quote) return i;
-      if (c === 9 || c === 10) this.spaced = true;
-      else if (c === 38 /* & */) this.refs = true;
+    let currentFrom = from;
+    for (; currentFrom < input.length; currentFrom++) {
+      const code = input.charCodeAt(currentFrom);
+      if (code === quote) return currentFrom;
+      if (code === 9 || code === 10) this.spaced = true;
+      else if (code === 38 /* & */) this.refs = true;
     }
-    return i;
+    return currentFrom;
   }
 
   /** `<!--…-->`, `<![CDATA[…]]>` or the DOCTYPE. */
@@ -326,17 +330,17 @@ class Pass {
   private question(lt: number): number {
     const { input } = this;
     if (input.startsWith("<?xml", lt)) {
-      const c = input.charCodeAt(lt + 5);
-      if (isWs(c) || c === QUESTION) return this.declaration(lt);
+      const code = input.charCodeAt(lt + 5);
+      if (isWs(code) || code === QUESTION) return this.declaration(lt);
     }
-    let i = lt + 2;
-    while (!endsName(input.charCodeAt(i)) && input.charCodeAt(i) !== QUESTION) i++;
-    const target = input.slice(lt + 2, i);
-    let from = i;
+    let sum = lt + 2;
+    while (!endsName(input.charCodeAt(sum)) && input.charCodeAt(sum) !== QUESTION) sum++;
+    const target = input.slice(lt + 2, sum);
+    let from = sum;
     while (isWs(input.charCodeAt(from))) from++;
     const close = input.indexOf("?>", from);
     if (target === "" || close === -1) {
-      return this.fail(unreadable(input, i, "reading a processing instruction"));
+      return this.fail(unreadable(input, sum, "reading a processing instruction"));
     }
     return this.step(this.visitor.pi(target, input.slice(from, close), lt), close + 2);
   }
@@ -386,11 +390,11 @@ export const policy = (
 const NO_ATTRIBUTES: ReadonlyArray<Attribute> = [];
 
 /** One lenient attribute as a SAX attribute, without positions. */
-const attribute = (attributes: Attributes, k: number): Attribute => ({
+const attribute = (attributes: Attributes, position: number): Attribute => ({
   // SAFETY: lenient reading (`strict: false`) does not check names: the
   // caller has asked for whatever the document spells.
-  name: unsafeAttrName(attributes.names[k] ?? ""),
-  value: attributes.values[k] ?? "",
+  name: unsafeAttrName(attributes.names[position] ?? ""),
+  value: attributes.values[position] ?? "",
   span: NO_SPAN,
 });
 
@@ -400,9 +404,9 @@ const attributeList = (attributes: Attributes, count: number): ReadonlyArray<Att
     ? [attribute(attributes, 0)]
     : count === 2
       ? [attribute(attributes, 0), attribute(attributes, 1)]
-      : Array.from({ length: count }, (_, k) => attribute(attributes, k));
+      : Array.from({ length: count }, (_, index) => attribute(attributes, index));
 
-/** Hands what a lenient pass reads to `f` as SAX events, without positions, until it fails. */
+/** Hands what a lenient pass reads to `transform` as SAX events, without positions, until it fails. */
 class SaxVisitor implements Visitor {
   private readonly f: (event: SaxEvent, position: () => Position) => SaxError | null;
   private readonly opts: ResolvedOptions;
@@ -437,8 +441,8 @@ class SaxVisitor implements Visitor {
       lines.record(raw, 0);
       return lines;
     }
-    for (let r = raw.indexOf("\r\n"); r !== -1; r = raw.indexOf("\r\n", r + 2)) {
-      this.crlf.push(r - this.crlf.length);
+    for (let row = raw.indexOf("\r\n"); row !== -1; row = raw.indexOf("\r\n", row + 2)) {
+      this.crlf.push(row - this.crlf.length);
     }
     lines.record(raw.replace(/\r\n?/g, "\n"), 0);
     return lines;
@@ -455,12 +459,12 @@ class SaxVisitor implements Visitor {
 
   constructor(
     input: string,
-    f: (event: SaxEvent, position: () => Position) => SaxError | null,
+    transform: (event: SaxEvent, position: () => Position) => SaxError | null,
     opts: ResolvedOptions,
     reuse: boolean,
   ) {
     this.input = input;
-    this.f = f;
+    this.f = transform;
     this.opts = opts;
     this.reused = reuse ? new Reused() : undefined;
   }
@@ -473,14 +477,15 @@ class SaxVisitor implements Visitor {
     selfClosing: boolean,
     at: number,
   ): SaxError | null {
-    for (let k = 0; k < count; k++) {
-      const a = reused.attributes[k];
-      const n = unsafeAttrName(attributes.names[k] ?? "");
-      const v = attributes.values[k] ?? "";
-      if (a === undefined) reused.attributes[k] = { name: n, value: v, span: NO_SPAN };
+    for (let position = 0; position < count; position++) {
+      const writable = reused.attributes[position];
+      const attrName = unsafeAttrName(attributes.names[position] ?? "");
+      const value = attributes.values[position] ?? "";
+      if (writable === undefined)
+        reused.attributes[position] = { name: attrName, value, span: NO_SPAN };
       else {
-        a.name = n;
-        a.value = v;
+        writable.name = attrName;
+        writable.value = value;
       }
     }
     const ev = reused.start;
@@ -556,26 +561,26 @@ class SaxVisitor implements Visitor {
 /** `Sax.forEach` with `strict: false`, over complete text. */
 export const forEachLeniently = (
   input: string,
-  f: (event: SaxEvent, position: () => Position) => void,
+  transform: (event: SaxEvent, position: () => Position) => void,
   opts: ResolvedOptions,
 ): SaxError | null =>
   readEventsLeniently(
     input,
     (event, position) => {
-      f(event, position);
+      transform(event, position);
       return null;
     },
     opts,
   );
 
 /**
- * The SAX events of complete text, read leniently, to `f` until it returns a
- * failure. With `reuse`, `f` must be done with each start and end tag's event
+ * The SAX events of complete text, read leniently, to `transform` until it returns a
+ * failure. With `reuse`, `transform` must be done with each start and end tag's event
  * before it returns (see `LexerOptions.reuse`).
  */
 export const readEventsLeniently = (
   input: string,
-  f: (event: SaxEvent, position: () => Position) => SaxError | null,
+  transform: (event: SaxEvent, position: () => Position) => SaxError | null,
   opts: ResolvedOptions,
   reuse = false,
-): SaxError | null => readLeniently(input, new SaxVisitor(input, f, opts, reuse), opts);
+): SaxError | null => readLeniently(input, new SaxVisitor(input, transform, opts, reuse), opts);

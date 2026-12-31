@@ -13,11 +13,11 @@ import { InvalidEntity, LimitExceeded, type LexError } from "../Error.ts";
 import type { Position, Span } from "../Position.ts";
 import { collapse, type Dtd } from "./dtd.ts";
 import type { ExpansionFailure } from "./entities.ts";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import {
   isDoctypeEvent,
   isEndElementEvent,
@@ -40,7 +40,7 @@ interface Expansion {
 
 const withSpan = (ev: LexEvent, span: Span): LexEvent =>
   isStartElementEvent(ev)
-    ? { ...ev, span, attributes: ev.attributes.map((a) => ({ ...a, span })) }
+    ? { ...ev, span, attributes: ev.attributes.map((attribute) => ({ ...attribute, span })) }
     : { ...ev, span };
 
 export class Expander {
@@ -85,7 +85,7 @@ export class Expander {
     span: Span,
     error: Extract<LexOutput, { _tag: "Fault" }>["error"],
   ): Failure {
-    return P.isTagged(error, "LimitExceeded")
+    return Predicate.isTagged(error, "LimitExceeded")
       ? new LimitExceeded({
           limit: error.limit,
           max: error.max,
@@ -111,7 +111,7 @@ export class Expander {
     }
     const before = this.dtd.spent;
     const value = this.dtd.replacement(name, stack);
-    if (!P.isString(value)) return this.fail(name, span, value);
+    if (!Predicate.isString(value)) return this.fail(name, span, value);
     const lexer = new Lexer({
       mode: "xml",
       entities: this.entities,
@@ -127,19 +127,20 @@ export class Expander {
     /** The start tags not yet closed, innermost last. */
     const open: Array<Extract<LexEvent, { _tag: "StartElement" }>> = [];
     /** Take one output of the replacement text; a failure ends the expansion. */
-    const take = (o: LexOutput): Failure | null => {
-      if (isFault(o)) return this.inside(name, span, o.error);
-      if (isEntityReferenceEvent(o)) {
-        const inner = this.get(o.name, [...stack, name], span);
+    const take = (lexOutput: LexOutput): Failure | null => {
+      if (isFault(lexOutput)) return this.inside(name, span, lexOutput.error);
+      if (isEntityReferenceEvent(lexOutput)) {
+        const inner = this.get(lexOutput.name, [...stack, name], span);
         if (!("events" in inner)) return inner;
         events.push(...inner.events);
         return null;
       }
-      if (isDoctypeEvent(o) || isXmlDeclarationEvent(o)) return this.declaration(name, span);
-      if (isStartElementEvent(o) && !o.selfClosing) open.push(o);
-      else if (isEndElementEvent(o) && open.pop() === undefined)
+      if (isDoctypeEvent(lexOutput) || isXmlDeclarationEvent(lexOutput))
+        return this.declaration(name, span);
+      if (isStartElementEvent(lexOutput) && !lexOutput.selfClosing) open.push(lexOutput);
+      else if (isEndElementEvent(lexOutput) && open.pop() === undefined)
         return this.recover ? null : unbalanced();
-      events.push(o);
+      events.push(lexOutput);
       return null;
     };
     // The replacement text is lexed in full first (its tokens don't depend on
@@ -147,15 +148,15 @@ export class Expander {
     // few stack frames per nesting level, so deep chains reach their depth
     // limit rather than overflow the stack.
     let failure: Failure | null = null;
-    outputs.every((o) => {
-      failure = take(o);
+    outputs.every((output) => {
+      failure = take(output);
       return failure === null;
     });
     if (failure !== null) return failure;
-    if (Arr.isReadonlyArrayNonEmpty(open)) {
+    if (Array.isReadonlyArrayNonEmpty(open)) {
       if (!this.recover) return unbalanced();
       events.push(
-        ...Arr.map(Arr.reverse(open), (start): LexEvent => ({
+        ...Array.map(Array.reverse(open), (start): LexEvent => ({
           _tag: "EndElement",
           name: start.name,
           span: start.span,
@@ -180,20 +181,22 @@ export const applyDefaults = (
 ): LexOutput => {
   const decls = dtd.attributes(ev.name);
   if (decls === undefined) return ev;
-  const present = Arr.reduce(ev.attributes, MutableHashSet.empty<string>(), (names, a) =>
-    MutableHashSet.add(names, a.name),
+  const present = Array.reduce(ev.attributes, MutableHashSet.empty<string>(), (names, attribute) =>
+    MutableHashSet.add(names, attribute.name),
   );
-  const attributes = ev.attributes.map((a) => {
-    const decl = MutableHashMap.get(decls, a.name);
-    return Option.isSome(decl) && decl.value.tokenized ? { ...a, value: collapse(a.value) } : a;
+  const attributes = ev.attributes.map((attribute) => {
+    const decl = MutableHashMap.get(decls, attribute.name);
+    return Option.isSome(decl) && decl.value.tokenized
+      ? { ...attribute, value: collapse(attribute.value) }
+      : attribute;
   });
   // Each declared default the element lacks, in declaration order (the first
   // declaration of a name wins).
   let charge = 0;
-  MutableHashMap.forEach(decls, (d) => {
-    if (d.value === null || MutableHashSet.has(present, d.name)) return;
-    charge += d.charge;
-    attributes.push({ name: unsafeAttrName(d.name), value: d.value, span: ev.span });
+  MutableHashMap.forEach(decls, (decl) => {
+    if (decl.value === null || MutableHashSet.has(present, decl.name)) return;
+    charge += decl.charge;
+    attributes.push({ name: unsafeAttrName(decl.name), value: decl.value, span: ev.span });
   });
   const limit = charge === 0 ? undefined : dtd.charge(charge)?.limit;
   return limit === undefined

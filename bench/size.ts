@@ -17,7 +17,7 @@
  * the reason in the PR.
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -83,11 +83,11 @@ class OverBudget extends Schema.TaggedError<OverBudget, { readonly brand: unique
 }
 
 /** `c`'s program bundled and minified, peers left external. */
-const bundle = (c: Case): Effect.Effect<string, BundleFailed> =>
+const bundle = (current: Case): Effect.Effect<string, BundleFailed> =>
   Effect.tryPromise({
     try: () =>
       build({
-        stdin: { contents: c.source, resolveDir: root, loader: "js" },
+        stdin: { contents: current.source, resolveDir: root, loader: "js" },
         bundle: true,
         minify: true,
         write: false,
@@ -96,30 +96,33 @@ const bundle = (c: Case): Effect.Effect<string, BundleFailed> =>
         external: ["effect", "@thomasfosterau/effect-parse"],
         logLevel: "error",
       }),
-    catch: (cause) => new BundleFailed({ case: c.name, cause }),
-  }).pipe(Effect.map((result) => Arr.map(result.outputFiles, (file) => file.text).join("")));
+    catch: (cause) => new BundleFailed({ case: current.name, cause }),
+  }).pipe(Effect.map((result) => Array.map(result.outputFiles, (file) => file.text).join("")));
 
 /** What is wrong with `c`'s bundle, if anything. */
-const problemsOf = (c: Case, output: string): Array<string> => [
-  ...(output.length > c.budget ? [`${output.length} bytes, over its ${c.budget}-byte budget`] : []),
-  ...c.excludes
+const problemsOf = (current: Case, output: string): Array<string> => [
+  ...(output.length > current.budget
+    ? [`${output.length} bytes, over its ${current.budget}-byte budget`]
+    : []),
+  ...current.excludes
     .filter((marker) => output.includes(markers[marker]))
     .map((marker) => `contains ${marker} code (\`${markers[marker]}\`)`),
 ];
 
-/** Bundles `c`, prints its size and returns its problems. */
-const check = (c: Case) =>
+/** Bundles `current`, prints its size and returns its problems. */
+const check = (current: Case) =>
   Effect.gen(function* () {
-    const output = yield* bundle(c);
-    const problems = problemsOf(c, output);
-    const status = Arr.isArrayEmpty(problems) ? "ok  " : "FAIL";
-    yield* Console.log(`${status} ${c.name}: ${output.length} / ${c.budget} bytes`);
-    return problems.map((p) => `${c.name}: ${p}`);
+    const output = yield* bundle(current);
+    const problems = problemsOf(current, output);
+    const status = Array.isArrayEmpty(problems) ? "ok  " : "FAIL";
+    yield* Console.log(`${status} ${current.name}: ${output.length} / ${current.budget} bytes`);
+
+    return problems.map((problem) => `${current.name}: ${problem}`);
   });
 
 const main = Effect.fn("size")(function* () {
   const failures = (yield* Effect.forEach(cases, check, { concurrency: 1 })).flat();
-  return yield* Arr.match(failures, {
+  return yield* Array.match(failures, {
     onEmpty: () => Effect.void,
     onNonEmpty: (problems) =>
       Console.error(problems.join("\n")).pipe(

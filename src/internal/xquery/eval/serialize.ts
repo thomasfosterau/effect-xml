@@ -17,13 +17,13 @@
  * `undeclare-prefixes`, `cdata-section-elements` and `suppress-indentation`
  * are accepted and ignored.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { isValidNCName, QName } from "../../../Name.ts";
@@ -120,56 +120,74 @@ type Value =
   | { readonly _tag: "qnames"; readonly value: ReadonlyArray<string> }
   | { readonly _tag: "map"; readonly value: HashMap.HashMap<string, string> };
 
-const clark = (q: QName): string => `{${uriOf(q) ?? ""}}${q.local}`;
+const clark = (qName: QName): string => `{${uriOf(qName) ?? ""}}${qName.local}`;
 
-const boolOf = (v: Value): boolean | undefined =>
-  Match.valueTags(v, {
-    boolean: (b) => b.value,
+const boolOf = (value: Value): boolean | undefined =>
+  Match.valueTags(value, {
+    boolean: (other) => other.value,
     string: () => undefined,
     qnames: () => undefined,
     map: () => undefined,
   });
 
-const stringOf = (v: Value): string | undefined =>
-  Match.valueTags(v, {
+const stringOf = (value: Value): string | undefined =>
+  Match.valueTags(value, {
     boolean: () => undefined,
-    string: (b) => b.value,
+    string: (other) => other.value,
     qnames: () => undefined,
     map: () => undefined,
   });
 
-const mapOf = (v: Value): HashMap.HashMap<string, string> | undefined =>
-  Match.valueTags(v, {
+const mapOf = (value: Value): HashMap.HashMap<string, string> | undefined =>
+  Match.valueTags(value, {
     boolean: () => undefined,
     string: () => undefined,
     qnames: () => undefined,
-    map: (m) => m.value,
+    map: (match) => match.value,
   });
 
 /** How each parameter that has an effect sets its value. */
 const SETTERS = /*#__PURE__*/ HashMap.make<
   ReadonlyArray<readonly [string, (params: Params, v: Value) => Params]>
 >(
-  ["method", (p, v) => ({ ...p, method: stringOf(v) ?? p.method })],
-  ["indent", (p, v) => ({ ...p, indent: boolOf(v) === true })],
-  ["omit-xml-declaration", (p, v) => ({ ...p, omitXmlDeclaration: boolOf(v) === true })],
-  ["standalone", (p, v) => ({ ...p, standalone: boolOf(v) })],
-  ["item-separator", (p, v) => ({ ...p, itemSeparator: stringOf(v) })],
-  ["encoding", (p, v) => ({ ...p, encoding: (stringOf(v) ?? p.encoding).toLowerCase() })],
-  ["version", (p, v) => ({ ...p, version: stringOf(v) ?? p.version })],
-  ["allow-duplicate-names", (p, v) => ({ ...p, allowDuplicateNames: boolOf(v) === true })],
+  ["method", (params, value) => ({ ...params, method: stringOf(value) ?? params.method })],
+  ["indent", (params, value) => ({ ...params, indent: boolOf(value) === true })],
+  [
+    "omit-xml-declaration",
+    (params, value) => ({ ...params, omitXmlDeclaration: boolOf(value) === true }),
+  ],
+  ["standalone", (params, value) => ({ ...params, standalone: boolOf(value) })],
+  ["item-separator", (params, value) => ({ ...params, itemSeparator: stringOf(value) })],
+  [
+    "encoding",
+    (params, value) => ({
+      ...params,
+      encoding: (stringOf(value) ?? params.encoding).toLowerCase(),
+    }),
+  ],
+  ["version", (params, value) => ({ ...params, version: stringOf(value) ?? params.version })],
+  [
+    "allow-duplicate-names",
+    (params, value) => ({ ...params, allowDuplicateNames: boolOf(value) === true }),
+  ],
   [
     "json-node-output-method",
-    (p, v) => ({ ...p, jsonNodeOutputMethod: stringOf(v) ?? p.jsonNodeOutputMethod }),
+    (params, value) => ({
+      ...params,
+      jsonNodeOutputMethod: stringOf(value) ?? params.jsonNodeOutputMethod,
+    }),
   ],
-  ["use-character-maps", (p, v) => ({ ...p, characterMaps: mapOf(v) ?? p.characterMaps })],
+  [
+    "use-character-maps",
+    (params, value) => ({ ...params, characterMaps: mapOf(value) ?? params.characterMaps }),
+  ],
 );
 
 /** Parameters with one parameter's value set; the parameters without an effect leave them as they are. */
-const withValue = (params: Params, name: string, v: Value): Params =>
+const withValue = (params: Params, name: string, value: Value): Params =>
   Option.match(HashMap.get(SETTERS, name), {
     onNone: () => params,
-    onSome: (set) => set(params, v),
+    onSome: (set) => set(params, value),
   });
 
 /** The method, checked: one this serializer has (`err:SEPM0016` otherwise). */
@@ -192,11 +210,12 @@ const converted = (
   name: string,
   offset: number,
 ): ReadonlyArray<AtomicValue> =>
-  values.map((a) => {
-    if (a.type === AtomicTypes.untypedAtomic) return castAtomic(a, target, undefined, offset);
-    if (derivesFrom(a.type, target)) return a;
-    if (target === AtomicTypes.decimal && isNumericType(a.type))
-      return castAtomic(a, target, undefined, offset);
+  values.map((value) => {
+    if (value.type === AtomicTypes.untypedAtomic)
+      return castAtomic(value, target, undefined, offset);
+    if (derivesFrom(value.type, target)) return value;
+    if (target === AtomicTypes.decimal && isNumericType(value.type))
+      return castAtomic(value, target, undefined, offset);
     return typeError(name, offset);
   });
 
@@ -214,24 +233,24 @@ const single = (
 
 /** `use-character-maps`: a map from single characters to strings. */
 const characterMapOf = (value: Sequence, offset: number): HashMap.HashMap<string, string> => {
-  const [m, extra] = value;
-  if (!(m instanceof MapItem) || extra !== undefined)
+  const [item, extra] = value;
+  if (!(item instanceof MapItem) || extra !== undefined)
     return typeError("use-character-maps", offset);
   return HashMap.fromIterable(
-    m.toEntries().map(([key, v]): readonly [string, string] => {
-      const [s, more] = v;
+    item.toEntries().map(([key, sequence]): readonly [string, string] => {
+      const [state, more] = sequence;
       if (!derivesFrom(key.type, AtomicTypes.string))
         return typeError("use-character-maps", offset);
       if (
-        !(s instanceof AtomicValue) ||
+        !(state instanceof AtomicValue) ||
         more !== undefined ||
-        !derivesFrom(s.type, AtomicTypes.string)
+        !derivesFrom(state.type, AtomicTypes.string)
       )
         return typeError("use-character-maps", offset);
       const character = String(key.value);
-      if (Arr.fromIterable(character).length !== 1)
+      if (Array.fromIterable(character).length !== 1)
         return raise("SEPM0016", `"${character}" is not a single character`, offset);
-      return [character, String(s.value)];
+      return [character, String(state.value)];
     }),
   );
 };
@@ -242,28 +261,31 @@ const mapValue = (name: string, kind: Kind, value: Sequence, offset: number): Va
   if (kind === "qnames")
     return {
       _tag: "qnames",
-      value: converted(atoms, AtomicTypes.QName, name, offset).map((a) =>
-        isQName(a.value) ? clark(a.value) : typeError(name, offset),
+      value: converted(atoms, AtomicTypes.QName, name, offset).map((innerAtomicValue) =>
+        isQName(innerAtomicValue.value) ? clark(innerAtomicValue.value) : typeError(name, offset),
       ),
     };
   if (kind === "boolean" || kind === "standalone") {
-    const a = single(
+    const singleResult = single(
       converted(atoms, AtomicTypes.boolean, name, offset),
       name,
       kind === "standalone",
       offset,
     );
-    return { _tag: "boolean", value: a === undefined ? undefined : a.value === true };
+    return {
+      _tag: "boolean",
+      value: singleResult === undefined ? undefined : singleResult.value === true,
+    };
   }
   const target = kind === "decimal" ? AtomicTypes.decimal : AtomicTypes.string;
-  const a = single(converted(atoms, target, name, offset), name, false, offset);
-  return { _tag: "string", value: a === undefined ? "" : atomicString(a) };
+  const atomicValue = single(converted(atoms, target, name, offset), name, false, offset);
+  return { _tag: "string", value: atomicValue === undefined ? "" : atomicString(atomicValue) };
 };
 
 /** The parameters an options map gives: entries in no namespace, by name; others are ignored. */
 export const paramsFromMap = (map: MapItem, offset: number): Params =>
   checked(
-    Arr.reduce(map.toEntries(), defaults, (params, [key, value]) => {
+    Array.reduce(map.toEntries(), defaults, (params, [key, value]) => {
       // QName keys are vendor parameters (in a namespace), never the standard ones.
       const name = derivesFrom(key.type, AtomicTypes.string) ? String(key.value) : undefined;
       if (name === undefined) return params;
@@ -306,7 +328,7 @@ const elementQName = (lexical: string, element: XdmNode, offset: number): string
   if (colon < 0) return `{}${local}`;
   const prefix = lexical.slice(0, colon);
   const uri = element.namespaces.find((ns) =>
-    Option.exists(ns.name, (q) => q.local === prefix),
+    Option.exists(ns.name, (qName) => qName.local === prefix),
   )?.stringValue;
   return uri === undefined
     ? structureError(`the prefix "${prefix}" is not bound`, offset)
@@ -315,68 +337,69 @@ const elementQName = (lexical: string, element: XdmNode, offset: number): string
 
 /** A parameter element's `value`, as the parameter's type reads it. */
 const elementValue = (kind: Kind, raw: string, element: XdmNode, offset: number): Value => {
-  const v = raw.trim();
+  const trimText = raw.trim();
   if (kind === "boolean" || kind === "standalone") {
-    if (kind === "standalone" && v === "omit") return { _tag: "boolean", value: undefined };
-    return Option.match(HashMap.get(BOOLEANS, v), {
+    if (kind === "standalone" && trimText === "omit") return { _tag: "boolean", value: undefined };
+    return Option.match(HashMap.get(BOOLEANS, trimText), {
       onNone: () => structureError(`"${raw}" is not yes or no`, offset),
-      onSome: (b) => ({ _tag: "boolean", value: b }),
+      onSome: (flag) => ({ _tag: "boolean", value: flag }),
     });
   }
   if (kind === "qnames")
     return {
       _tag: "qnames",
-      value: v
+      value: trimText
         .split(/\s+/)
-        .filter((s) => s !== "")
-        .map((s) => elementQName(s, element, offset)),
+        .filter((part) => part !== "")
+        .map((part) => elementQName(part, element, offset)),
     };
-  return { _tag: "string", value: kind === "decimal" ? v : raw };
+  return { _tag: "string", value: kind === "decimal" ? trimText : raw };
 };
 
 /** `use-character-maps` as elements: `output:character-map` children with `character` and `map-string`. */
 const characterMapElements = (element: XdmNode, offset: number): Value => {
-  if (!Arr.isReadonlyArrayEmpty(attributesOf(element)))
+  if (!Array.isReadonlyArrayEmpty(attributesOf(element)))
     return structureError("use-character-maps has attributes", offset);
   const entries = element.children
-    .filter((c) => c.kind === "element")
-    .map((c): readonly [string, string] => {
-      const q = qnameOf(c);
-      const attrs = attributesOf(c);
+    .filter((child) => child.kind === "element")
+    .map((child): readonly [string, string] => {
+      const qName = qnameOf(child);
+      const attrs = attributesOf(child);
       const attr = (local: string) =>
         attrs.find(
-          (a) =>
-            qnameOf(a)?.local === local && Option.isNone(qnameOf(a)?.namespace ?? Option.none()),
+          (xdmNode) =>
+            qnameOf(xdmNode)?.local === local &&
+            Option.isNone(qnameOf(xdmNode)?.namespace ?? Option.none()),
         )?.stringValue;
       const character = attr("character");
       const mapped = attr("map-string");
       if (
-        q === undefined ||
-        !Option.contains(q.namespace, OUTPUT_NAMESPACE) ||
-        q.local !== "character-map" ||
+        qName === undefined ||
+        !Option.contains(qName.namespace, OUTPUT_NAMESPACE) ||
+        qName.local !== "character-map" ||
         attrs.length !== 2 ||
         character === undefined ||
         mapped === undefined ||
-        Arr.fromIterable(character).length !== 1
+        Array.fromIterable(character).length !== 1
       )
         return structureError("an invalid character-map", offset);
       return [character, mapped];
     });
-  const characters = entries.map(([c]) => c);
-  if (characters.some((c, i) => characters.indexOf(c) !== i))
+  const characters = entries.map(([character]) => character);
+  if (characters.some((character, index) => characters.indexOf(character) !== index))
     return raise("SEPM0018", "a character is mapped twice", offset);
   return { _tag: "map", value: HashMap.fromIterable(entries) };
 };
 
 /** One child of the parameters element: its parameter's name and value, or `undefined` for a vendor one. */
 const elementParam = (child: XdmNode, offset: number): readonly [string, Value] | undefined => {
-  const q = qnameOf(child);
-  if (q === undefined || Option.isNone(q.namespace))
+  const qName = qnameOf(child);
+  if (qName === undefined || Option.isNone(qName.namespace))
     return structureError("a parameter element in no namespace", offset);
-  if (!Option.contains(q.namespace, OUTPUT_NAMESPACE)) return undefined;
-  const kind = Option.getOrUndefined(HashMap.get(KINDS, q.local));
-  if (kind === undefined) return structureError(`unknown parameter ${q.local}`, offset);
-  if (kind === "map") return [q.local, characterMapElements(child, offset)];
+  if (!Option.contains(qName.namespace, OUTPUT_NAMESPACE)) return undefined;
+  const kind = Option.getOrUndefined(HashMap.get(KINDS, qName.local));
+  if (kind === undefined) return structureError(`unknown parameter ${qName.local}`, offset);
+  if (kind === "map") return [qName.local, characterMapElements(child, offset)];
   const attrs = attributesOf(child);
   const [value] = attrs;
   if (
@@ -385,32 +408,34 @@ const elementParam = (child: XdmNode, offset: number): readonly [string, Value] 
     qnameOf(value)?.local !== "value" ||
     Option.isSome(qnameOf(value)?.namespace ?? Option.none())
   )
-    return structureError(`the parameter ${q.local} must have one value attribute`, offset);
-  return [q.local, elementValue(kind, value.stringValue, child, offset)];
+    return structureError(`the parameter ${qName.local} must have one value attribute`, offset);
+  return [qName.local, elementValue(kind, value.stringValue, child, offset)];
 };
 
 /** The parameters an `output:serialization-parameters` element gives (`err:XPTY0004` for any other element). */
 export const paramsFromElement = (element: XdmNode, offset: number): Params => {
-  const q = qnameOf(element);
+  const qName = qnameOf(element);
   if (
     element.kind !== "element" ||
-    q === undefined ||
-    !Option.contains(q.namespace, OUTPUT_NAMESPACE) ||
-    q.local !== "serialization-parameters"
+    qName === undefined ||
+    !Option.contains(qName.namespace, OUTPUT_NAMESPACE) ||
+    qName.local !== "serialization-parameters"
   )
     return raise(
       "XPTY0004",
       "the parameters are not an output:serialization-parameters element",
       offset,
     );
-  if (!Arr.isReadonlyArrayEmpty(attributesOf(element)))
+  if (!Array.isReadonlyArrayEmpty(attributesOf(element)))
     return structureError("the parameters element has attributes", offset);
-  const children = element.children.filter((c) => c.kind === "element");
-  const names = children.map((c) => Option.match(c.name, { onNone: () => "", onSome: clark }));
-  if (names.some((n, i) => names.indexOf(n) !== i))
+  const children = element.children.filter((child) => child.kind === "element");
+  const names = children.map((child) =>
+    Option.match(child.name, { onNone: () => "", onSome: clark }),
+  );
+  if (names.some((name, index) => names.indexOf(name) !== index))
     return raise("SEPM0019", "a serialization parameter is given twice", offset);
   return checked(
-    Arr.reduce(children, defaults, (params, child) => {
+    Array.reduce(children, defaults, (params, child) => {
       const param = elementParam(child, offset);
       return param === undefined ? params : withValue(params, param[0], param[1]);
     }),
@@ -428,18 +453,20 @@ const notSerializable = (what: string, offset: number): never =>
 /** The DOM a node stands for, for the writer: a text node's data as a text node. */
 const domOf = (node: XdmNode, offset: number): XmlNode | XmlDocument => {
   const dom = node.dom;
-  if (P.isString(dom)) return textNode(dom);
+  if (Predicate.isString(dom)) return textNode(dom);
   if (isXmlDocument(dom)) return dom;
-  return P.isTagged(dom, "XmlElement") ||
-    P.isTagged(dom, "XmlComment") ||
-    P.isTagged(dom, "XmlProcessingInstruction")
+  return Predicate.isTagged(dom, "XmlElement") ||
+    Predicate.isTagged(dom, "XmlComment") ||
+    Predicate.isTagged(dom, "XmlProcessingInstruction")
     ? dom
     : notSerializable(`an ${node.kind} node`, offset);
 };
 
 /** Text with the character maps applied. */
-const mapCharacters = (s: string, params: Params): string =>
-  Array.from(s, (ch) => Option.getOrElse(HashMap.get(params.characterMaps, ch), () => ch)).join("");
+const mapCharacters = (text: string, params: Params): string =>
+  globalThis.Array.from(text, (ch) =>
+    Option.getOrElse(HashMap.get(params.characterMaps, ch), () => ch),
+  ).join("");
 
 /**
  * Markup with the character maps applied to its text and attribute values
@@ -454,7 +481,8 @@ const mapMarkup = (markup: string, params: Params): string =>
           part.startsWith("<")
             ? part.replace(
                 /(=\s*)(["'])(.*?)\2/g,
-                (_, eq: string, q: string, v: string) => `${eq}${q}${mapCharacters(v, params)}${q}`,
+                (_, eq: string, query: string, value: string) =>
+                  `${eq}${query}${mapCharacters(value, params)}${query}`,
               )
             : mapCharacters(part, params),
         )
@@ -470,7 +498,7 @@ const writeNode = (node: XdmNode, params: Params, offset: number): string => {
     invalid: "replace",
   });
   return mapMarkup(
-    Result.getOrElse(written, (e) => raise("SERE0003", e.message, offset)),
+    Result.getOrElse(written, (error) => raise("SERE0003", error.message, offset)),
     params,
   );
 };
@@ -492,8 +520,8 @@ const declaration = (params: Params): string =>
       }?>`;
 
 /** Sequence normalization (Serialization 3.1 §2): arrays flattened, documents and nodes kept, atomic values as text. */
-const flatten = (s: Sequence): ReadonlyArray<Item> =>
-  s.flatMap((item) => (item instanceof ArrayItem ? flatten(item.members.flat()) : [item]));
+const flatten = (sequence: Sequence): ReadonlyArray<Item> =>
+  sequence.flatMap((item) => (item instanceof ArrayItem ? flatten(item.members.flat()) : [item]));
 
 /** Items joined: the item separator between every two, or a space between adjacent atomic values. */
 const joined = (
@@ -502,10 +530,10 @@ const joined = (
   write: (item: Item) => string,
 ): string =>
   items
-    .map((item, i) => {
-      const previous = items[i - 1];
+    .map((item, index) => {
+      const previous = items[index - 1];
       const separator =
-        i === 0
+        index === 0
           ? ""
           : (params.itemSeparator ??
             (isAtomic(item) && previous !== undefined && isAtomic(previous) ? " " : ""));
@@ -513,8 +541,8 @@ const joined = (
     })
     .join("");
 
-const escapeText = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeText = (text: string): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** The `xml`, `xhtml` and `html` methods. */
 const markup = (items: ReadonlyArray<Item>, params: Params, offset: number): string => {
@@ -537,20 +565,20 @@ const plainText = (items: ReadonlyArray<Item>, params: Params, offset: number): 
   });
 
 /** A JSON string, with the characters the encoding can't write escaped as `\u` sequences. */
-const jsonString = (s: string, params: Params): string => {
+const jsonString = (text: string, params: Params): string => {
   const limit =
     params.encoding === "us-ascii" ? 0x7f : params.encoding.startsWith("utf") ? Infinity : 0xff;
-  return `"${Array.from(s, (ch) => {
-    const c = ch.codePointAt(0) ?? 0;
+  return `"${globalThis.Array.from(text, (ch) => {
+    const codePoint = ch.codePointAt(0) ?? 0;
     if (ch === '"') return '\\"';
     if (ch === "\\") return "\\\\";
     if (ch === "/") return "\\/";
     const short = Option.getOrUndefined(HashMap.get(JSON_ESCAPES, ch));
     if (short !== undefined) return short;
-    if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c > limit)
-      return Array.from(
+    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f) || codePoint > limit)
+      return globalThis.Array.from(
         { length: ch.length },
-        (_, i) => `\\u${ch.charCodeAt(i).toString(16).padStart(4, "0")}`,
+        (_, index) => `\\u${ch.charCodeAt(index).toString(16).padStart(4, "0")}`,
       ).join("");
     return ch;
   }).join("")}"`;
@@ -565,24 +593,27 @@ const JSON_ESCAPES = /*#__PURE__*/ HashMap.make(
 );
 
 /** An atomic value as JSON: numbers (finite ones; `err:SERE0020` otherwise), booleans and strings. */
-const jsonAtomic = (a: AtomicValue, params: Params, offset: number): string => {
-  if (a.type === AtomicTypes.boolean || derivesFrom(a.type, AtomicTypes.boolean))
-    return a.value === true ? "true" : "false";
-  if (isNumericType(a.type)) {
-    const s = atomicString(a);
-    return /^-?(INF|NaN)$/.test(s)
-      ? raise("SERE0020", `${s} cannot be written as JSON`, offset)
-      : s;
+const jsonAtomic = (atomicValue: AtomicValue, params: Params, offset: number): string => {
+  if (
+    atomicValue.type === AtomicTypes.boolean ||
+    derivesFrom(atomicValue.type, AtomicTypes.boolean)
+  )
+    return atomicValue.value === true ? "true" : "false";
+  if (isNumericType(atomicValue.type)) {
+    const atomicStringText = atomicString(atomicValue);
+    return /^-?(INF|NaN)$/.test(atomicStringText)
+      ? raise("SERE0020", `${atomicStringText} cannot be written as JSON`, offset)
+      : atomicStringText;
   }
-  return jsonString(atomicString(a), params);
+  return jsonString(atomicString(atomicValue), params);
 };
 
 const indentation = (params: Params, depth: number): string =>
   params.indent ? `\n${"  ".repeat(depth)}` : "";
 
 /** One item as JSON (`err:SERE0023` for a sequence of more than one where one value is needed). */
-const jsonValue = (s: Sequence, params: Params, depth: number, offset: number): string => {
-  const [item, extra] = s;
+const jsonValue = (sequence: Sequence, params: Params, depth: number, offset: number): string => {
+  const [item, extra] = sequence;
   if (extra !== undefined) return raise("SERE0023", "JSON cannot represent a sequence", offset);
   if (item === undefined) return "null";
   if (isAtomic(item)) return jsonAtomic(item, params, offset);
@@ -593,51 +624,52 @@ const jsonValue = (s: Sequence, params: Params, depth: number, offset: number): 
     );
   if (item instanceof ArrayItem) {
     const members = item.members.map(
-      (m) => indentation(params, depth + 1) + jsonValue(m, params, depth + 1, offset),
+      (member) => indentation(params, depth + 1) + jsonValue(member, params, depth + 1, offset),
     );
-    return `[${members.join(",")}${Arr.isReadonlyArrayEmpty(members) ? "" : indentation(params, depth)}]`;
+    return `[${members.join(",")}${Array.isReadonlyArrayEmpty(members) ? "" : indentation(params, depth)}]`;
   }
   if (item instanceof MapItem) return jsonObject(item, params, depth, offset);
   return notSerializable("a function item", offset);
 };
 
-const jsonObject = (m: MapItem, params: Params, depth: number, offset: number): string => {
-  const entries = m.toEntries().map(([k, v]) => [atomicString(k), v] as const);
-  const keys = entries.map(([k]) => k);
-  if (!params.allowDuplicateNames && keys.some((k, i) => keys.indexOf(k) !== i))
+const jsonObject = (mapItem: MapItem, params: Params, depth: number, offset: number): string => {
+  const entries = mapItem.toEntries().map(([key, value]) => [atomicString(key), value] as const);
+  const keys = entries.map(([key]) => key);
+  if (!params.allowDuplicateNames && keys.some((key, index) => keys.indexOf(key) !== index))
     return raise("SERE0022", "two map keys have the same string value", offset);
   const members = entries.map(
-    ([k, v]) =>
-      `${indentation(params, depth + 1)}${jsonString(k, params)}:${jsonValue(v, params, depth + 1, offset)}`,
+    ([key, value]) =>
+      `${indentation(params, depth + 1)}${jsonString(key, params)}:${jsonValue(value, params, depth + 1, offset)}`,
   );
-  return `{${members.join(",")}${Arr.isReadonlyArrayEmpty(members) ? "" : indentation(params, depth)}}`;
+  return `{${members.join(",")}${Array.isReadonlyArrayEmpty(members) ? "" : indentation(params, depth)}}`;
 };
 
 /** The `json` method. */
-const json = (s: Sequence, params: Params, offset: number): string => {
-  if (params.itemSeparator !== undefined && s.length > 1)
+const json = (sequence: Sequence, params: Params, offset: number): string => {
+  if (params.itemSeparator !== undefined && sequence.length > 1)
     return raise("SERE0023", "JSON cannot represent a sequence", offset);
-  return jsonValue(s, params, 0, offset);
+  return jsonValue(sequence, params, 0, offset);
 };
 
 /** An atomic value as the adaptive method writes it (Serialization 3.1 §10.1). */
-const adaptiveAtomic = (a: AtomicValue): string => {
-  const s = atomicString(a);
+const adaptiveAtomic = (atomicValue: AtomicValue): string => {
+  const atomicStringText = atomicString(atomicValue);
   if (
-    derivesFrom(a.type, AtomicTypes.string) ||
-    a.type === AtomicTypes.untypedAtomic ||
-    a.type === AtomicTypes.anyURI
+    derivesFrom(atomicValue.type, AtomicTypes.string) ||
+    atomicValue.type === AtomicTypes.untypedAtomic ||
+    atomicValue.type === AtomicTypes.anyURI
   )
-    return `"${s.replace(/"/g, '""')}"`;
-  if (a.type === AtomicTypes.boolean) return `${s}()`;
-  if (isQName(a.value)) return `Q{${uriOf(a.value) ?? ""}}${a.value.local}`;
+    return `"${atomicStringText.replace(/"/g, '""')}"`;
+  if (atomicValue.type === AtomicTypes.boolean) return `${atomicStringText}()`;
+  if (isQName(atomicValue.value))
+    return `Q{${uriOf(atomicValue.value) ?? ""}}${atomicValue.value.local}`;
   if (
-    a.type === AtomicTypes.integer ||
-    a.type === AtomicTypes.decimal ||
-    a.type === AtomicTypes.double
+    atomicValue.type === AtomicTypes.integer ||
+    atomicValue.type === AtomicTypes.decimal ||
+    atomicValue.type === AtomicTypes.double
   )
-    return s;
-  return `xs:${a.type.name}("${s}")`;
+    return atomicStringText;
+  return `xs:${atomicValue.type.name}("${atomicStringText}")`;
 };
 
 /** An item as the adaptive method writes it. */
@@ -645,42 +677,42 @@ const adaptiveItem = (item: Item, params: Params, offset: number): string => {
   if (isAtomic(item)) return adaptiveAtomic(item);
   if (isNode(item))
     return item.kind === "attribute"
-      ? `${Option.match(item.name, { onNone: () => "", onSome: (q) => q.qualified })}="${escapeText(item.stringValue).replace(/"/g, "&quot;")}"`
+      ? `${Option.match(item.name, { onNone: () => "", onSome: (qName) => qName.qualified })}="${escapeText(item.stringValue).replace(/"/g, "&quot;")}"`
       : item.kind === "namespace"
-        ? `xmlns${Option.match(item.name, { onNone: () => "", onSome: (q) => `:${q.local}` })}="${item.stringValue}"`
+        ? `xmlns${Option.match(item.name, { onNone: () => "", onSome: (qName) => `:${qName.local}` })}="${item.stringValue}"`
         : writeNode(item, params, offset);
   if (item instanceof ArrayItem)
-    return `[${item.members.map((m) => adaptiveSequence(m, params, offset)).join(",")}]`;
+    return `[${item.members.map((member) => adaptiveSequence(member, params, offset)).join(",")}]`;
   if (item instanceof MapItem)
-    return `map{${Arr.sort(
+    return `map{${Array.sort(
       item.toEntries(),
-      Order.mapInput(Order.String, ([k]: readonly [AtomicValue, Sequence]) => atomicString(k)),
+      Order.mapInput(Order.String, ([key]: readonly [AtomicValue, Sequence]) => atomicString(key)),
     )
-      .map(([k, v]) => `${adaptiveAtomic(k)}:${adaptiveSequence(v, params, offset)}`)
+      .map(([key, value]) => `${adaptiveAtomic(key)}:${adaptiveSequence(value, params, offset)}`)
       .join(",")}}`;
   return item instanceof FunctionItem
-    ? `${Option.match(item.name, { onNone: () => "(anonymous-function)", onSome: (q) => `Q{${uriOf(q) ?? ""}}${q.local}` })}#${item.arity}`
+    ? `${Option.match(item.name, { onNone: () => "(anonymous-function)", onSome: (qName) => `Q{${uriOf(qName) ?? ""}}${qName.local}` })}#${item.arity}`
     : "";
 };
 
 /** A sequence inside a map or array, as the adaptive method writes it: in parentheses unless it is one item. */
-const adaptiveSequence = (s: Sequence, params: Params, offset: number): string => {
-  const [item, extra] = s;
+const adaptiveSequence = (sequence: Sequence, params: Params, offset: number): string => {
+  const [item, extra] = sequence;
   return item !== undefined && extra === undefined
     ? adaptiveItem(item, params, offset)
-    : `(${s.map((i) => adaptiveItem(i, params, offset)).join(",")})`;
+    : `(${sequence.map((value) => adaptiveItem(value, params, offset)).join(",")})`;
 };
 
 /** The `adaptive` method: items separated by the item separator (a newline by default). */
-const adaptive = (s: Sequence, params: Params, offset: number): string =>
-  s.map((item) => adaptiveItem(item, params, offset)).join(params.itemSeparator ?? "\n");
+const adaptive = (sequence: Sequence, params: Params, offset: number): string =>
+  sequence.map((item) => adaptiveItem(item, params, offset)).join(params.itemSeparator ?? "\n");
 
 /** A sequence serialized with the parameters' output method. */
-export const serializeSequence = (s: Sequence, params: Params, offset: number): string => {
-  if (params.method === "json") return json(s, params, offset);
-  if (params.method === "adaptive") return adaptive(s, params, offset);
-  const items = flatten(s);
-  if (items.some((i) => i instanceof MapItem || i instanceof FunctionItem))
+export const serializeSequence = (sequence: Sequence, params: Params, offset: number): string => {
+  if (params.method === "json") return json(sequence, params, offset);
+  if (params.method === "adaptive") return adaptive(sequence, params, offset);
+  const items = flatten(sequence);
+  if (items.some((item) => item instanceof MapItem || item instanceof FunctionItem))
     return notSerializable("a map or function item", offset);
   return params.method === "text"
     ? plainText(items, params, offset)

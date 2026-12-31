@@ -28,7 +28,7 @@ catalog:
   # node_modules/@effect/tsgo/dist/effect-tsgo.cjs; any other pairing fails
   # `pnpm install`. Move it with vite-plus and the TypeScript aliases.
   "@effect/tsgo": 0.80.0
-  "@enfect/oxlint": ^0.10.0
+  "@enfect/oxlint": ^0.15.0
   "@thomasfosterau/effect-parse": ^0.11.0
   "@types/node": ^26.6.6
   "@vitest/coverage-istanbul": 5.1.2

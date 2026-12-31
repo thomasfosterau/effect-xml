@@ -16,7 +16,7 @@
  * So the events, and every failure, are the lexer's. `tests/scan.test.ts`
  * holds it to that (`Sax.forEach` against `Sax.tokenize`, which always lexes).
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { Input, Parser } from "@thomasfosterau/effect-parse";
 import type { SaxError } from "../Error.ts";
 import type { Position, Span } from "../Position.ts";
@@ -100,12 +100,12 @@ class Pass {
   constructor(
     input: string,
     opts: ResolvedOptions,
-    f: (ev: SaxEvent, position: () => Position) => SaxError | null,
+    transform: (ev: SaxEvent, position: () => Position) => SaxError | null,
     reuse: boolean,
   ) {
     this.input = input;
     this.opts = opts;
-    this.f = f;
+    this.f = transform;
     this.guard = new Guard(opts.limits, true);
     this.forbidden = input.search(FORBIDDEN);
     this.data = grammars("xml", opts.entities, false).data;
@@ -123,7 +123,7 @@ class Pass {
       end: 0,
       count: 0,
       inside: false,
-      names: Arr.allocate<Context["names"][number]>(NAME_SLOTS),
+      names: Array.allocate<Context["names"][number]>(NAME_SLOTS),
       reused: new Reused(),
       marks: freshMarks(),
     };
@@ -188,9 +188,9 @@ class Pass {
   /** The XML declaration (only at the very start) or the DOCTYPE (only in the prolog). */
   private declaration(pos: number): LexEvent | undefined {
     const { input, ctx } = this;
-    const c = input.charCodeAt(pos + 1);
-    const xmlDecl = c === 63; /* ? */
-    if (xmlDecl ? pos !== 0 : c !== 33 /* ! */ || this.prologEnded) return undefined;
+    const code = input.charCodeAt(pos + 1);
+    const xmlDecl = code === 63; /* ? */
+    if (xmlDecl ? pos !== 0 : code !== 33 /* ! */ || this.prologEnded) return undefined;
     const state = new Input.State(input, { partial: false, offset: pos });
     const step = Parser.run(this.data, state);
     const tok = step === Input.Fail ? undefined : step[0];
@@ -215,7 +215,7 @@ class Pass {
 }
 
 /**
- * Read complete `input` (strictly, or recovering with `recover`), handing each event to `f`, without the
+ * Read complete `input` (strictly, or recovering with `recover`), handing each event to `transform`, without the
  * lexer (see the module's description). XML only, and with `dtd:
  * "internal"` only up to a DOCTYPE with an internal subset (until which
  * the lexer reads without the DTD-aware grammars, see `runChunks`); input with a
@@ -225,13 +225,13 @@ class Pass {
 export const readDirectly = (
   input: string,
   opts: ResolvedOptions,
-  f: (ev: SaxEvent, position: () => Position) => SaxError | null,
+  transform: (ev: SaxEvent, position: () => Position) => SaxError | null,
   reuse = false,
 ): Direct => {
   if (input.indexOf("\r") !== -1 || input.length > opts.limits.maxTotalBytes) {
     return { stoppedAfter: 0 };
   }
-  const pass = new Pass(input, opts, f, reuse);
+  const pass = new Pass(input, opts, transform, reuse);
   const result = pass.run();
   return result === undefined ? { stoppedAfter: pass.count } : result;
 };

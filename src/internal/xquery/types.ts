@@ -8,7 +8,7 @@
  * and `xs:dateTimeStamp`.
  */
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { builtin, XS } from "../../Xsd/Model.ts";
 import { builtinBase } from "../xsd/datatypes.ts";
 
@@ -178,13 +178,13 @@ const buildTypes = (): { readonly [K in AtomicTypeName]: AtomicType } => {
     const base = Option.map(baseName(name), typeOf);
     const primitive = Option.match(base, {
       onNone: () => name,
-      onSome: (b) => (b.name === "anyAtomicType" ? name : b.primitive),
+      onSome: (other) => (other.name === "anyAtomicType" ? name : other.primitive),
     });
     const type: AtomicType = { name, base, primitive };
     built[name] = type;
     return type;
   };
-  return R.map(declared, (_, name) => typeOf(name));
+  return Record.map(declared, (_, name) => typeOf(name));
 };
 
 /**

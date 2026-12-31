@@ -14,12 +14,12 @@
  * and empty ones dropped, as the XDM requires; namespace declarations are not
  * attributes but the element's in-scope namespaces.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { isEnter, preorder } from "../tree.ts";
 import { Namespaces, QName } from "../../Name.ts";
 import { Cursor } from "../../Xml/Cursor.ts";
@@ -122,20 +122,21 @@ type Content =
  */
 let trees = 0;
 
-const isElement = (node: XmlNode): node is XmlElement => P.isTagged(node, "XmlElement");
+const isElement = (node: XmlNode): node is XmlElement => Predicate.isTagged(node, "XmlElement");
 
 const isTextLike = (node: XmlNode): node is Extract<XmlNode, { readonly data: string }> =>
-  P.isTagged(node, "XmlText") || P.isTagged(node, "XmlCData");
+  Predicate.isTagged(node, "XmlText") || Predicate.isTagged(node, "XmlCData");
 
 /** Whether an attribute is a namespace declaration (`xmlns`, `xmlns:p`), which XDM does not count as one. */
-const isNamespaceDeclaration = (a: XmlAttribute): boolean =>
-  prefixOf(a.name) === "xmlns" || (prefixOf(a.name) === null && a.name.local === "xmlns");
+const isNamespaceDeclaration = (xmlAttribute: XmlAttribute): boolean =>
+  prefixOf(xmlAttribute.name) === "xmlns" ||
+  (prefixOf(xmlAttribute.name) === null && xmlAttribute.name.local === "xmlns");
 
 /** Append the data of the DOM text or CDATA node at `dom`, merging it into a text node just before it. */
 const appendText = (out: Array<Content>, data: string, dom: number): Array<Content> => {
   if (data === "") return out;
   const last = out.at(-1);
-  if (last !== undefined && P.isTagged(last, "text"))
+  if (last !== undefined && Predicate.isTagged(last, "text"))
     out[out.length - 1] = { _tag: "text", data: last.data + data, dom: last.dom, end: dom + 1 };
   else out.push({ _tag: "text", data, dom, end: dom + 1 });
   return out;
@@ -153,7 +154,7 @@ const push = (out: Array<Content>, content: Content): Array<Content> => {
  * (none when the run is empty).
  */
 const childContents = (nodes: ReadonlyArray<XmlNode>): ReadonlyArray<Content> =>
-  Arr.reduce(nodes, Arr.empty<Content>(), appendChild);
+  Array.reduce(nodes, Array.empty<Content>(), appendChild);
 
 /**
  * Append the content of the DOM child at `dom`. Run once per child whenever
@@ -161,11 +162,11 @@ const childContents = (nodes: ReadonlyArray<XmlNode>): ReadonlyArray<Content> =>
  * would build its handlers for every child.
  */
 const appendChild = (out: Array<Content>, node: XmlNode, dom: number): Array<Content> => {
-  if (P.isTagged(node, "XmlElement")) return push(out, { _tag: "element", node, dom });
-  if (P.isTagged(node, "XmlText") || P.isTagged(node, "XmlCData"))
+  if (Predicate.isTagged(node, "XmlElement")) return push(out, { _tag: "element", node, dom });
+  if (Predicate.isTagged(node, "XmlText") || Predicate.isTagged(node, "XmlCData"))
     return appendText(out, node.data, dom);
-  if (P.isTagged(node, "XmlComment")) return push(out, { _tag: "comment", node, dom });
-  return P.isTagged(node, "XmlProcessingInstruction")
+  if (Predicate.isTagged(node, "XmlComment")) return push(out, { _tag: "comment", node, dom });
+  return Predicate.isTagged(node, "XmlProcessingInstruction")
     ? push(out, { _tag: "processing-instruction", node, dom })
     : out;
 };
@@ -250,17 +251,17 @@ export class XdmNode {
 
   /** The parent, made first if it was left until needed. */
   private get above(): Option.Option<XdmNode> {
-    if (Arr.isReadonlyArrayNonEmpty(this.ancestry)) this.attach(this.ancestry);
+    if (Array.isReadonlyArrayNonEmpty(this.ancestry)) this.attach(this.ancestry);
     return this.up;
   }
 
   /** Make the copies of the ancestors, each holding the next as its only child, and the nodes over them. */
-  private attach(ancestry: Arr.NonEmptyReadonlyArray<Shallow>): void {
+  private attach(ancestry: Array.NonEmptyReadonlyArray<Shallow>): void {
     this.ancestry = noAncestry;
-    const c = this.content;
-    if (!P.isTagged(c, "element")) return;
-    const copies = Arr.scanRight(ancestry, c.node, (inner, a) =>
-      Nodes.element(a.name, a.attributes, [inner]),
+    const content = this.content;
+    if (!Predicate.isTagged(content, "element")) return;
+    const copies = Array.scanRight(ancestry, content.node, (inner, shallow) =>
+      Nodes.element(shallow.name, shallow.attributes, [inner]),
     );
     const tree = this.tree;
     const top = new XdmNode(tree, Option.none(), CHILDREN, 0, {
@@ -268,7 +269,7 @@ export class XdmNode {
       node: copies[0],
       dom: 0,
     });
-    const parent = Arr.reduce(copies.slice(1, -1), top, (above, node) => {
+    const parent = Array.reduce(copies.slice(1, -1), top, (above, node) => {
       const below = new XdmNode(tree, Option.some(above), CHILDREN, 0, {
         _tag: "element",
         node,
@@ -372,17 +373,18 @@ export class XdmNode {
     return new XdmNode(XdmNode.tree(options), Option.none(), CHILDREN, 0, content);
   }
 
-  /** Where `a` is in document order relative to `b` (see {@link compareDocumentOrder}). */
-  static compare(a: XdmNode, b: XdmNode): -1 | 0 | 1 {
-    if (a === b) return 0;
-    if (a.tree !== b.tree) return a.tree.order < b.tree.order ? -1 : 1;
-    const x = XdmNode.ancestorAt(a, b.depth);
-    const y = XdmNode.ancestorAt(b, a.depth);
+  /** Where `left` is in document order relative to `right` (see {@link compareDocumentOrder}). */
+  static compare(left: XdmNode, right: XdmNode): -1 | 0 | 1 {
+    if (left === right) return 0;
+    if (left.tree !== right.tree) return left.tree.order < right.tree.order ? -1 : 1;
+    const firstXdmNode = XdmNode.ancestorAt(left, right.depth);
+    const secondXdmNode = XdmNode.ancestorAt(right, left.depth);
     // One is an ancestor of the other: ancestors come first.
-    if (x === y) return a.depth < b.depth ? -1 : 1;
-    const [p, q] = XdmNode.belowCommonAncestor(x, y);
-    if (p.list !== q.list) return p.list < q.list ? -1 : 1;
-    return p.index < q.index ? -1 : 1;
+    if (firstXdmNode === secondXdmNode) return left.depth < right.depth ? -1 : 1;
+    const [thirdXdmNode, fourthXdmNode] = XdmNode.belowCommonAncestor(firstXdmNode, secondXdmNode);
+    if (thirdXdmNode.list !== fourthXdmNode.list)
+      return thirdXdmNode.list < fourthXdmNode.list ? -1 : 1;
+    return thirdXdmNode.index < fourthXdmNode.index ? -1 : 1;
   }
 
   /**
@@ -400,14 +402,18 @@ export class XdmNode {
   }
 
   /** Two distinct nodes at the same depth of a tree, climbed to the children of their nearest common ancestor. */
-  private static belowCommonAncestor(x: XdmNode, y: XdmNode): readonly [XdmNode, XdmNode] {
-    let p = x;
-    let q = y;
-    while (Option.isSome(p.up) && Option.isSome(q.up) && p.up.value !== q.up.value) {
-      p = p.up.value;
-      q = q.up.value;
+  private static belowCommonAncestor(left: XdmNode, right: XdmNode): readonly [XdmNode, XdmNode] {
+    let firstXdmNode = left;
+    let secondXdmNode = right;
+    while (
+      Option.isSome(firstXdmNode.up) &&
+      Option.isSome(secondXdmNode.up) &&
+      firstXdmNode.up.value !== secondXdmNode.up.value
+    ) {
+      firstXdmNode = firstXdmNode.up.value;
+      secondXdmNode = secondXdmNode.up.value;
     }
-    return [p, q];
+    return [firstXdmNode, secondXdmNode];
   }
 
   /** The root of the tree `node` is in. */
@@ -442,11 +448,13 @@ export class XdmNode {
   /** The children: elements, text, comments and processing instructions (none but for documents and elements). */
   get children(): ReadonlyArray<XdmNode> {
     if (Option.isSome(this.childCache)) return this.childCache.value;
-    const c = this.content;
+    const current = this.content;
     const contents =
-      P.isTagged(c, "document") || P.isTagged(c, "element") ? childContents(c.node.children) : [];
+      Predicate.isTagged(current, "document") || Predicate.isTagged(current, "element")
+        ? childContents(current.node.children)
+        : [];
     const children = contents.map(
-      (content, i) => new XdmNode(this.tree, Option.some(this), CHILDREN, i, content),
+      (content, index) => new XdmNode(this.tree, Option.some(this), CHILDREN, index, content),
     );
     this.childCache = Option.some(children);
     return children;
@@ -455,13 +463,13 @@ export class XdmNode {
   /** The attributes, not counting namespace declarations (none but for elements). */
   get attributes(): ReadonlyArray<XdmNode> {
     if (Option.isSome(this.attributeCache)) return this.attributeCache.value;
-    const c = this.content;
-    const declared = P.isTagged(c, "element")
-      ? c.node.attributes.filter((a) => !isNamespaceDeclaration(a))
+    const content = this.content;
+    const declared = Predicate.isTagged(content, "element")
+      ? content.node.attributes.filter((attribute) => !isNamespaceDeclaration(attribute))
       : [];
     const attributes = declared.map(
-      (node, i) =>
-        new XdmNode(this.tree, Option.some(this), ATTRIBUTES, i, { _tag: "attribute", node }),
+      (node, index) =>
+        new XdmNode(this.tree, Option.some(this), ATTRIBUTES, index, { _tag: "attribute", node }),
     );
     this.attributeCache = Option.some(attributes);
     return attributes;
@@ -471,8 +479,11 @@ export class XdmNode {
   get namespaces(): ReadonlyArray<XdmNode> {
     if (Option.isSome(this.namespaceCache)) return this.namespaceCache.value;
     const namespaces = inScopeNamespaces(this).map(
-      (binding, i) =>
-        new XdmNode(this.tree, Option.some(this), NAMESPACES, i, { _tag: "namespace", binding }),
+      (binding, index) =>
+        new XdmNode(this.tree, Option.some(this), NAMESPACES, index, {
+          _tag: "namespace",
+          binding,
+        }),
     );
     this.namespaceCache = Option.some(namespaces);
     return namespaces;
@@ -486,11 +497,13 @@ export class XdmNode {
   get name(): Option.Option<QName> {
     // Read on every name test of a path step: tag guards, not a `Match`
     // table, which made name tests a fifth of an XPath query's time.
-    const c = this.content;
-    if (P.isTagged(c, "element") || P.isTagged(c, "attribute")) return Option.some(c.node.name);
-    if (P.isTagged(c, "processing-instruction")) return Option.some(QName.simple(c.node.target));
-    if (P.isTagged(c, "namespace") && c.binding.prefix !== "")
-      return Option.some(QName.simple(c.binding.prefix));
+    const content = this.content;
+    if (Predicate.isTagged(content, "element") || Predicate.isTagged(content, "attribute"))
+      return Option.some(content.node.name);
+    if (Predicate.isTagged(content, "processing-instruction"))
+      return Option.some(QName.simple(content.node.target));
+    if (Predicate.isTagged(content, "namespace") && content.binding.prefix !== "")
+      return Option.some(QName.simple(content.binding.prefix));
     return Option.none();
   }
 
@@ -501,13 +514,13 @@ export class XdmNode {
    */
   get stringValue(): string {
     // Read whenever a node is atomized: tag guards, as for `name`.
-    const c = this.content;
-    if (P.isTagged(c, "element")) return c.node.textContent;
-    if (P.isTagged(c, "attribute")) return c.node.value;
-    if (P.isTagged(c, "text")) return c.data;
-    if (P.isTagged(c, "namespace")) return c.binding.uri;
-    if (P.isTagged(c, "document")) return textUnder(c.node.children);
-    return c.node.data;
+    const content = this.content;
+    if (Predicate.isTagged(content, "element")) return content.node.textContent;
+    if (Predicate.isTagged(content, "attribute")) return content.node.value;
+    if (Predicate.isTagged(content, "text")) return content.data;
+    if (Predicate.isTagged(content, "namespace")) return content.binding.uri;
+    if (Predicate.isTagged(content, "document")) return textUnder(content.node.children);
+    return content.node.data;
   }
 
   /**
@@ -523,10 +536,10 @@ export class XdmNode {
     | XmlProcessingInstruction
     | string
     | NamespaceBinding {
-    const c = this.content;
-    if (P.isTagged(c, "text")) return c.data;
-    if (P.isTagged(c, "namespace")) return c.binding;
-    return c.node;
+    const content = this.content;
+    if (Predicate.isTagged(content, "text")) return content.data;
+    if (Predicate.isTagged(content, "namespace")) return content.binding;
+    return content.node;
   }
 
   /**
@@ -537,22 +550,22 @@ export class XdmNode {
    * parentless node).
    */
   get domStart(): number {
-    const c = this.content;
-    return P.hasProperty(c, "dom") && Option.isSome(this.above) ? c.dom : -1;
+    const content = this.content;
+    return Predicate.hasProperty(content, "dom") && Option.isSome(this.above) ? content.dom : -1;
   }
 
   /** @internal Where the node's DOM content ends among its parent's DOM `children` (exclusive); -1 as for {@link domStart}. */
   get domEnd(): number {
-    const c = this.content;
+    const content = this.content;
     if (Option.isNone(this.above)) return -1;
-    if (P.isTagged(c, "text")) return c.end;
-    return P.hasProperty(c, "dom") ? c.dom + 1 : -1;
+    if (Predicate.isTagged(content, "text")) return content.end;
+    return Predicate.hasProperty(content, "dom") ? content.dom + 1 : -1;
   }
 
   /** The element this node stands for, if it is an element node. */
   get element(): Option.Option<XmlElement> {
-    const c = this.content;
-    return P.isTagged(c, "element") ? Option.some(c.node) : Option.none();
+    const content = this.content;
+    return Predicate.isTagged(content, "element") ? Option.some(content.node) : Option.none();
   }
 
   /** The root of the tree: a document node, or a parentless element. */
@@ -592,15 +605,15 @@ export class XdmNode {
 
   /** An element's cursor, which resolves what it inherits (`xml:base`, `xml:lang`). */
   private get cursor(): Option.Option<Cursor> {
-    const c = this.content;
-    if (!P.isTagged(c, "element")) return Option.none();
+    const content = this.content;
+    if (!Predicate.isTagged(content, "element")) return Option.none();
     if (Option.isNone(this.cursorCache)) {
       const parentCursor = Option.flatMap(this.above, (parent) => parent.cursor);
       this.cursorCache = Option.some(
         Option.match(parentCursor, {
           onNone: () =>
-            Cursor.root(c.node, maybe("base", Option.getOrUndefined(this.tree.baseUri))),
-          onSome: (cursor) => cursor.at(c.node, c.dom),
+            Cursor.root(content.node, maybe("base", Option.getOrUndefined(this.tree.baseUri))),
+          onSome: (cursor) => cursor.at(content.node, content.dom),
         }),
       );
     }
@@ -610,10 +623,12 @@ export class XdmNode {
 
 /** The bindings an element itself makes or uses: declarations, then its name's and its attributes' namespaces. */
 const ownBindings = (element: XmlElement): ReadonlyArray<readonly [string, string]> => [
-  ...element.attributes.flatMap((a): ReadonlyArray<readonly [string, string]> =>
-    isNamespaceDeclaration(a) ? [[prefixOf(a.name) === null ? "" : a.name.local, a.value]] : [],
+  ...element.attributes.flatMap((attribute): ReadonlyArray<readonly [string, string]> =>
+    isNamespaceDeclaration(attribute)
+      ? [[prefixOf(attribute.name) === null ? "" : attribute.name.local, attribute.value]]
+      : [],
   ),
-  ...[element.name, ...element.attributes.map((a) => a.name)].flatMap(
+  ...[element.name, ...element.attributes.map((attribute) => attribute.name)].flatMap(
     (name): ReadonlyArray<readonly [string, string]> => {
       const uri = uriOf(name);
       const prefix = prefixOf(name);
@@ -641,18 +656,18 @@ const byPrefix = /*#__PURE__*/ Order.mapInput(
  */
 const inScopeNamespaces = (node: XdmNode): ReadonlyArray<NamespaceBinding> => {
   if (node.kind !== "element") return [];
-  const bindings = Arr.reduce(
+  const bindings = Array.reduce(
     elementChain(node),
     HashMap.empty<string, string>(),
     (found, element) =>
-      Arr.reduce(ownBindings(element), found, (acc, [prefix, uri]) =>
+      Array.reduce(ownBindings(element), found, (acc, [prefix, uri]) =>
         HashMap.has(acc, prefix) ? acc : HashMap.set(acc, prefix, uri),
       ),
   );
   return [
     { prefix: "xml", uri: Namespaces.xml },
-    ...Arr.flatMap(
-      Arr.sort(Arr.fromIterable(bindings), byPrefix),
+    ...Array.flatMap(
+      Array.sort(Array.fromIterable(bindings), byPrefix),
       ([prefix, uri]): ReadonlyArray<NamespaceBinding> =>
         prefix === "xml" || uri === "" ? [] : [{ prefix, uri }],
     ),
@@ -670,7 +685,8 @@ const inScopeNamespaces = (node: XdmNode): ReadonlyArray<NamespaceBinding> => {
  * @since 0.1.0
  * @category ordering
  */
-export const compareDocumentOrder = (a: XdmNode, b: XdmNode): -1 | 0 | 1 => XdmNode.compare(a, b);
+export const compareDocumentOrder = (left: XdmNode, right: XdmNode): -1 | 0 | 1 =>
+  XdmNode.compare(left, right);
 
 /**
  * Nodes in document order with duplicates removed, as a path expression's result is.
@@ -679,4 +695,7 @@ export const compareDocumentOrder = (a: XdmNode, b: XdmNode): -1 | 0 | 1 => XdmN
  * @category ordering
  */
 export const sortDocumentOrder = (nodes: ReadonlyArray<XdmNode>): ReadonlyArray<XdmNode> =>
-  Arr.dedupeAdjacentWith(Arr.sort(nodes, compareDocumentOrder), (a, b) => a === b);
+  Array.dedupeAdjacentWith(
+    Array.sort(nodes, compareDocumentOrder),
+    (left, right) => left === right,
+  );

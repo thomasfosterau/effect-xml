@@ -10,10 +10,10 @@
  * how long it is, is a table lookup.
  */
 import { Compiler, Parser, Token } from "@thomasfosterau/effect-parse";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import { htmlLegacyEntities } from "./htmlEntities.generated.ts";
 
@@ -163,7 +163,7 @@ const hexDigits = Token.takeWhile(
   { min: 1 },
 );
 const alnum = [Token.range("0", "9"), Token.range("A", "Z"), Token.range("a", "z")];
-const isAlnum = (c: string): boolean => /^[0-9A-Za-z]$/.test(c);
+const isAlnum = (character: string): boolean => /^[0-9A-Za-z]$/.test(character);
 const semicolon = Token.literal(";");
 const ampersand = Token.literal("&");
 
@@ -203,10 +203,10 @@ const numericReference = (
   const value = Parser.preceded(
     Token.literal("&#"),
     Parser.alt(
-      Parser.map(Parser.preceded(Token.oneOf(lenient ? "xX" : "x"), hexDigits), (d) =>
-        parseInt(d, 16),
+      Parser.map(Parser.preceded(Token.oneOf(lenient ? "xX" : "x"), hexDigits), (text) =>
+        parseInt(text, 16),
       ),
-      Parser.map(digits, (d) => parseInt(d, 10)),
+      Parser.map(digits, (digit) => parseInt(digit, 10)),
     ),
   );
   const representable = lenient
@@ -217,8 +217,8 @@ const numericReference = (
     Parser.withTaken(Parser.terminated(value, lenient ? Parser.optional(semicolon) : semicolon)),
   );
   return Parser.alt(
-    Parser.map(reference, ([relativeOffset, [n, taken]]): Part => {
-      const cp = lenient ? (WIN1252[n] ?? n) : n;
+    Parser.map(reference, ([relativeOffset, [count, taken]]): Part => {
+      const cp = lenient ? (WIN1252[count] ?? count) : count;
       if (representable(cp)) return String.fromCodePoint(cp);
       return strict
         ? { reference: taken, reason: "code point out of range", relativeOffset }
@@ -246,7 +246,7 @@ const namedReference = (options: EntityOptions, malformed: boolean): Parser.Pars
       return name.length + 2;
     if (legacy === undefined) return 0;
     // Maximal munch: the longest prefix of `name` the legacy table holds.
-    return Arr.findFirst(Arr.reverse(Arr.range(1, name.length)), (len) =>
+    return Array.findFirst(Array.reverse(Array.range(1, name.length)), (len) =>
       has(legacy, name.slice(0, len)),
     ).pipe(
       Option.match({
@@ -266,7 +266,7 @@ const namedReference = (options: EntityOptions, malformed: boolean): Parser.Pars
     if (has(entities, name)) return entities[name] ?? reference;
     if (dtd === undefined) return reference;
     const out = dtd.resolve(name, inAttribute);
-    if (P.isString(out)) return out;
+    if (Predicate.isString(out)) return out;
     const error: EntityError = { reference, reason: out.reason, relativeOffset };
     return out.limit === undefined ? error : { ...error, limit: out.limit };
   };
@@ -287,17 +287,18 @@ const namedReference = (options: EntityOptions, malformed: boolean): Parser.Pars
     Parser.alt(
       Parser.map(
         Parser.taken(Parser.seq(Token.takeUntil(";"), semicolon)),
-        (r) => [r, "unknown entity"] as const,
+        (raw) => [raw, "unknown entity"] as const,
       ),
-      Parser.map(Token.rest, (r) => [r, "unterminated entity reference"] as const),
+      Parser.map(Token.rest, (raw) => [raw, "unterminated entity reference"] as const),
     ),
   );
   return Parser.alt(
-    Parser.dispatch(length, (n) =>
-      n === 0
+    Parser.dispatch(length, (count) =>
+      count === 0
         ? unknown
-        : (takes[n] ??= Parser.map(Parser.seq(Parser.location, Token.take(n)), ([at, r]) =>
-            valueOf(r, at),
+        : (takes[count] ??= Parser.map(
+            Parser.seq(Parser.location, Token.take(count)),
+            ([at, raw]) => valueOf(raw, at),
           )),
     ),
     unknown,
@@ -328,8 +329,8 @@ const byOptions = new WeakMap<EntityOptions, Parser.Parser<ReadonlyArray<Part>>>
 
 /** The grammar for `options`, built once per combination (and cached per options object). */
 const grammar = (options: EntityOptions): Parser.Parser<ReadonlyArray<Part>> => {
-  const g = byOptions.get(options);
-  if (g !== undefined) return g;
+  const parser = byOptions.get(options);
+  if (parser !== undefined) return parser;
   if (options.dtd !== undefined) {
     // Per document: the DTD is part of the grammar.
     const perDocument = grammarFor(options);
@@ -358,9 +359,9 @@ export const decode = (raw: string, options: EntityOptions): Result.Result<strin
   // In strict mode an error part, if any, ends the parts (it takes the rest).
   const parts = Parser.parseSync(grammar(options), raw);
   return Option.match(
-    Arr.findFirst(parts, (part): part is EntityError => !P.isString(part)),
+    Array.findFirst(parts, (part): part is EntityError => !Predicate.isString(part)),
     {
-      onNone: () => Result.succeed(Arr.filter(parts, P.isString).join("")),
+      onNone: () => Result.succeed(Array.filter(parts, Predicate.isString).join("")),
       onSome: Result.fail,
     },
   );

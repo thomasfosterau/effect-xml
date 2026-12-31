@@ -92,14 +92,14 @@ export const isQName = (name: string): boolean => {
  * Where `s` stops being an XML `Name` (colons allowed anywhere): the index of
  * the first character not allowed where it is, or -1 when `s` is a Name.
  */
-export const invalidNameAt = (s: string): number => {
+export const invalidNameAt = (text: string): number => {
   // Nearly every name is ASCII, which a plain class checks faster than the
   // full productions with the `u` flag.
-  if (asciiNameRegExp.test(s) || nameRegExp.test(s)) return -1;
-  if (!nameStartRegExp.test(s)) return 0;
+  if (asciiNameRegExp.test(text) || nameRegExp.test(text)) return -1;
+  if (!nameStartRegExp.test(text)) return 0;
   // The first character is a name start; one beyond the BMP takes two units.
-  const first = s.codePointAt(0) ?? 0;
+  const first = text.codePointAt(0) ?? 0;
   const rest = first > 0xffff ? 2 : 1;
-  const at = s.slice(rest).search(notNameCharRegExp);
+  const at = text.slice(rest).search(notNameCharRegExp);
   return at === -1 ? -1 : rest + at;
 };

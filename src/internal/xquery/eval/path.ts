@@ -10,7 +10,7 @@
  * step when the step's predicates don't depend on positions, so
  * `//row[@r = 1]` walks the tree once instead of once per node.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { effectiveBooleanValue, isAtomic, isNode, type Item, type Sequence } from "../item.ts";
 import type { XdmNode } from "../node.ts";
@@ -66,76 +66,84 @@ const nodeMatcher = (test: NodeTestT, axis: Axis, scope: Scope): NodeMatcher => 
   const kind = principal(axis);
   return NodeTest.$match(test, {
     Name: ({ name }): NodeMatcher => {
-      const n = resolve(scope, name, kind);
-      const uri = n.uri === "" ? null : n.uri;
+      const expandedName = resolve(scope, name, kind);
+      const uri = expandedName.uri === "" ? null : expandedName.uri;
       return (node) =>
         node.kind === kind &&
         Option.exists(
           nameOf(node),
-          (q) => q.local === n.local && Option.getOrNull(q.namespace) === uri,
+          (query) =>
+            query.local === expandedName.local && Option.getOrNull(query.namespace) === uri,
         );
     },
     Wildcard: ({ wildcard }): NodeMatcher => {
       const uri = Option.match(wildcard.uri, {
-        onSome: (u) => Option.some(u),
+        onSome: (url) => Option.some(url),
         onNone: () =>
           Option.map(
             wildcard.prefix,
-            (p) =>
+            (path) =>
               resolve(
                 scope,
-                { prefix: Option.some(p), local: "x", uri: Option.none(), offset: wildcard.offset },
+                {
+                  prefix: Option.some(path),
+                  local: "x",
+                  uri: Option.none(),
+                  offset: wildcard.offset,
+                },
                 kind,
               ).uri,
           ),
       });
       const local = Option.getOrUndefined(wildcard.local);
-      const ns = Option.map(uri, (u) => (u === "" ? null : u));
+      const ns = Option.map(uri, (url) => (url === "" ? null : url));
       return (node) =>
         node.kind === kind &&
         Option.exists(
           nameOf(node),
-          (q) =>
-            (local === undefined || q.local === local) &&
+          (query) =>
+            (local === undefined || query.local === local) &&
             Option.match(ns, {
               onNone: () => true,
-              onSome: (u) => Option.getOrNull(q.namespace) === u,
+              onSome: (url) => Option.getOrNull(query.namespace) === url,
             }),
         );
     },
-    Kind: ({ test: t }): NodeMatcher => {
-      const compiled = itemTest(t, (n, k) => resolve(scope, n, k));
+    Kind: ({ test: itemType }): NodeMatcher => {
+      const compiled = itemTest(itemType, (eqName, nameKind) => resolve(scope, eqName, nameKind));
       return compiled.kind === "node" ? compiled.matches : () => false;
     },
   });
 };
 
-const isFocusFunction = (e: ExprT, scope: Scope): boolean =>
-  Expr.$is("FunctionCall")(e) &&
-  (e.name.local === "position" || e.name.local === "last") &&
-  resolve(scope, e.name, "function").uri === Namespaces.fn;
+const isFocusFunction = (entry: ExprT, scope: Scope): boolean =>
+  Expr.$is("FunctionCall")(entry) &&
+  (entry.name.local === "position" || entry.name.local === "last") &&
+  resolve(scope, entry.name, "function").uri === Namespaces.fn;
 
 /** Whether a predicate's value can only be a boolean or nodes, never a number: then it never selects by position. */
-const neverNumeric = (e: ExprT): boolean => {
-  if (Expr.$is("Binary")(e))
-    return !["+", "-", "*", "div", "idiv", "mod", "to", "!", "||"].includes(e.op);
-  if (Expr.$is("Path")(e)) return e.steps.every((s) => Expr.$is("AxisStep")(s));
-  return ["Quantified", "InstanceOf", "CastableAs", "AxisStep", "StringLiteral"].includes(e._tag);
+const neverNumeric = (entry: ExprT): boolean => {
+  if (Expr.$is("Binary")(entry))
+    return !["+", "-", "*", "div", "idiv", "mod", "to", "!", "||"].includes(entry.op);
+  if (Expr.$is("Path")(entry)) return entry.steps.every((step) => Expr.$is("AxisStep")(step));
+  return ["Quantified", "InstanceOf", "CastableAs", "AxisStep", "StringLiteral"].includes(
+    entry._tag,
+  );
 };
 
 /** Whether a predicate is independent of positions: never numeric, and never reads `position()` or `last()`. */
-const positionFree = (e: ExprT): boolean => neverNumeric(e) && !callsFocusFunction(e);
+const positionFree = (entry: ExprT): boolean => neverNumeric(entry) && !callsFocusFunction(entry);
 
-const compilePredicate = (e: ExprT, scope: Scope, sub: Sub): Pred => {
-  if (Expr.$is("IntegerLiteral")(e)) return { kind: "position", position: Number(e.value) };
+const compilePredicate = (entry: ExprT, scope: Scope, sub: Sub): Pred => {
+  if (Expr.$is("IntegerLiteral")(entry)) return { kind: "position", position: Number(entry.value) };
   if (
-    isFocusFunction(e, scope) &&
-    Expr.$is("FunctionCall")(e) &&
-    Arr.isReadonlyArrayEmpty(e.args) &&
-    e.name.local === "last"
+    isFocusFunction(entry, scope) &&
+    Expr.$is("FunctionCall")(entry) &&
+    Array.isReadonlyArrayEmpty(entry.args) &&
+    entry.name.local === "last"
   )
     return { kind: "last" };
-  return { kind: "expr", code: sub(e, scope) };
+  return { kind: "expr", code: sub(entry, scope) };
 };
 
 /** Whether a predicate's value selects the item at `position`: a number by position, anything else by its effective boolean value. */
@@ -159,8 +167,8 @@ const applyPredicate = <A extends Item>(
   }
   if (pred.kind === "last") return items.slice(-1);
   const size = items.length;
-  return gatherFilter(items, (item, i) =>
-    selects(pred.code(ctx.focus(item, i + 1, size)), i + 1, offset),
+  return gatherFilter(items, (item, index) =>
+    selects(pred.code(ctx.focus(item, index + 1, size)), index + 1, offset),
   );
 };
 
@@ -169,28 +177,28 @@ const applyPredicates = <A extends Item>(
   preds: ReadonlyArray<Pred>,
   ctx: Ctx,
   offset: number,
-): ReadonlyArray<A> => preds.reduce((acc, p) => applyPredicate(acc, p, ctx, offset), items);
+): ReadonlyArray<A> => preds.reduce((acc, pred) => applyPredicate(acc, pred, ctx, offset), items);
 
 /** A step from one node, in document order. */
 const stepFrom = (step: AxisStepC, node: XdmNode, ctx: Ctx, offset: number): Array<XdmNode> => {
   const found = axisNodes(step.axis, node, step.test);
-  const selected = Arr.isReadonlyArrayEmpty(step.predicates)
+  const selected = Array.isReadonlyArrayEmpty(step.predicates)
     ? found
     : [...applyPredicates(found, step.predicates, ctx, offset)];
   return isReverse(step.axis) ? reversed(selected) : selected;
 };
 
 const compileAxisStep = (
-  e: Extract<ExprT, { readonly _tag: "AxisStep" }>,
+  axisStep: Extract<ExprT, { readonly _tag: "AxisStep" }>,
   scope: Scope,
   sub: Sub,
 ): AxisStepC => {
-  if (e.axis === "namespace")
-    return raise("XPST0010", "the namespace axis is not supported", e.offset);
+  if (axisStep.axis === "namespace")
+    return raise("XPST0010", "the namespace axis is not supported", axisStep.offset);
   return {
-    axis: e.axis,
-    test: nodeMatcher(e.test, e.axis, scope),
-    predicates: e.predicates.map((p) => compilePredicate(p, scope, sub)),
+    axis: axisStep.axis,
+    test: nodeMatcher(axisStep.test, axisStep.axis, scope),
+    predicates: axisStep.predicates.map((predicate) => compilePredicate(predicate, scope, sub)),
   };
 };
 
@@ -203,12 +211,12 @@ const contextNode = (ctx: Ctx, offset: number): XdmNode => {
 
 /** An axis step as an expression on its own: from the context node. */
 export const axisStepCode = (
-  e: Extract<ExprT, { readonly _tag: "AxisStep" }>,
+  axisStep: Extract<ExprT, { readonly _tag: "AxisStep" }>,
   scope: Scope,
   sub: Sub,
 ): Code => {
-  const step = compileAxisStep(e, scope, sub);
-  return (ctx) => stepFrom(step, contextNode(ctx, e.offset), ctx, e.offset);
+  const step = compileAxisStep(axisStep, scope, sub);
+  return (ctx) => stepFrom(step, contextNode(ctx, axisStep.offset), ctx, axisStep.offset);
 };
 
 /** A compiled step of a path: an axis step, or any other expression evaluated with each node as the focus. */
@@ -232,8 +240,10 @@ const rewriteSteps = (steps: ReadonlyArray<ExprT>): ReadonlyArray<ExprT> =>
     return out;
   }, []);
 
-const nodesOf = (s: Sequence, offset: number): ReadonlyArray<XdmNode> =>
-  s.every(isNode) ? s : raise("XPTY0019", "a path step's input is not all nodes", offset);
+const nodesOf = (sequence: Sequence, offset: number): ReadonlyArray<XdmNode> =>
+  sequence.every(isNode)
+    ? sequence
+    : raise("XPTY0019", "a path step's input is not all nodes", offset);
 
 /** An axis step applied to every node of the previous step's result. */
 const axisFromAll = (
@@ -258,7 +268,7 @@ const exprFromAll = (
   offset: number,
 ): Sequence => {
   const size = input.length;
-  const results = gatherMap(input, (node, i) => code(ctx.focus(node, i + 1, size))).flat();
+  const results = gatherMap(input, (node, index) => code(ctx.focus(node, index + 1, size))).flat();
   if (results.every(isNode)) return documentOrder(results);
   if (results.some(isNode))
     return raise("XPTY0018", "a path's last step returns both nodes and other items", offset);
@@ -295,19 +305,19 @@ const dosNode: ExprT = /*#__PURE__*/ Expr.AxisStep({
 
 /** Compile a path expression. */
 export const pathCode = (
-  e: Extract<ExprT, { readonly _tag: "Path" }>,
+  path: Extract<ExprT, { readonly _tag: "Path" }>,
   scope: Scope,
   sub: Sub,
 ): Code => {
   const written =
-    e.root === "descendants" ? [{ ...dosNode, offset: e.offset }, ...e.steps] : e.steps;
-  const steps = rewriteSteps(written).map((s): StepC =>
-    Expr.$is("AxisStep")(s)
-      ? { kind: "axis", step: compileAxisStep(s, scope, sub) }
-      : { kind: "expr", code: sub(s, scope) },
+    path.root === "descendants" ? [{ ...dosNode, offset: path.offset }, ...path.steps] : path.steps;
+  const steps = rewriteSteps(written).map((rewriteStep): StepC =>
+    Expr.$is("AxisStep")(rewriteStep)
+      ? { kind: "axis", step: compileAxisStep(rewriteStep, scope, sub) }
+      : { kind: "expr", code: sub(rewriteStep, scope) },
   );
-  const offset = e.offset;
-  if (e.root === "relative") {
+  const offset = path.offset;
+  if (path.root === "relative") {
     const [first, ...rest] = steps;
     const start: Code =
       first === undefined
@@ -326,15 +336,15 @@ export const pathCode = (
 
 /** A filter expression, `E[p]`: the predicate applied to `E`'s items in order. */
 export const filterCode = (
-  e: Extract<ExprT, { readonly _tag: "Filter" }>,
+  filter: Extract<ExprT, { readonly _tag: "Filter" }>,
   scope: Scope,
   sub: Sub,
 ): Code => {
-  const base = sub(e.base, scope);
-  const pred = compilePredicate(e.predicate, scope, sub);
+  const base = sub(filter.base, scope);
+  const pred = compilePredicate(filter.predicate, scope, sub);
   return Option.getOrElse(
-    Option.flatMap(lazyOf(base), (lazy) => lazyFilter(lazy, e.predicate, pred, e.offset)),
-    (): Code => (ctx) => applyPredicate(base(ctx), pred, ctx, e.offset),
+    Option.flatMap(lazyOf(base), (lazy) => lazyFilter(lazy, filter.predicate, pred, filter.offset)),
+    (): Code => (ctx) => applyPredicate(base(ctx), pred, ctx, filter.offset),
   );
 };
 
@@ -352,20 +362,20 @@ const lazyFilter = (
 ): Option.Option<Code> => {
   if (Expr.$is("IntegerLiteral")(predicate)) {
     const index = BigInt(predicate.value) - 1n;
-    return Option.some((ctx) => Arr.fromOption(itemAt(lazy(ctx), index)));
+    return Option.some((ctx) => Array.fromOption(itemAt(lazy(ctx), index)));
   }
   if (pred.kind === "last")
     return Option.some((ctx) => {
-      const s = lazy(ctx);
-      return Arr.fromOption(itemAt(s, heldSize(s) - 1n));
+      const held = lazy(ctx);
+      return Array.fromOption(itemAt(held, heldSize(held) - 1n));
     });
   if (pred.kind !== "expr" || !Expr.$is("VarRef")(predicate)) return Option.none();
   const code = pred.code;
   return Option.some(
     lazyCode((ctx) => {
-      const s = lazy(ctx);
+      const held = lazy(ctx);
       // The predicate is evaluated only for an item, as it would be per item.
-      if (heldSize(s) === 0n) return s;
+      if (heldSize(held) === 0n) return held;
       const value = code(ctx);
       const [first] = value;
       if (
@@ -374,10 +384,10 @@ const lazyFilter = (
         isAtomic(first) &&
         isNumericType(first.type)
       ) {
-        const n = toNumber(first);
-        return Number.isInteger(n) ? Arr.fromOption(itemAt(s, BigInt(n) - 1n)) : [];
+        const count = toNumber(first);
+        return Number.isInteger(count) ? Array.fromOption(itemAt(held, BigInt(count) - 1n)) : [];
       }
-      return unwrap(effectiveBooleanValue(value), offset) ? s : [];
+      return unwrap(effectiveBooleanValue(value), offset) ? held : [];
     }, offset),
   );
 };

@@ -7,7 +7,7 @@
 import { defineConfig } from "vite-plus";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { recommended } from "@effect/tsgo/oxlint-presets";
 import effect from "@enfect/oxlint";
 
@@ -21,7 +21,7 @@ const cacheInputs = [{ auto: true }, "!node_modules/**", "!docs/**", "pnpm-lock.
 
 // The worker count CI pins (`VITEST_MAX_WORKERS`), as a `test` member only
 // when it is set: vitest's own default applies otherwise.
-const workers = R.getSomes({
+const workers = Record.getSomes({
   maxWorkers: Effect.runSync(Config.option(Config.Number("VITEST_MAX_WORKERS"))),
 });
 
@@ -208,11 +208,11 @@ export default defineConfig({
       // goes, with the bookmark it moves), and the lockstep drive loop that
       // pulls one token at a time so `suppressRawText` is set before the next
       // token is lexed. Each iteration depends on state the previous one
-      // mutated, so no `Arr` combinator expresses them, and recursion would
+      // mutated, so no `Array` combinator expresses them, and recursion would
       // overflow on a long document. The other loops are the per-token walks
       // of the stack of open elements and the formatting list (scope tests,
       // implied end tags, formatting reconstruction) and the conversion of the
-      // finished tree, where an `Arr.findLast*` allocated an `Option` and a
+      // finished tree, where an `Array.findLast*` allocated an `Option` and a
       // closure per call; the lenient fragment builder's two stack walks are
       // the same. Together with the next override these made
       // `Html.parseDocument` and `Html.parseFragment` 1.5–1.8 times as fast
@@ -255,7 +255,7 @@ export default defineConfig({
       // The XML Schema validator's per-element path: the scans of a start
       // tag's attributes (duplicates, namespace declarations, `xsi:type` /
       // `xsi:nil`, each attribute's check, the defaults) run once per element,
-      // and an `Arr` fold or search there allocates a closure and an `Option`
+      // and an `Array` fold or search there allocates a closure and an `Option`
       // or `Result` per call. Written as loops (with the `Option` / `Result`
       // chains flattened), `Xsd.validate` and `Xsd.parse` were about 1.5
       // times as fast on the benchmark's worksheet.
@@ -292,9 +292,9 @@ export default defineConfig({
       },
       // The two primitive loops everything else is built on. The stack-safe
       // tree walk: an explicit stack and a loop are what let documents of any
-      // depth be traversed without overflowing the call stack (an `Arr` fold
+      // depth be traversed without overflowing the call stack (an `Array` fold
       // over children would have to recurse per level). The lexer's drive
-      // loop: it runs once per token, and an `Arr.unfold` there allocates per
+      // loop: it runs once per token, and an `Array.unfold` there allocates per
       // token (measured: every parser slowed by a quarter). Every DOM walk
       // and every lexer driver goes through them.
       {
@@ -307,7 +307,7 @@ export default defineConfig({
       // the ancestors whose namespace declarations are in scope). A loop keeps
       // that stack-safe for the same reason as the tree walk above: recursion
       // once per ancestor would overflow on a deep enough document, and an
-      // `Arr.unfold` would allocate an `Option` and a tuple per level on the
+      // `Array.unfold` would allocate an `Option` and a tuple per level on the
       // path every step of a path expression sorts by.
       {
         files: ["src/internal/xquery/node.ts"],
@@ -321,13 +321,13 @@ export default defineConfig({
       // dedup, the merge of per-node step results, intersect / except)
       // and `deep-equal`'s work list are loops over arrays they own, sorted
       // and reversed in place: they run once per path step on every node
-      // the step reaches, where an `Arr` copy per call would double the
+      // the step reaches, where an `Array` copy per call would double the
       // allocation of every path expression.
       {
         files: ["src/internal/xquery/eval/axes.ts", "src/internal/xquery/eval/compare.ts"],
         rules: {
           "effect/imperative-loops": "off",
-          "effect/prefer-arr-sort": "off",
+          "effect/prefer-array-sort": "off",
           "unicorn/no-array-reverse": "off",
         },
       },
@@ -356,7 +356,7 @@ export default defineConfig({
       // Streamed selection's per-element step (`XQuery.stream`, `Sax.select`):
       // the selector's event dispatch, namespace scopes and attribute
       // resolution, and matching against the steps, run for every start tag
-      // of the input. As `$match`, `HashMap` and `Arr` folds they cost
+      // of the input. As `$match`, `HashMap` and `Array` folds they cost
       // `XQuery.stream` a quarter of its time on the benchmark's rows query
       // (2.6 MB, best of 60: ~350 ms against ~255 ms, with parse-then-evaluate
       // at ~250 ms).
@@ -376,7 +376,7 @@ export default defineConfig({
       // The line index's scan for line breaks: it runs over every chunk of
       // input once, pushing one number per `\n` (`indexOf` from the last
       // one). Recursion would overflow on a chunk with enough lines, and an
-      // `Arr` fold or `Arr.unfold` would allocate per character or per line
+      // `Array` fold or `Array.unfold` would allocate per character or per line
       // on the path every parser takes its input in by.
       {
         files: ["src/internal/position.ts"],
@@ -413,7 +413,7 @@ export default defineConfig({
       // tag's attributes, and the tree builders' steps (the DOM builder's name cache,
       // namespace scopes and duplicate checks as native `Map`s / `Set`s,
       // looked up per element and attribute, where `HashMap` hashes each
-      // string in JavaScript). Each `Arr` fold or search there allocated a
+      // string in JavaScript). Each `Array` fold or search there allocated a
       // closure and an `Option` or `Result` per call. Written as loops, the
       // SAX path went from ~700 ms to ~300 ms and `Xml.parse` from ~2400 ms
       // to ~450 ms on the benchmark's 8 MB worksheet (`vp run bench`).

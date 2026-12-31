@@ -10,7 +10,7 @@
  * repairs a malformed document instead (XML5-style, after xml5ever) on the
  * same open-element stack and namespace scoping.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -72,7 +72,7 @@ export const build =
       let last: Span = { start: origin, end: origin };
       // A batch of events at a time: the steps themselves are synchronous.
       yield* Stream.runForEachArray(events, (batch) => {
-        const error = Arr.findFirst(batch, (ev) => {
+        const error = Array.findFirst(batch, (ev) => {
           last = ev.span;
           return Option.fromNullishOr(builder.accept(ev));
         });

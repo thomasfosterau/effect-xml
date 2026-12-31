@@ -7,9 +7,9 @@
  * can raise an error with any QName, a description and an error value. One
  * tagged error class carries all of them, so callers branch on `code`.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { QName } from "../Name.ts";
 import type { Item, Sequence } from "../internal/xquery/item.ts";
@@ -57,12 +57,12 @@ const itemTags: ReadonlyArray<Item["_tag"]> = [
   "FunctionItem",
 ];
 
-const isItem = (u: unknown): u is Item =>
-  P.hasProperty(u, "_tag") && itemTags.some((tag) => u._tag === tag);
+const isItem = (input: unknown): input is Item =>
+  Predicate.hasProperty(input, "_tag") && itemTags.some((tag) => input._tag === tag);
 
 /** An XDM sequence, checked item by item (an error value is never encoded). */
 const ErrorValue = /*#__PURE__*/ Schema.declare(
-  (u: unknown): u is Sequence => Arr.isArray(u) && u.every(isItem),
+  (input: unknown): input is Sequence => Array.isArray(input) && input.every(isItem),
   { identifier: "Sequence" },
 );
 

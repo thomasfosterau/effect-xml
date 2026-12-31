@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { HTML_NS } from "../../Html/Namespaces.ts";
 import { insertElement } from "./insert.ts";
@@ -33,7 +33,7 @@ const RESET_MODES: ModeByTag = {
 
 export const resetInsertionMode = (state: TreeState): void => {
   state.mode = Option.getOrElse(
-    Arr.findLast(state.open, (el, index) => resetModeAt(state, el, index)),
+    Array.findLast(state.open, (el, index) => resetModeAt(state, el, index)),
     (): Mode => "inBody",
   );
 };
@@ -57,8 +57,8 @@ const resetModeFor = (state: TreeState, name: string, index: number): Option.Opt
   const last = index === 0;
   if (name === "select") {
     // In a table (with no template in between), the select is "in select in table".
-    const ancestor = Arr.findLast(
-      Arr.take(state.open, index),
+    const ancestor = Array.findLast(
+      Array.take(state.open, index),
       (el) => el.name === "template" || el.name === "table",
     );
     return Option.some(

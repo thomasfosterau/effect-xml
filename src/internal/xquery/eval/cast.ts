@@ -13,7 +13,7 @@
 import { maybe } from "../../optional.ts";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { AtomicValue, atomicString, fromLexical } from "../atomic.ts";
 import { AtomicTypes, derivesFrom, isNumericType, type AtomicType } from "../types.ts";
 import { raise, unwrap } from "./raise.ts";
@@ -39,33 +39,34 @@ const cannotCast = (from: AtomicType, to: AtomicType, offset: number | undefined
 
 /** A numeric value as a JavaScript number. */
 export const toNumber = (value: AtomicValue): number => {
-  const v = value.value;
-  if (P.isNumber(v)) return v;
-  if (P.isBigInt(v)) return Number(v);
-  if (BigDecimal.isBigDecimal(v)) return BigDecimal.toNumberUnsafe(v);
-  return P.isBoolean(v) ? (v ? 1 : 0) : Number.NaN;
+  const valueValue = value.value;
+  if (Predicate.isNumber(valueValue)) return valueValue;
+  if (Predicate.isBigInt(valueValue)) return Number(valueValue);
+  if (BigDecimal.isBigDecimal(valueValue)) return BigDecimal.toNumberUnsafe(valueValue);
+  return Predicate.isBoolean(valueValue) ? (valueValue ? 1 : 0) : Number.NaN;
 };
 
 /** A numeric (or boolean) value as an exact decimal; `err:FOCA0002` for NaN and the infinities. */
 export const toDecimal = (value: AtomicValue, offset?: number): BigDecimal.BigDecimal => {
-  const v = value.value;
-  if (BigDecimal.isBigDecimal(v)) return v;
-  if (P.isBigInt(v)) return BigDecimal.fromBigInt(v);
-  if (P.isBoolean(v)) return BigDecimal.fromBigInt(v ? 1n : 0n);
-  const n = toNumber(value);
-  if (!Number.isFinite(n))
+  const valueValue = value.value;
+  if (BigDecimal.isBigDecimal(valueValue)) return valueValue;
+  if (Predicate.isBigInt(valueValue)) return BigDecimal.fromBigInt(valueValue);
+  if (Predicate.isBoolean(valueValue)) return BigDecimal.fromBigInt(valueValue ? 1n : 0n);
+  const count = toNumber(value);
+  if (!Number.isFinite(count))
     return raise("FOCA0002", `${atomicString(value)} cannot be cast to xs:decimal`, offset);
-  return Option.getOrElse(BigDecimal.fromString(String(n)), () => BigDecimal.fromBigInt(0n));
+  return Option.getOrElse(BigDecimal.fromString(String(count)), () => BigDecimal.fromBigInt(0n));
 };
 
 /**
  * The exact value of a finite double (a float is one), as a decimal: the
  * binary fraction written out in full, so `0.1e0` is not `0.1`.
  */
-export const exactDecimal = (n: number): BigDecimal.BigDecimal => {
-  if (Number.isInteger(n) && Math.abs(n) < 2 ** 53) return BigDecimal.fromBigInt(BigInt(n));
+export const exactDecimal = (count: number): BigDecimal.BigDecimal => {
+  if (Number.isInteger(count) && Math.abs(count) < 2 ** 53)
+    return BigDecimal.fromBigInt(BigInt(count));
   const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, n);
+  view.setFloat64(0, count);
   const bits = view.getBigUint64(0);
   const exponent = Number((bits >> 52n) & 0x7ffn);
   const fraction = bits & ((1n << 52n) - 1n);
@@ -81,26 +82,29 @@ export const exactDecimal = (n: number): BigDecimal.BigDecimal => {
 
 /** A numeric (or boolean) value truncated to an integer; `err:FOCA0002` for NaN and the infinities. */
 const toInteger = (value: AtomicValue, offset?: number): bigint => {
-  const v = value.value;
-  if (P.isBigInt(v)) return v;
-  const d = BigDecimal.truncate(toDecimal(value, offset));
-  return d.scale >= 0 ? d.value / 10n ** BigInt(d.scale) : d.value * 10n ** BigInt(-d.scale);
+  const valueValue = value.value;
+  if (Predicate.isBigInt(valueValue)) return valueValue;
+  const bigDecimal = BigDecimal.truncate(toDecimal(value, offset));
+  return bigDecimal.scale >= 0
+    ? bigDecimal.value / 10n ** BigInt(bigDecimal.scale)
+    : bigDecimal.value * 10n ** BigInt(-bigDecimal.scale);
 };
 
 const numericTarget = (value: AtomicValue, target: AtomicType, offset?: number): AtomicValue => {
   if (target === AtomicTypes.double) return AtomicValue.double(toNumber(value));
   if (target === AtomicTypes.float) return AtomicValue.float(toNumber(value));
   if (target === AtomicTypes.boolean) {
-    const n = toNumber(value);
-    return AtomicValue.boolean(n !== 0 && !Number.isNaN(n));
+    const count = toNumber(value);
+    return AtomicValue.boolean(count !== 0 && !Number.isNaN(count));
   }
   if (derivesFrom(target, AtomicTypes.integer))
     return AtomicValue.integer(toInteger(value, offset));
   // F&O 3.1 §19.1 casting a float or double keeps its exact value (the
   // arbitrary-precision decimals of this implementation can), so the decimal
   // is the same map key (§17.1.1) as the float or double it came from.
-  const v = value.value;
-  if (P.isNumber(v) && Number.isFinite(v)) return AtomicValue.decimal(exactDecimal(v));
+  const valueValue = value.value;
+  if (Predicate.isNumber(valueValue) && Number.isFinite(valueValue))
+    return AtomicValue.decimal(exactDecimal(valueValue));
   return AtomicValue.decimal(toDecimal(value, offset));
 };
 
@@ -123,8 +127,8 @@ const temporalTarget = (value: AtomicValue, target: AtomicType, offset?: number)
   );
 };
 
-const isBinary = (t: AtomicType): boolean =>
-  t.primitive === "hexBinary" || t.primitive === "base64Binary";
+const isBinary = (atomicType: AtomicType): boolean =>
+  atomicType.primitive === "hexBinary" || atomicType.primitive === "base64Binary";
 
 /** A cast between primitive types (or to an integer type), the value's type not being string-like. */
 const castPrimitive = (value: AtomicValue, target: AtomicType, offset?: number): AtomicValue => {
@@ -191,7 +195,7 @@ const canonicalMidnight = (value: AtomicValue, text: string): AtomicValue => {
  */
 const checked = (value: AtomicValue, offset?: number): AtomicValue => {
   const text = value.value;
-  if (!P.isString(text)) return value;
+  if (!Predicate.isString(text)) return value;
   if (derivesFrom(value.type, AtomicTypes.anyURI)) {
     if (!isAnyUri(text))
       raise("FORG0001", `"${text}" is not a valid xs:${value.type.name}`, offset);

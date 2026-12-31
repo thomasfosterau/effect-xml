@@ -9,11 +9,11 @@
  * The recursive `children` relationship is expressed with `Schema.suspend`, the
  * idiomatic way to build self-referential schemas.
  */
-import * as Arr from "effect/Array";
-import * as Eq from "effect/Equal";
+import * as Array from "effect/Array";
+import * as Equal from "effect/Equal";
 import * as Hash from "effect/Hash";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Iterable from "effect/Iterable";
 import * as Schema from "effect/Schema";
 import { type Children, hashTree, isEnter, preorder, sameTree } from "../internal/tree.ts";
@@ -149,14 +149,14 @@ export class XmlElement extends Schema.TaggedClass<XmlElement, { readonly brand:
   /** The value of the first attribute matching `name` (by qualified name). */
   attribute(name: string): Option.Option<string> {
     return Option.map(
-      Arr.findFirst(this.attributes, (a) => a.name.qualified === name),
-      (a) => a.value,
+      Array.findFirst(this.attributes, (attribute) => attribute.name.qualified === name),
+      (xmlAttribute) => xmlAttribute.value,
     );
   }
 
   /** Direct child elements. */
   get elements(): ReadonlyArray<XmlElement> {
-    return Arr.filter(this.children, isElement);
+    return Array.filter(this.children, isElement);
   }
 
   /**
@@ -167,12 +167,12 @@ export class XmlElement extends Schema.TaggedClass<XmlElement, { readonly brand:
   attributeNS(...args: NameArgs): Option.Option<string> {
     const name = nameOf(args);
     const found = this.attributes.find(
-      (a) =>
-        isNamed(a.name, name) ||
+      (attribute) =>
+        isNamed(attribute.name, name) ||
         // `xml:` attributes in a document parsed without namespace resolution.
         (Option.contains(name.namespace, Namespaces.xml) &&
-          Option.contains(a.name.prefix, "xml") &&
-          a.name.local === name.local),
+          Option.contains(attribute.name.prefix, "xml") &&
+          attribute.name.local === name.local),
     );
     return found === undefined ? Option.none() : Option.some(found.value);
   }
@@ -180,22 +180,24 @@ export class XmlElement extends Schema.TaggedClass<XmlElement, { readonly brand:
   /** The first child element with this name. */
   child(...args: NameArgs): Option.Option<XmlElement> {
     const name = nameOf(args);
-    return Arr.findFirst(
+    return Array.findFirst(
       this.children,
-      (c): c is XmlElement => isElement(c) && isNamed(c.name, name),
+      (child): child is XmlElement => isElement(child) && isNamed(child.name, name),
     );
   }
 
   /** The child elements with this name, in document order. */
   childElements(...args: NameArgs): ReadonlyArray<XmlElement> {
     const name = nameOf(args);
-    return this.children.filter((c): c is XmlElement => isElement(c) && isNamed(c.name, name));
+    return this.children.filter(
+      (child): child is XmlElement => isElement(child) && isNamed(child.name, name),
+    );
   }
 
   /** The descendant elements with this name (not this element), in document order. */
   descendants(...args: NameArgs): ReadonlyArray<XmlElement> {
     const name = nameOf(args);
-    return Iterable.reduce(walk(this.children), Arr.empty<XmlElement>(), (out, step) => {
+    return Iterable.reduce(walk(this.children), Array.empty<XmlElement>(), (out, step) => {
       if (isEnter(step) && isElement(step.node) && isNamed(step.node.name, name))
         out.push(step.node);
       return out;
@@ -204,7 +206,7 @@ export class XmlElement extends Schema.TaggedClass<XmlElement, { readonly brand:
 
   /** The text content of the first child element with this name. */
   text(...args: NameArgs): Option.Option<string> {
-    return Option.map(this.child(...args), (c) => c.textContent);
+    return Option.map(this.child(...args), (xmlElement) => xmlElement.textContent);
   }
 
   /** Concatenated text of all descendant text / CDATA nodes. */
@@ -215,7 +217,7 @@ export class XmlElement extends Schema.TaggedClass<XmlElement, { readonly brand:
   }
 
   /** Compares by value, at any depth. */
-  [Eq.symbol](that: Eq.Equal): boolean {
+  [Equal.symbol](that: Equal.Equal): boolean {
     return isXmlElementNode(that) && sameTree<XmlTree>(this, that, childrenOf);
   }
 
@@ -225,9 +227,9 @@ export class XmlElement extends Schema.TaggedClass<XmlElement, { readonly brand:
 }
 
 /** Is this node an element? */
-const isElement = (node: XmlNode): node is XmlElement => P.isTagged(node, "XmlElement");
-const isText = (node: XmlNode): node is XmlText => P.isTagged(node, "XmlText");
-const isCData = (node: XmlNode): node is XmlCData => P.isTagged(node, "XmlCData");
+const isElement = (node: XmlNode): node is XmlElement => Predicate.isTagged(node, "XmlElement");
+const isText = (node: XmlNode): node is XmlText => Predicate.isTagged(node, "XmlText");
+const isCData = (node: XmlNode): node is XmlCData => Predicate.isTagged(node, "XmlCData");
 
 /** Every node under `nodes`, in document order, without recursion (any depth is fine). */
 const walk = (nodes: ReadonlyArray<XmlNode>) =>
@@ -323,11 +325,11 @@ export class XmlDocument extends Schema.Class<XmlDocument, { readonly brand: uni
    * @since 0.5.0
    */
   get rootOption(): Option.Option<XmlElement> {
-    return Arr.findFirst(this.children, isElement);
+    return Array.findFirst(this.children, isElement);
   }
 
   /** Compares by value, at any depth. */
-  [Eq.symbol](that: Eq.Equal): boolean {
+  [Equal.symbol](that: Equal.Equal): boolean {
     return isXmlDocumentNode(that) && sameTree<XmlTree>(this, that, childrenOf);
   }
 
@@ -377,7 +379,7 @@ export const element = (
   children: ReadonlyArray<XmlNode> = [],
 ): XmlElement =>
   new XmlElement({
-    name: P.isString(name) ? QName.fromRaw(name) : name,
+    name: Predicate.isString(name) ? QName.fromRaw(name) : name,
     attributes,
     children,
   });
@@ -398,6 +400,6 @@ export const text = (data: string): XmlText => new XmlText({ data });
  */
 export const attr = (name: string | QName, value: string): XmlAttribute =>
   new XmlAttribute({
-    name: P.isString(name) ? QName.fromRaw(name) : name,
+    name: Predicate.isString(name) ? QName.fromRaw(name) : name,
     value,
   });

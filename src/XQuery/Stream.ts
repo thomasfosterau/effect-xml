@@ -8,11 +8,11 @@
  * {@link compileStream}). Everything outside the matches streams past
  * without being kept.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import type { SaxError } from "../Error.ts";
@@ -100,28 +100,30 @@ const plans = /*#__PURE__*/ new WeakMap<StreamQuery, Plan>();
 const prologProblem = (query: Query, resolve: Resolve): Option.Option<NotStreamable> => {
   if (query.language === "XPath") return Option.none();
   if (
-    Arr.isReadonlyArrayNonEmpty(query.libraries) ||
-    Arr.isReadonlyArrayNonEmpty(query.unresolvedImports)
+    Array.isReadonlyArrayNonEmpty(query.libraries) ||
+    Array.isReadonlyArrayNonEmpty(query.unresolvedImports)
   )
     return Option.some(notStreamable("a query that imports modules can't be streamed yet", 0));
   if (Module.$is("Library")(query.module))
     return Option.some(notStreamable("a library module can't be evaluated", query.module.offset));
-  return Arr.reduce(query.module.prolog, Option.none<NotStreamable>(), (found, d) =>
-    Option.orElse(found, () => declarationProblem(d, resolve)),
+  return Array.reduce(query.module.prolog, Option.none<NotStreamable>(), (found, data) =>
+    Option.orElse(found, () => declarationProblem(data, resolve)),
   );
 };
 
 /** Why a prolog declaration can't be streamed, if it can't. */
-const declarationProblem = (d: DeclT, resolve: Resolve): Option.Option<NotStreamable> => {
-  if (Decl.$is("ContextItem")(d))
+const declarationProblem = (data: DeclT, resolve: Resolve): Option.Option<NotStreamable> => {
+  if (Decl.$is("ContextItem")(data))
     return Option.some(
       notStreamable(
         "a streamed query has no context item to declare: each match is the focus",
-        d.offset,
+        data.offset,
       ),
     );
-  if (Decl.$is("Function")(d)) return Option.flatMap(d.body, (b) => checkFunctionBody(b, resolve));
-  if (Decl.$is("Variable")(d)) return Option.flatMap(d.value, (v) => checkInitializer(v, resolve));
+  if (Decl.$is("Function")(data))
+    return Option.flatMap(data.body, (other) => checkFunctionBody(other, resolve));
+  if (Decl.$is("Variable")(data))
+    return Option.flatMap(data.value, (value) => checkInitializer(value, resolve));
   return Option.none();
 };
 
@@ -145,26 +147,28 @@ const planOf = (query: Query): Result.Result<StreamQuery, XQueryError> => {
     return Result.fail(notStreamableError("a library module can't be evaluated"));
   const plan = analyze(found.value, resolve);
   if (failed(plan)) return Result.fail(notStreamableError(plan.reason, plan.offset));
-  const predicates = plan.steps.flatMap((s) => s.predicates.map((p) => p.expr));
-  const parts = [...predicates, ...plan.operations.map((o) => o.expr)];
+  const predicates = plan.steps.flatMap((step) =>
+    step.predicates.map((predicate) => predicate.expr),
+  );
+  const parts = [...predicates, ...plan.operations.map((operation) => operation.expr)];
   return Result.map(
-    attemptSync(() => compileParts(query, Array.from(query.context.variables), parts)),
+    attemptSync(() => compileParts(query, globalThis.Array.from(query.context.variables), parts)),
     (codes) => {
-      const codeAt = (i: number): Code => codes[i] ?? (() => []);
-      const starts = Arr.scan(plan.steps, 0, (n, s) => n + s.predicates.length);
-      const steps = plan.steps.map((s, i): MatchStep<CompiledPredicate> => ({
-        axis: s.axis,
-        test: s.test,
-        positional: s.positional,
-        predicates: s.predicates.map((p, k) => ({
-          code: codeAt((starts[i] ?? 0) + k),
-          offset: p.expr.offset,
+      const codeAt = (index: number): Code => codes[index] ?? (() => []);
+      const starts = Array.scan(plan.steps, 0, (total, step) => total + step.predicates.length);
+      const steps = plan.steps.map((step, index): MatchStep<CompiledPredicate> => ({
+        axis: step.axis,
+        test: step.test,
+        positional: step.positional,
+        predicates: step.predicates.map((predicate, position) => ({
+          code: codeAt((starts[index] ?? 0) + position),
+          offset: predicate.expr.offset,
         })),
       }));
-      const operations = plan.operations.map((o, k): CompiledOperation => ({
-        kind: o.kind,
-        code: codeAt(predicates.length + k),
-        offset: o.expr.offset,
+      const operations = plan.operations.map((operation, index): CompiledOperation => ({
+        kind: operation.kind,
+        code: codeAt(predicates.length + index),
+        offset: operation.expr.offset,
       }));
       const made: StreamQuery = { _tag: "StreamQuery", query };
       plans.set(made, { steps, operations });
@@ -223,7 +227,10 @@ export const compileStream = (
   query: Query | string,
   options?: CompileOptions,
 ): Result.Result<StreamQuery, XQueryError> =>
-  Result.flatMap(P.isString(query) ? compile(query, options) : Result.succeed(query), planOf);
+  Result.flatMap(
+    Predicate.isString(query) ? compile(query, options) : Result.succeed(query),
+    planOf,
+  );
 
 /**
  * Options for {@link stream}: those of `evaluate` but the context item, which
@@ -241,15 +248,16 @@ const nodeOf = (match: Match): XdmNode => XdmNode.underAncestors(match.element, 
 const locate = (from: XdmNode, path: ReadonlyArray<number>): XdmNode =>
   path.reduce((node, index) => {
     const target = Option.getOrUndefined(node.element)?.children[index];
-    return node.children.find((c) => Option.getOrUndefined(c.element) === target) ?? node;
+    return node.children.find((child) => Option.getOrUndefined(child.element) === target) ?? node;
   }, from);
 
 const apply = (op: CompiledOperation, items: Sequence, ctx: Ctx): Sequence => {
   if (op.kind === "step") return stepOver(op.code, items, ctx, op.offset);
   const size = items.length;
-  if (op.kind === "map") return items.flatMap((item, i) => op.code(ctx.focus(item, i + 1, size)));
-  return items.filter((item, i) =>
-    selects(op.code(ctx.focus(item, i + 1, size)), i + 1, op.offset),
+  if (op.kind === "map")
+    return items.flatMap((item, index) => op.code(ctx.focus(item, index + 1, size)));
+  return items.filter((item, index) =>
+    selects(op.code(ctx.focus(item, index + 1, size)), index + 1, op.offset),
   );
 };
 
@@ -302,15 +310,15 @@ export const stream =
     Stream.unwrap(
       Effect.gen(function* () {
         const compiled = Result.flatMap(
-          P.isString(query)
+          Predicate.isString(query)
             ? compileStream(query, {
                 ...options.compile,
                 variables: [
                   ...(options.compile?.variables ?? []),
-                  ...R.keys(options.variables ?? {}),
+                  ...Record.keys(options.variables ?? {}),
                 ],
               })
-            : P.isTagged(query, "StreamQuery")
+            : Predicate.isTagged(query, "StreamQuery")
               ? Result.succeed(query)
               : compileStream(query),
           planFor,
@@ -318,6 +326,7 @@ export const stream =
         if (Result.isFailure(compiled)) return Stream.fail(compiled.failure);
         const resolver = yield* Effect.serviceOption(Resolver);
         const dynamic = yield* dynamicContext(options, undefined, Option.isSome(resolver));
+
         return over(compiled.success, { ...dynamic, globals: [] }, resolver, events);
       }),
     ).pipe(tracedStream("XQuery.stream"));
@@ -346,9 +355,9 @@ const evaluateMatches = (
   };
   const items: Array<Item> = [];
   // Synchronously, up to the first error or request for a resource.
-  const stopped = Arr.findFirst(matches, (match, i) => {
+  const stopped = Array.findFirst(matches, (match, index) => {
     const outcome = attempt(() => evaluate(match));
-    if (Result.isFailure(outcome)) return Option.some({ failure: outcome.failure, at: i });
+    if (Result.isFailure(outcome)) return Option.some({ failure: outcome.failure, at: index });
     items.push(...outcome.success);
     return Option.none();
   });
@@ -362,7 +371,7 @@ const evaluateMatches = (
         Effect.flatMap(fetchFor(failure, dyn.resources, resolver), () =>
           Effect.forEach(
             matches.slice(at),
-            (m) => resume(() => evaluate(m), dyn.resources, resolver),
+            (match) => resume(() => evaluate(match), dyn.resources, resolver),
             { concurrency: 1 },
           ),
         ),

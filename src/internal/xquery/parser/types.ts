@@ -25,7 +25,7 @@ export interface Types {
 }
 
 /** `fn:normalize-space`, as applied to a `processing-instruction("…")` target. */
-const normalizeSpace = (s: string): string => s.trim().replace(/[ \t\r\n]+/g, " ");
+const normalizeSpace = (text: string): string => text.trim().replace(/[ \t\r\n]+/g, " ");
 
 /** The target a `processing-instruction("…")` names, which must be an NCName once its whitespace is normalized. */
 const ncnameTarget = (literal: string): P<string> => {
@@ -43,7 +43,7 @@ const element = (
     onSome: ([name, type]) =>
       ItemType.Element({
         name,
-        type: Option.map(type, ([t]) => t),
+        type: Option.map(type, ([eqName]) => eqName),
         nillable: Option.exists(type, ([, nillable]) => nillable),
       }),
   });
@@ -82,7 +82,7 @@ export const types = (lex: Lexical, annotations: P<ReadonlyArray<Annotation>>): 
               tok(","),
               Parser.seq(
                 name,
-                Parser.map(Parser.optional(tok("?")), (q) => q !== undefined),
+                Parser.map(Parser.optional(tok("?")), (query) => query !== undefined),
               ),
             ),
           ),
@@ -98,15 +98,15 @@ export const types = (lex: Lexical, annotations: P<ReadonlyArray<Annotation>>): 
     ),
     attribute,
   );
-  const schemaElementTest: P<ItemType> = Parser.map(call("schema-element", name), (n) =>
-    ItemType.SchemaElement({ name: n }),
+  const schemaElementTest: P<ItemType> = Parser.map(call("schema-element", name), (eqName) =>
+    ItemType.SchemaElement({ name: eqName }),
   );
-  const schemaAttributeTest: P<ItemType> = Parser.map(call("schema-attribute", name), (n) =>
-    ItemType.SchemaAttribute({ name: n }),
+  const schemaAttributeTest: P<ItemType> = Parser.map(call("schema-attribute", name), (eqName) =>
+    ItemType.SchemaAttribute({ name: eqName }),
   );
   const documentTest: P<ItemType> = Parser.map(
     call("document-node", Parser.opt(Parser.alt(elementTest, schemaElementTest))),
-    (e) => ItemType.Document({ element: e }),
+    (option) => ItemType.Document({ element: option }),
   );
   const piTest: P<ItemType> = Parser.map(
     call(
@@ -194,12 +194,12 @@ export const types = (lex: Lexical, annotations: P<ReadonlyArray<Annotation>>): 
       Parser.suspend(() => itemType),
       close,
     ),
-    Parser.map(name, (n) => ItemType.Atomic({ name: n })),
+    Parser.map(name, (eqName) => ItemType.Atomic({ name: eqName })),
   );
 
   const singleType: P<SingleType> = Parser.map(
     Parser.seq(name, Parser.optional(tok("?"))),
-    ([n, q]) => ({ name: n, optional: q !== undefined }),
+    ([eqName, query]) => ({ name: eqName, optional: query !== undefined }),
   );
 
   return {

@@ -10,14 +10,14 @@
  */
 import { expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Encoding, Sax } from "../src/index.ts";
@@ -38,7 +38,7 @@ const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
  */
 const outcome = (exit: Exit.Exit<Iterable<Sax.SaxEvent>, SaxError>): string =>
   Exit.isSuccess(exit)
-    ? Arr.fromIterable(exit.value)
+    ? Array.fromIterable(exit.value)
         .map((ev) => toJson(ev))
         .join("\n")
     : Option.match(Cause.findErrorOption(exit.cause), {
@@ -64,6 +64,7 @@ const each = (doc: string, options: Sax.SaxOptions) =>
   Effect.gen(function* () {
     const events: Array<Sax.SaxEvent> = [];
     const exit = yield* Effect.exit(Sax.forEach(doc, (ev) => events.push(ev), options));
+
     return outcome(Exit.map(exit, () => events));
   });
 
@@ -124,12 +125,13 @@ const asIgnore = (docs: ReadonlyArray<string>) =>
         }),
       { concurrency: 1, discard: true },
     );
+
     return without.length;
   });
 
 /** How many of the outcomes are failures. */
 const failures = (outcomes: ReadonlyArray<string>): number =>
-  outcomes.filter((o) => o.startsWith("failed:")).length;
+  outcomes.filter((output) => output.startsWith("failed:")).length;
 
 // DOCTYPEs that declare nothing, entities (with and without markup, and
 // external ones), attribute defaults only, and the references to them.
@@ -147,9 +149,9 @@ const doctypes = [
 const references = ["", "&e;", "&m;", "&ext;", "&é;", "&a-b;", "<row b='&e;'/>", "&#65;&lt;"];
 
 const generated = documents(99, 2400);
-const declared = generated.slice(0, 600).map((doc, i) => {
-  const doctype = doctypes[i % doctypes.length] ?? "";
-  const reference = references[Math.floor(i / doctypes.length) % references.length] ?? "";
+const declared = generated.slice(0, 600).map((doc, index) => {
+  const doctype = doctypes[index % doctypes.length] ?? "";
+  const reference = references[Math.floor(index / doctypes.length) % references.length] ?? "";
   return doctype + doc.replace("<root>", `<root>${reference}`);
 });
 
@@ -161,7 +163,9 @@ const decoded = (bytes: Uint8Array): Option.Option<string> => {
   const decoder = new Encoding.ByteDecoder(decodeOptions(undefined));
   const first = decoder.write(bytes);
   const rest = decoder.end();
-  return P.isString(first) && P.isString(rest) ? Option.some(first + rest) : Option.none();
+  return Predicate.isString(first) && Predicate.isString(rest)
+    ? Option.some(first + rest)
+    : Option.none();
 };
 
 /** The XML documents under `tests/fixtures` (outside xmlconf, read from its manifest). */
@@ -170,9 +174,10 @@ const fixtureFiles = Effect.fn("fixtureFiles")(function* () {
   const path = yield* Path.Path;
   const root = yield* path.fromFileUrl(FIXTURES);
   const files = yield* fs.readDirectory(root, { recursive: true });
-  return Arr.sort(
-    files.filter((f) => /\.(?:xml|xsd|dtd)$/.test(f) && !f.startsWith("xmlconf")),
-    (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0),
+
+  return Array.sort(
+    files.filter((file) => /\.(?:xml|xsd|dtd)$/.test(file) && !file.startsWith("xmlconf")),
+    (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0),
   );
 });
 
@@ -185,7 +190,7 @@ layer(Fixtures.layer)(
         Effect.gen(function* () {
           const outcomes = yield* Effect.forEach(
             generated,
-            (doc, i) => agree(doc, i < 400 ? [1, 3, 7] : [5]),
+            (doc, index) => agree(doc, index < 400 ? [1, 3, 7] : [5]),
             { concurrency: 1 },
           );
           // Documents that parse, and ones that fail.
@@ -216,10 +221,12 @@ layer(Fixtures.layer)(
         Effect.gen(function* () {
           const texts = yield* readManifest(XMLCONF).pipe(
             Effect.flatMap((tests) =>
-              Effect.forEach(tests, (t) => Fixtures.readBytes(XMLCONF, t.uri), { concurrency: 8 }),
+              Effect.forEach(tests, (test) => Fixtures.readBytes(XMLCONF, test.uri), {
+                concurrency: 8,
+              }),
             ),
           );
-          const docs = Arr.getSomes(texts.map(decoded));
+          const docs = Array.getSomes(texts.map(decoded));
           expect(docs.length).toBeGreaterThan(1700);
           expect(docs.filter(hasDoctype).length).toBeGreaterThan(1000);
           const outcomes = yield* Effect.forEach(docs, (doc) => agree(doc, [1, 7, 256]), {
@@ -238,10 +245,12 @@ layer(Fixtures.layer)(
         Effect.gen(function* () {
           const texts = yield* fixtureFiles().pipe(
             Effect.flatMap((files) =>
-              Effect.forEach(files, (f) => Fixtures.readBytes(FIXTURES, f), { concurrency: 8 }),
+              Effect.forEach(files, (file) => Fixtures.readBytes(FIXTURES, file), {
+                concurrency: 8,
+              }),
             ),
           );
-          const docs = Arr.getSomes(texts.map(decoded));
+          const docs = Array.getSomes(texts.map(decoded));
           expect(docs.length).toBeGreaterThan(600);
           const outcomes = yield* Effect.forEach(
             docs,

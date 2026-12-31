@@ -19,6 +19,7 @@ const run = (query: string) => Effect.exit(XQuery.evaluate(query));
 const items = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isSuccess(exit), `${query}: ${Exit.isFailure(exit) ? String(exit.cause) : ""}`);
     return exit.value;
   });
@@ -40,6 +41,7 @@ const show = (query: string) =>
 const xml = (query: string) =>
   Effect.gen(function* () {
     const [only, ...rest] = yield* show(query);
+
     expect(rest).toEqual([]);
     return some(Option.fromUndefinedOr(only));
   });
@@ -47,6 +49,7 @@ const xml = (query: string) =>
 const code = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isFailure(exit), `${query} should fail`);
     return some(Exit.findErrorOption(exit)).code.local;
   });
@@ -58,13 +61,13 @@ const inScope = (query: string) =>
       XQuery.isNode(item)
         ? item.namespaces
             .map(
-              (n) =>
-                `${n.name.pipe(
-                  Option.map((q) => q.local),
+              (namespace) =>
+                `${namespace.name.pipe(
+                  Option.map((qName) => qName.local),
                   Option.getOrElse(() => ""),
-                )}=${n.stringValue}`,
+                )}=${namespace.stringValue}`,
             )
-            .filter((b) => !b.startsWith("xml="))
+            .filter((right) => !right.startsWith("xml="))
         : [],
     );
   });

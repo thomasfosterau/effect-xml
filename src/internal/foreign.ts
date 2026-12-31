@@ -210,15 +210,15 @@ export const adjustForeignAttrs = (
   attrs: ReadonlyArray<HtmlAttribute>,
   ns: string,
 ): Array<HtmlAttribute> =>
-  attrs.map((a): HtmlAttribute => {
-    const foreign = FOREIGN_ATTRS[a.name];
-    if (foreign) return Nodes.htmlAttribute(foreign.local, a.value, foreign.ns, foreign.prefix);
+  attrs.map((attr): HtmlAttribute => {
+    const foreign = FOREIGN_ATTRS[attr.name];
+    if (foreign) return Nodes.htmlAttribute(foreign.local, attr.value, foreign.ns, foreign.prefix);
     if (ns === SVG_NS) {
-      const fixed = SVG_ATTRS[a.name];
-      if (fixed) return Nodes.htmlAttribute(fixed, a.value, null, null);
+      const fixed = SVG_ATTRS[attr.name];
+      if (fixed) return Nodes.htmlAttribute(fixed, attr.value, null, null);
     } else if (ns === MATHML_NS) {
-      if (a.name === "definitionurl")
-        return Nodes.htmlAttribute("definitionURL", a.value, null, null);
+      if (attr.name === "definitionurl")
+        return Nodes.htmlAttribute("definitionURL", attr.value, null, null);
     }
-    return a;
+    return attr;
   });

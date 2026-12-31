@@ -28,14 +28,14 @@ export interface DateTimeParts {
 
 const zero = /*#__PURE__*/ BigDecimal.fromBigInt(0n);
 
-const decimal = (s: string): BigDecimal.BigDecimal =>
-  Option.getOrElse(BigDecimal.fromString(s), () => zero);
+const decimal = (text: string): BigDecimal.BigDecimal =>
+  Option.getOrElse(BigDecimal.fromString(text), () => zero);
 
-const timezone = (s: string | undefined): number | undefined => {
-  if (s === undefined || s === "") return undefined;
-  if (s === "Z") return 0;
-  const sign = s.startsWith("-") ? -1 : 1;
-  return sign * (Number(s.slice(1, 3)) * 60 + Number(s.slice(4, 6)));
+const timezone = (text: string | undefined): number | undefined => {
+  if (text === undefined || text === "") return undefined;
+  if (text === "Z") return 0;
+  const sign = text.startsWith("-") ? -1 : 1;
+  return sign * (Number(text.slice(1, 3)) * 60 + Number(text.slice(4, 6)));
 };
 
 const TZ = "(Z|[+-]\\d\\d:\\d\\d)?";
@@ -60,18 +60,19 @@ export const isTemporal = (type: AtomicType): boolean => patterns[type.primitive
 /** The parts of a date or time value of a temporal type. */
 export const partsOf = (value: AtomicValue): Option.Option<DateTimeParts> => {
   const pattern = patterns[value.type.primitive];
-  const m = pattern?.exec(String(value.value));
-  if (m === null || m === undefined) return Option.none();
-  const num = (i: number, fallback: number) => (m[i] === "" ? fallback : Number(m[i]));
+  const match = pattern?.exec(String(value.value));
+  if (match === null || match === undefined) return Option.none();
+  const num = (index: number, fallback: number) =>
+    match[index] === "" ? fallback : Number(match[index]);
   return Option.some(
     endOfDay(value.type, {
-      year: m[1] === "" ? 1972n : BigInt(m[1] ?? "1972"),
+      year: match[1] === "" ? 1972n : BigInt(match[1] ?? "1972"),
       month: num(2, 12),
-      day: num(3, m[2] === "" ? 31 : 1),
+      day: num(3, match[2] === "" ? 31 : 1),
       hour: num(4, 0),
       minute: num(5, 0),
-      second: m[6] === "" ? zero : decimal(m[6] ?? "0"),
-      tz: timezone(m[7]),
+      second: match[6] === "" ? zero : decimal(match[6] ?? "0"),
+      tz: timezone(match[7]),
     }),
   );
 };
@@ -80,29 +81,32 @@ export const partsOf = (value: AtomicValue): Option.Option<DateTimeParts> => {
  * `24:00:00` is the first instant of the next day (XSD 1.1 §3.3.7, §3.3.8):
  * midnight of the same day for an `xs:time`, which has no day.
  */
-const endOfDay = (type: AtomicType, p: DateTimeParts): DateTimeParts => {
-  if (p.hour !== 24) return p;
-  if (type.primitive === "time") return { ...p, hour: 0 };
-  const [year, month, day] = civilFromDays(daysFromCivil(p.year, p.month, p.day) + 1n);
-  return { ...p, year, month, day, hour: 0 };
+const endOfDay = (type: AtomicType, dateTimeParts: DateTimeParts): DateTimeParts => {
+  if (dateTimeParts.hour !== 24) return dateTimeParts;
+  if (type.primitive === "time") return { ...dateTimeParts, hour: 0 };
+  const [year, month, day] = civilFromDays(
+    daysFromCivil(dateTimeParts.year, dateTimeParts.month, dateTimeParts.day) + 1n,
+  );
+  return { ...dateTimeParts, year, month, day, hour: 0 };
 };
 
 /** Days since 1970-01-01 of a proleptic Gregorian date (Hinnant's `days_from_civil`). */
 export const daysFromCivil = (year: bigint, month: number, day: number): bigint => {
-  const y = month <= 2 ? year - 1n : year;
-  const era = (y >= 0n ? y : y - 399n) / 400n;
-  const yoe = y - era * 400n;
-  const m = BigInt(month);
-  const doy = (153n * (m > 2n ? m - 3n : m + 9n) + 2n) / 5n + BigInt(day) - 1n;
+  const difference = month <= 2 ? year - 1n : year;
+  const era = (difference >= 0n ? difference : difference - 399n) / 400n;
+  const yoe = difference - era * 400n;
+  const bigIntValue = BigInt(month);
+  const doy =
+    (153n * (bigIntValue > 2n ? bigIntValue - 3n : bigIntValue + 9n) + 2n) / 5n + BigInt(day) - 1n;
   const doe = yoe * 365n + yoe / 4n - yoe / 100n + doy;
   return era * 146097n + doe - 719468n;
 };
 
 /** The date of a day count (Hinnant's `civil_from_days`). */
 export const civilFromDays = (days: bigint): readonly [bigint, number, number] => {
-  const z = days + 719468n;
-  const era = (z >= 0n ? z : z - 146096n) / 146097n;
-  const doe = z - era * 146097n;
+  const sum = days + 719468n;
+  const era = (sum >= 0n ? sum : sum - 146096n) / 146097n;
+  const doe = sum - era * 146097n;
   const yoe = (doe - doe / 1460n + doe / 36524n - doe / 146096n) / 365n;
   const doy = doe - (365n * yoe + yoe / 4n - yoe / 100n);
   const mp = (5n * doy + 2n) / 153n;
@@ -128,9 +132,9 @@ export const daysInMonth = (year: bigint, month: number): number => {
   return [4, 6, 9, 11].includes(month) ? 30 : 31;
 };
 
-const pad = (n: number | bigint, width: number): string => {
-  const negative = n < 0;
-  const digits = String(negative ? -n : n).padStart(width, "0");
+const pad = (count: number | bigint, width: number): string => {
+  const negative = count < 0;
+  const digits = String(negative ? -count : count).padStart(width, "0");
   return negative ? `-${digits}` : digits;
 };
 
@@ -141,8 +145,8 @@ const formatTz = (tz: number | undefined): string => {
   return `${tz < 0 ? "-" : "+"}${pad(Math.floor(abs / 60), 2)}:${pad(abs % 60, 2)}`;
 };
 
-const formatSeconds = (s: BigDecimal.BigDecimal): string => {
-  const text = atomicString(AtomicValue.decimal(s));
+const formatSeconds = (bigDecimal: BigDecimal.BigDecimal): string => {
+  const text = atomicString(AtomicValue.decimal(bigDecimal));
   return text.startsWith(".") || /^\d(?:\.|$)/.test(text) ? `0${text}` : text;
 };
 
@@ -156,14 +160,15 @@ const EPOCH_DAYS = 719162n;
 const SAFE_YEAR = 1_000_000_000n;
 
 /**
- * Whether the date of `p` is one this implementation represents: the days
+ * Whether the date of `dateTimeParts` is one this implementation represents: the days
  * since 0001-01-01 fit a signed 64-bit integer, a limit F&O 3.1 leaves to
  * the implementation (§10.1) and whose crossing is `err:FODT0001`. The
  * timezone is not counted: the limit is on the local date.
  */
-const inDateRange = (p: DateTimeParts): boolean => {
-  if (p.year > -SAFE_YEAR && p.year < SAFE_YEAR) return true;
-  const days = daysFromCivil(p.year, p.month, p.day) + EPOCH_DAYS;
+const inDateRange = (dateTimeParts: DateTimeParts): boolean => {
+  if (dateTimeParts.year > -SAFE_YEAR && dateTimeParts.year < SAFE_YEAR) return true;
+  const days =
+    daysFromCivil(dateTimeParts.year, dateTimeParts.month, dateTimeParts.day) + EPOCH_DAYS;
   return days >= -DAY_LIMIT && days < DAY_LIMIT;
 };
 
@@ -174,27 +179,31 @@ const hasYear = (type: AtomicType): boolean =>
   type.primitive === "gYear";
 
 /** `err:FODT0001` when a date or dateTime is beyond the supported years. */
-export const checkDateRange = (p: DateTimeParts, offset?: number): void => {
-  if (!inDateRange(p))
-    raise("FODT0001", `the year ${p.year} is beyond the supported range of dates`, offset);
+export const checkDateRange = (dateTimeParts: DateTimeParts, offset?: number): void => {
+  if (!inDateRange(dateTimeParts))
+    raise(
+      "FODT0001",
+      `the year ${dateTimeParts.year} is beyond the supported range of dates`,
+      offset,
+    );
 };
 
 /** The lexical form of parts as a value of `type` (a temporal primitive type); `err:FODT0001` beyond the supported years. */
-export const formatParts = (type: AtomicType, p: DateTimeParts): string => {
-  if (hasYear(type)) checkDateRange(p);
-  const date = `${pad(p.year, 4)}-${pad(p.month, 2)}-${pad(p.day, 2)}`;
-  const time = `${pad(p.hour, 2)}:${pad(p.minute, 2)}:${formatSeconds(p.second)}`;
-  const tz = formatTz(p.tz);
+export const formatParts = (type: AtomicType, dateTimeParts: DateTimeParts): string => {
+  if (hasYear(type)) checkDateRange(dateTimeParts);
+  const date = `${pad(dateTimeParts.year, 4)}-${pad(dateTimeParts.month, 2)}-${pad(dateTimeParts.day, 2)}`;
+  const time = `${pad(dateTimeParts.hour, 2)}:${pad(dateTimeParts.minute, 2)}:${formatSeconds(dateTimeParts.second)}`;
+  const tz = formatTz(dateTimeParts.tz);
   const forms: Readonly<Partial<Record<AtomicTypeName, string>>> = {
     dateTime: `${date}T${time}`,
     dateTimeStamp: `${date}T${time}`,
     date,
     time,
-    gYearMonth: `${pad(p.year, 4)}-${pad(p.month, 2)}`,
-    gYear: pad(p.year, 4),
-    gMonthDay: `--${pad(p.month, 2)}-${pad(p.day, 2)}`,
-    gDay: `---${pad(p.day, 2)}`,
-    gMonth: `--${pad(p.month, 2)}`,
+    gYearMonth: `${pad(dateTimeParts.year, 4)}-${pad(dateTimeParts.month, 2)}`,
+    gYear: pad(dateTimeParts.year, 4),
+    gMonthDay: `--${pad(dateTimeParts.month, 2)}-${pad(dateTimeParts.day, 2)}`,
+    gDay: `---${pad(dateTimeParts.day, 2)}`,
+    gMonth: `--${pad(dateTimeParts.month, 2)}`,
   };
   return `${forms[type.name] ?? forms[type.primitive] ?? date}${tz}`;
 };
@@ -238,14 +247,14 @@ const durationPattern =
 
 /** The months and seconds of a duration value. */
 export const durationOf = (value: AtomicValue): DurationParts => {
-  const m = durationPattern.exec(String(value.value));
-  if (m === null) return { months: 0n, seconds: zero };
-  const big = (i: number) => BigInt(m[i] ?? "0");
-  const sign = m[1] === "-" ? -1n : 1n;
+  const match = durationPattern.exec(String(value.value));
+  if (match === null) return { months: 0n, seconds: zero };
+  const big = (index: number) => BigInt(match[index] ?? "0");
+  const sign = match[1] === "-" ? -1n : 1n;
   const months = sign * (big(2) * 12n + big(3));
   const seconds = BigDecimal.sum(
     BigDecimal.fromBigInt(((big(4) * 24n + big(5)) * 60n + big(6)) * 60n),
-    decimal(m[7] ?? "0"),
+    decimal(match[7] ?? "0"),
   );
   return { months, seconds: sign < 0n ? BigDecimal.negate(seconds) : seconds };
 };

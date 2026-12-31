@@ -3,7 +3,7 @@
  * sequences and reading arguments that the function conversion rules have
  * already converted to their declared types.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { isValidNCName } from "../../../../Name.ts";
 import { AtomicValue } from "../../atomic.ts";
 import { ArrayItem, isNode, MapItem, stringValue, type Item, type Sequence } from "../../item.ts";
@@ -13,57 +13,58 @@ import { contextItem } from "../runtime.ts";
 import type { BuiltinSpec, Call } from "./define.ts";
 
 /** A single `xs:boolean`. */
-export const bool = (b: boolean): Sequence => [AtomicValue.boolean(b)];
+export const bool = (flag: boolean): Sequence => [AtomicValue.boolean(flag)];
 
 /** A single `xs:integer`. */
-export const int = (n: number | bigint): Sequence => [AtomicValue.integer(BigInt(n))];
+export const int = (count: number | bigint): Sequence => [AtomicValue.integer(BigInt(count))];
 
 /** A single `xs:string`. */
-export const str = (s: string): Sequence => [AtomicValue.string(s)];
+export const str = (state: string): Sequence => [AtomicValue.string(state)];
 
 /** The `i`th argument (the empty sequence past the last). */
-export const arg = (args: ReadonlyArray<Sequence>, i: number): Sequence => args[i] ?? [];
+export const arg = (args: ReadonlyArray<Sequence>, index: number): Sequence => args[index] ?? [];
 
 /** Whether an argument is the empty sequence. */
-export const isEmpty = (s: Sequence): boolean => Arr.isReadonlyArrayEmpty(s);
+export const isEmpty = (sequence: Sequence): boolean => Array.isReadonlyArrayEmpty(sequence);
 
 /** The string an optional `xs:string?` argument stands for: `""` when it is empty. */
-export const text = (s: Sequence | undefined): string => {
-  const [first] = s ?? [];
+export const text = (sequence: Sequence | undefined): string => {
+  const [first] = sequence ?? [];
   return first === undefined ? "" : unwrap(stringValue(first));
 };
 
 /** The characters (code points, not UTF-16 units) of a string. */
-export const chars = (s: string): ReadonlyArray<string> => Arr.fromIterable(s);
+export const chars = (state: string): ReadonlyArray<string> => Array.fromIterable(state);
 
 /** The one item of a converted argument, as its declared type guarantees it is. */
-const only = <A>(s: Sequence, guard: (item: Item) => item is Item & A): A => {
-  const [item] = s;
+const only = <A>(sequence: Sequence, guard: (item: Item) => item is Item & A): A => {
+  const [item] = sequence;
   return item !== undefined && guard(item)
     ? item
     : raise("XPTY0004", "an argument does not have its declared type");
 };
 
 /** The map of a `map(*)` argument. */
-export const mapOf = (s: Sequence): MapItem => only(s, (i): i is MapItem => i instanceof MapItem);
+export const mapOf = (sequence: Sequence): MapItem =>
+  only(sequence, (item): item is MapItem => item instanceof MapItem);
 
 /** The array of an `array(*)` argument. */
-export const arrayOf = (s: Sequence): ArrayItem =>
-  only(s, (i): i is ArrayItem => i instanceof ArrayItem);
+export const arrayOf = (sequence: Sequence): ArrayItem =>
+  only(sequence, (item): item is ArrayItem => item instanceof ArrayItem);
 
 /** The atomic value of a single atomic argument. */
-export const atomOf = (s: Sequence): AtomicValue =>
-  only(s, (i): i is AtomicValue => i instanceof AtomicValue);
+export const atomOf = (sequence: Sequence): AtomicValue =>
+  only(sequence, (item): item is AtomicValue => item instanceof AtomicValue);
 
 /** The atomic value of an optional atomic argument. */
-export const optionalAtom = (s: Sequence): AtomicValue | undefined => {
-  const [a] = s;
-  return a instanceof AtomicValue ? a : undefined;
+export const optionalAtom = (sequence: Sequence): AtomicValue | undefined => {
+  const [item] = sequence;
+  return item instanceof AtomicValue ? item : undefined;
 };
 
 /** The atomic values of an atomic sequence argument. */
-export const atomsOf = (s: Sequence): ReadonlyArray<AtomicValue> =>
-  s.filter((i): i is AtomicValue => i instanceof AtomicValue);
+export const atomsOf = (sequence: Sequence): ReadonlyArray<AtomicValue> =>
+  sequence.filter((item): item is AtomicValue => item instanceof AtomicValue);
 
 /** The context item, which must be a node: `err:XPTY0004` otherwise. */
 export const contextNode = (call: Call): XdmNode => {
@@ -72,9 +73,9 @@ export const contextNode = (call: Call): XdmNode => {
 };
 
 /** The node of an optional `node()?` argument. */
-export const optionalNode = (s: Sequence): XdmNode | undefined => {
-  const [n] = s;
-  return n !== undefined && isNode(n) ? n : undefined;
+export const optionalNode = (sequence: Sequence): XdmNode | undefined => {
+  const [item] = sequence;
+  return item !== undefined && isNode(item) ? item : undefined;
 };
 
 /**
@@ -83,8 +84,8 @@ export const optionalNode = (s: Sequence): XdmNode | undefined => {
  * `Q{uri}local`, after trimming whitespace; `undefined` when it is none of
  * these or its prefix is unbound.
  */
-export const clarkOfEQName = (s: string, call: Call): string | undefined => {
-  const trimmed = s.trim();
+export const clarkOfEQName = (state: string, call: Call): string | undefined => {
+  const trimmed = state.trim();
   const braced = /^Q\{([^{}]*)\}(.*)$/.exec(trimmed);
   if (braced !== null) {
     const [, uri = "", local = ""] = braced;
@@ -107,8 +108,13 @@ export const clarkOfEQName = (s: string, call: Call): string | undefined => {
 export const ofNode = (
   name: string,
   result: string,
-  f: (node: XdmNode | undefined, call: Call) => Sequence,
+  transform: (node: XdmNode | undefined, call: Call) => Sequence,
 ): ReadonlyArray<BuiltinSpec> => [
-  { name, params: [], result, focus: true, impl: (_, call) => f(contextNode(call), call) },
-  { name, params: ["node()?"], result, impl: (args, call) => f(optionalNode(arg(args, 0)), call) },
+  { name, params: [], result, focus: true, impl: (_, call) => transform(contextNode(call), call) },
+  {
+    name,
+    params: ["node()?"],
+    result,
+    impl: (args, call) => transform(optionalNode(arg(args, 0)), call),
+  },
 ];

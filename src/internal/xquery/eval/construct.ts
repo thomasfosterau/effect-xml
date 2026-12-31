@@ -15,11 +15,11 @@
  * `no-inherit`, an undeclaration (`xmlns:p=""`) for each binding of the new
  * parent the copy does not have itself.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { isValidNCName, QName } from "../../../Name.ts";
 import type { XmlAttribute, XmlElement, XmlNode } from "../../../Xml/Node.ts";
@@ -60,12 +60,12 @@ interface Modes {
 }
 
 const modesOf = (scope: Scope): Modes => {
-  const c = scope.statics.context;
+  const context = scope.statics.context;
   return {
-    strip: c.boundarySpace === "strip",
-    preserve: c.copyNamespaces.preserve,
-    inherit: c.copyNamespaces.inherit,
-    options: maybe("baseUri", Option.getOrUndefined(c.baseUri)),
+    strip: context.boundarySpace === "strip",
+    preserve: context.copyNamespaces.preserve,
+    inherit: context.copyNamespaces.inherit,
+    options: maybe("baseUri", Option.getOrUndefined(context.baseUri)),
   };
 };
 
@@ -73,10 +73,11 @@ const modesOf = (scope: Scope): Modes => {
 // Namespace declarations in the DOM
 // -----------------------------------------------------------------------------
 
-const isElement = (node: XmlNode): node is XmlElement => P.isTagged(node, "XmlElement");
+const isElement = (node: XmlNode): node is XmlElement => Predicate.isTagged(node, "XmlElement");
 
-const isDeclaration = (a: XmlAttribute): boolean =>
-  prefixOf(a.name) === "xmlns" || (prefixOf(a.name) === null && a.name.local === "xmlns");
+const isDeclaration = (xmlAttribute: XmlAttribute): boolean =>
+  prefixOf(xmlAttribute.name) === "xmlns" ||
+  (prefixOf(xmlAttribute.name) === null && xmlAttribute.name.local === "xmlns");
 
 /** A namespace declaration attribute, named as the XML tree builder names one. */
 const declaration = (prefix: string, uri: string): XmlAttribute =>
@@ -88,7 +89,7 @@ const declaration = (prefix: string, uri: string): XmlAttribute =>
   );
 
 const lookup = (bindings: Bindings, prefix: string): string | undefined =>
-  bindings.find(([p]) => p === prefix)?.[1];
+  bindings.find(([path]) => path === prefix)?.[1];
 
 /**
  * The bindings an element makes itself: its declarations (undeclarations
@@ -99,12 +100,13 @@ const ownScope = (element: XmlElement): Bindings => {
   const add = (prefix: string, uri: string) => {
     if (lookup(out, prefix) === undefined) out.push([prefix, uri]);
   };
-  element.attributes.forEach((a) => {
-    if (isDeclaration(a)) add(prefixOf(a.name) === null ? "" : a.name.local, a.value);
+  element.attributes.forEach((attribute) => {
+    if (isDeclaration(attribute))
+      add(prefixOf(attribute.name) === null ? "" : attribute.name.local, attribute.value);
   });
-  [element.name, ...element.attributes.map((a) => a.name)].forEach((n) => {
-    const uri = uriOf(n);
-    const prefix = prefixOf(n);
+  [element.name, ...element.attributes.map((attribute) => attribute.name)].forEach((qName) => {
+    const uri = uriOf(qName);
+    const prefix = prefixOf(qName);
     if (uri !== null && prefix !== "xml" && prefix !== "xmlns") add(prefix ?? "", uri);
   });
   return out;
@@ -127,7 +129,9 @@ const stripNamespaces = (root: XmlElement): XmlElement => {
     readonly undeclare: boolean;
   }
   const frames: Array<Frame> = [];
-  const steps = preorder<XmlNode>([root], (n) => (isElement(n) ? n.children : undefined));
+  const steps = preorder<XmlNode>([root], (xmlNode) =>
+    isElement(xmlNode) ? xmlNode.children : undefined,
+  );
   return Iterable.reduce(steps, root, (result, step) => {
     const node = step.node;
     const parent = frames.at(-1);
@@ -148,7 +152,7 @@ const stripNamespaces = (root: XmlElement): XmlElement => {
     }
     const frame = frames.pop();
     if (frame === undefined) return result;
-    const kept = frame.source.attributes.filter((a) => !isDeclaration(a));
+    const kept = frame.source.attributes.filter((attribute) => !isDeclaration(attribute));
     const built = Nodes.element(
       frame.source.name,
       frame.undeclare ? [declaration("", ""), ...kept] : kept,
@@ -164,7 +168,7 @@ const stripNamespaces = (root: XmlElement): XmlElement => {
 /** What a namespace node stands for. */
 const bindingOf = (node: XdmNode): NamespaceBinding | undefined => {
   const dom = node.dom;
-  return !P.isString(dom) && "uri" in dom ? dom : undefined;
+  return !Predicate.isString(dom) && "uri" in dom ? dom : undefined;
 };
 
 /** The DOM of an element node, copied as the copy-namespaces mode says (before its new parent is known). */
@@ -172,13 +176,15 @@ const copyElement = (node: XdmNode, element: XmlElement, modes: Modes): XmlEleme
   if (!modes.preserve) return stripNamespaces(element);
   // A root's in-scope namespaces are its own.
   if (Option.isNone(node.parent)) return element;
-  const inScope = node.namespaces.flatMap((n): ReadonlyArray<XmlAttribute> => {
-    const b = bindingOf(n);
-    return b === undefined || b.prefix === "xml" ? [] : [declaration(b.prefix, b.uri)];
+  const inScope = node.namespaces.flatMap((namespace): ReadonlyArray<XmlAttribute> => {
+    const namespaceBinding = bindingOf(namespace);
+    return namespaceBinding === undefined || namespaceBinding.prefix === "xml"
+      ? []
+      : [declaration(namespaceBinding.prefix, namespaceBinding.uri)];
   });
   return withAttributes(element, [
     ...inScope,
-    ...element.attributes.filter((a) => !isDeclaration(a)),
+    ...element.attributes.filter((attribute) => !isDeclaration(attribute)),
   ]);
 };
 
@@ -212,7 +218,7 @@ const fixup = (
       : parent.flatMap(([prefix, uri]) =>
           uri !== "" && lookup(own, prefix) === undefined ? [declaration(prefix, "")] : [],
         );
-  return Arr.isArrayNonEmpty(extra)
+  return Array.isArrayNonEmpty(extra)
     ? withAttributes(element, [...extra, ...element.attributes])
     : element;
 };
@@ -273,7 +279,7 @@ class Content {
     if (data === "") return;
     const last = this.children.length - 1;
     const prev = this.children[last];
-    if (prev !== undefined && P.isTagged(prev, "XmlText"))
+    if (prev !== undefined && Predicate.isTagged(prev, "XmlText"))
       this.children[last] = Nodes.text(prev.data + data);
     else this.children.push(Nodes.text(data));
     this.hasChild = true;
@@ -318,7 +324,7 @@ class Content {
   private node(node: XdmNode, direct = false): void {
     const dom = node.dom;
     const binding = bindingOf(node);
-    if (!P.isString(dom) && "value" in dom && "name" in dom) {
+    if (!Predicate.isString(dom) && "value" in dom && "name" in dom) {
       this.leading("an attribute");
       this.attributes.push(dom);
     } else if (binding !== undefined) {
@@ -328,10 +334,13 @@ class Content {
     else if (node.kind === "text") this.text(node.stringValue);
     else {
       this.hasChild = true;
-      if (P.isTagged(dom, "XmlElement")) {
+      if (Predicate.isTagged(dom, "XmlElement")) {
         if (direct) this.direct.push(this.children.length);
         this.children.push(copyElement(node, dom, this.modes));
-      } else if (P.isTagged(dom, "XmlComment") || P.isTagged(dom, "XmlProcessingInstruction"))
+      } else if (
+        Predicate.isTagged(dom, "XmlComment") ||
+        Predicate.isTagged(dom, "XmlProcessingInstruction")
+      )
         this.children.push(dom);
     }
   }
@@ -347,7 +356,7 @@ const gather = (
 ): Content => {
   const content = new Content(modes, document, offset);
   parts.forEach((part) => {
-    if (P.isString(part)) content.text(part);
+    if (Predicate.isString(part)) content.text(part);
     else if (part instanceof DirectContent) content.nested(part.code(ctx));
     else content.sequence(part(ctx));
   });
@@ -357,8 +366,9 @@ const gather = (
 /** A prefix not bound in `bindings`, for an attribute whose namespace needs one. */
 const freshPrefix = (bindings: Bindings): string =>
   // One of `ns0` … `nsN` is free, N being how many bindings there are.
-  Arr.makeBy(bindings.length + 1, (n) => `ns${n}`).find((p) => lookup(bindings, p) === undefined) ??
-  "ns";
+  Array.makeBy(bindings.length + 1, (index) => `ns${index}`).find(
+    (path) => lookup(bindings, path) === undefined,
+  ) ?? "ns";
 
 /** Bind `prefix`, or `err:XQDY0102` if it is bound to another URI already. */
 const bind = (bindings: Bindings, prefix: string, uri: string, offset: number): void => {
@@ -381,7 +391,7 @@ const attributeName = (name: QName, bindings: Bindings): QName => {
     }
     if (known === namespace) return name;
   }
-  const existing = bindings.find(([p, uri]) => p !== "" && uri === namespace);
+  const existing = bindings.find(([path, uri]) => path !== "" && uri === namespace);
   const prefix = existing?.[0] ?? freshPrefix(bindings);
   if (existing === undefined) bindings.push([prefix, namespace]);
   return Nodes.qname(prefix, name.local, namespace);
@@ -401,7 +411,9 @@ const buildElement = (
   explicit: Bindings = declared,
 ): XdmNode => {
   const bindings: Bindings = [...declared];
-  content.namespaces.forEach((n) => bind(bindings, n.prefix, n.uri, offset));
+  content.namespaces.forEach((namespaceBinding) =>
+    bind(bindings, namespaceBinding.prefix, namespaceBinding.uri, offset),
+  );
   const namespace = uriOf(name);
   if (namespace === null) {
     if (prefixOf(name) === null && (lookup(bindings, "") ?? "") !== "")
@@ -412,16 +424,18 @@ const buildElement = (
       );
   } else if (prefixOf(name) !== "xml") bind(bindings, prefixOf(name) ?? "", namespace, offset);
   const all = [...attributes, ...content.attributes];
-  const keys = all.map((a) => `{${uriOf(a.name) ?? ""}}${a.name.local}`);
-  const named = all.map((a, i) => {
-    if (keys.indexOf(keys[i] ?? "") !== i)
-      raise("XQDY0025", `the attribute ${a.name.qualified} is given twice`, offset);
-    const n = attributeName(a.name, bindings);
-    return n === a.name ? a : Nodes.attribute(n, a.value);
+  const keys = all.map(
+    (xmlAttribute) => `{${uriOf(xmlAttribute.name) ?? ""}}${xmlAttribute.name.local}`,
+  );
+  const named = all.map((xmlAttribute, index) => {
+    if (keys.indexOf(keys[index] ?? "") !== index)
+      raise("XQDY0025", `the attribute ${xmlAttribute.name.qualified} is given twice`, offset);
+    const qName = attributeName(xmlAttribute.name, bindings);
+    return qName === xmlAttribute.name ? xmlAttribute : Nodes.attribute(qName, xmlAttribute.value);
   });
-  const children = content.children.map((child, i) =>
+  const children = content.children.map((child, index) =>
     isElement(child)
-      ? fixup(child, bindings, modes.inherit, content.direct.includes(i) ? explicit : undefined)
+      ? fixup(child, bindings, modes.inherit, content.direct.includes(index) ? explicit : undefined)
       : child,
   );
   const element = Nodes.element(
@@ -447,43 +461,46 @@ const dynamicName = (
   offset: number,
 ): QName => {
   const atoms = unwrap(atomize(value), offset);
-  const [a] = atoms;
-  if (atoms.length !== 1 || a === undefined)
+  const [atomicValue] = atoms;
+  if (atoms.length !== 1 || atomicValue === undefined)
     return raise("XPTY0004", `the name of a computed ${kind} must be one atomic value`, offset);
-  if (isQName(a.value)) return a.value;
-  if (a.type !== AtomicTypes.untypedAtomic && !derivesFrom(a.type, AtomicTypes.string))
+  if (isQName(atomicValue.value)) return atomicValue.value;
+  if (
+    atomicValue.type !== AtomicTypes.untypedAtomic &&
+    !derivesFrom(atomicValue.type, AtomicTypes.string)
+  )
     return raise(
       "XPTY0004",
-      `the name of a computed ${kind} can't be an xs:${a.type.name}`,
+      `the name of a computed ${kind} can't be an xs:${atomicValue.type.name}`,
       offset,
     );
-  return lexicalName(atomicString(a).trim(), scope, kind, offset);
+  return lexicalName(atomicString(atomicValue).trim(), scope, kind, offset);
 };
 
 const isQName = /*#__PURE__*/ Schema.is(QName);
 
-const invalidName = (s: string, offset: number): never =>
-  raise("XQDY0074", `"${s}" is not a valid QName here`, offset);
+const invalidName = (text: string, offset: number): never =>
+  raise("XQDY0074", `"${text}" is not a valid QName here`, offset);
 
 /** A QName from a string: `local`, `prefix:local` or `Q{uri}local`, prefixes resolved statically. */
 const lexicalName = (
-  s: string,
+  text: string,
   scope: Scope,
   kind: "element" | "attribute",
   offset: number,
 ): QName => {
-  const braced = /^Q\{([^{}]*)\}(.*)$/.exec(s);
+  const braced = /^Q\{([^{}]*)\}(.*)$/.exec(text);
   if (braced !== null) {
     const [, uri = "", local = ""] = braced;
     return isValidNCName(local)
       ? qnameOf(uri.replace(/[ \t\r\n]+/g, " ").trim(), local, Option.none())
-      : invalidName(s, offset);
+      : invalidName(text, offset);
   }
-  const colon = s.indexOf(":");
-  const prefix = colon < 0 ? undefined : s.slice(0, colon);
-  const local = colon < 0 ? s : s.slice(colon + 1);
+  const colon = text.indexOf(":");
+  const prefix = colon < 0 ? undefined : text.slice(0, colon);
+  const local = colon < 0 ? text : text.slice(colon + 1);
   if (!isValidNCName(local) || (prefix !== undefined && !isValidNCName(prefix)))
-    return invalidName(s, offset);
+    return invalidName(text, offset);
   const name: EQName = {
     prefix: Option.fromUndefinedOr(prefix),
     local,
@@ -491,9 +508,9 @@ const lexicalName = (
     offset,
   };
   if (prefix !== undefined && lookupPrefix(scope, prefix) === undefined)
-    return invalidName(s, offset);
-  const n = resolve(scope, name, kind);
-  return qnameOf(n.uri, n.local, name.prefix);
+    return invalidName(text, offset);
+  const expandedName = resolve(scope, name, kind);
+  return qnameOf(expandedName.uri, expandedName.local, name.prefix);
 };
 
 const lookupPrefix = (scope: Scope, prefix: string): string | undefined =>
@@ -539,9 +556,9 @@ const nameCode = (
   const check = kind === "element" ? checkElementName : checkAttributeName;
   return ComputedName.$match(name, {
     Static: ({ name: written }) => {
-      const n = resolve(scope, written, kind);
-      const q = qnameOf(n.uri, n.local, written.prefix);
-      return () => check(q, offset);
+      const expandedName = resolve(scope, written, kind);
+      const qName = qnameOf(expandedName.uri, expandedName.local, written.prefix);
+      return () => check(qName, offset);
     },
     Dynamic: ({ expr }) => {
       const code = compileExpr(expr, scope);
@@ -560,26 +577,33 @@ const ncnameCode = (
 ): ((ctx: Ctx) => string) =>
   ComputedNCName.$match(name, {
     Static:
-      ({ name: n }) =>
+      ({ name: text }) =>
       () =>
-        n,
+        text,
     Dynamic: ({ expr }) => {
       const code = compileExpr(expr, scope);
       return (ctx: Ctx) => {
         const atoms = unwrap(atomize(code(ctx)), offset);
-        const [a] = atoms;
-        if (Arr.isReadonlyArrayEmpty(atoms) && what === "prefix") return "";
-        if (atoms.length !== 1 || a === undefined)
+        const [atomicValue] = atoms;
+        if (Array.isReadonlyArrayEmpty(atoms) && what === "prefix") return "";
+        if (atoms.length !== 1 || atomicValue === undefined)
           return raise("XPTY0004", `a computed ${what} must be one atomic value`, offset);
-        if (a.type !== AtomicTypes.untypedAtomic && !derivesFrom(a.type, AtomicTypes.string))
-          return raise("XPTY0004", `a computed ${what} can't be an xs:${a.type.name}`, offset);
-        const s = atomicString(a).trim();
-        if (s === "" && what === "prefix") return "";
-        return isValidNCName(s)
-          ? s
+        if (
+          atomicValue.type !== AtomicTypes.untypedAtomic &&
+          !derivesFrom(atomicValue.type, AtomicTypes.string)
+        )
+          return raise(
+            "XPTY0004",
+            `a computed ${what} can't be an xs:${atomicValue.type.name}`,
+            offset,
+          );
+        const trimText = atomicString(atomicValue).trim();
+        if (trimText === "" && what === "prefix") return "";
+        return isValidNCName(trimText)
+          ? trimText
           : raise(
               what === "prefix" ? "XQDY0074" : "XQDY0041",
-              `"${s}" is not a valid NCName`,
+              `"${trimText}" is not a valid NCName`,
               offset,
             );
       };
@@ -605,7 +629,7 @@ const joined = (value: Sequence, offset: number): string =>
 
 const joinedOrNone = (value: Sequence, offset: number): Option.Option<string> => {
   const atoms: ReadonlyArray<AtomicValue> = unwrap(atomize(value), offset);
-  return Arr.isReadonlyArrayEmpty(atoms)
+  return Array.isReadonlyArrayEmpty(atoms)
     ? Option.none()
     : Option.some(atoms.map(atomicString).join(" "));
 };
@@ -617,12 +641,15 @@ const attributeValue = (
   compileExpr: CompileExpr,
   offset: number,
 ): ((ctx: Ctx) => string) => {
-  const codes = parts.map((p): string | Code => (isDirText(p) ? p.value : compileExpr(p, scope)));
-  if (codes.every(P.isString)) {
+  const codes = parts.map((part): string | Code =>
+    isDirText(part) ? part.value : compileExpr(part, scope),
+  );
+  if (codes.every(Predicate.isString)) {
     const text = codes.join("");
     return () => text;
   }
-  return (ctx) => codes.map((c) => (P.isString(c) ? c : joined(c(ctx), offset))).join("");
+  return (ctx) =>
+    codes.map((code) => (Predicate.isString(code) ? code : joined(code(ctx), offset))).join("");
 };
 
 const isDirText = Expr.$is("DirText");
@@ -637,88 +664,98 @@ const contentParts = (
   compileExpr: CompileExpr,
   explicit: Bindings,
 ): ReadonlyArray<Part> =>
-  content.flatMap((p): ReadonlyArray<Part> => {
-    if (isDirElement(p)) return [new DirectContent(dirElement(p, scope, compileExpr, explicit))];
-    if (!isDirText(p)) return [compileExpr(p, scope)];
-    return p.boundary && modes.strip ? [] : [p.value];
+  content.flatMap((part): ReadonlyArray<Part> => {
+    if (isDirElement(part))
+      return [new DirectContent(dirElement(part, scope, compileExpr, explicit))];
+    if (!isDirText(part)) return [compileExpr(part, scope)];
+    return part.boundary && modes.strip ? [] : [part.value];
   });
 
 const declarations = (namespaces: ReadonlyArray<DirNamespace>): Bindings =>
-  namespaces.map((n) => [Option.getOrElse(n.prefix, () => ""), n.uri] as const);
+  namespaces.map(
+    (namespace) => [Option.getOrElse(namespace.prefix, () => ""), namespace.uri] as const,
+  );
 
 /** A direct element constructor, `<name attr="…">content</name>`. */
 export const dirElement = (
-  e: DirElementT,
+  entry: DirElementT,
   outer: Scope,
   compileExpr: CompileExpr,
   enclosing: Bindings = [],
 ): Code => {
-  const scope: Scope = { ...outer, statics: elementScope(outer.statics, e.namespaces) };
+  const scope: Scope = { ...outer, statics: elementScope(outer.statics, entry.namespaces) };
   const modes = modesOf(scope);
-  const written = resolve(scope, e.name, "element");
-  const name = qnameOf(written.uri, written.local, e.name.prefix);
-  const attributes = e.attributes.map((a) => {
-    const n = resolve(scope, a.name, "attribute");
+  const written = resolve(scope, entry.name, "element");
+  const name = qnameOf(written.uri, written.local, entry.name.prefix);
+  const attributes = entry.attributes.map((attribute) => {
+    const expandedName = resolve(scope, attribute.name, "attribute");
     return {
-      name: checkAttributeName(qnameOf(n.uri, n.local, a.name.prefix), a.offset),
-      value: attributeValue(a.value, scope, compileExpr, a.offset),
+      name: checkAttributeName(
+        qnameOf(expandedName.uri, expandedName.local, attribute.name.prefix),
+        attribute.offset,
+      ),
+      value: attributeValue(attribute.value, scope, compileExpr, attribute.offset),
     };
   });
-  const declared = declarations(e.namespaces);
+  const declared = declarations(entry.namespaces);
   // What the constructors around this one declare, this one's own declarations first.
   const explicit: Bindings = [
     ...declared,
-    ...enclosing.filter(([p]) => lookup(declared, p) === undefined),
+    ...enclosing.filter(([path]) => lookup(declared, path) === undefined),
   ];
-  const parts = contentParts(e.content, scope, modes, compileExpr, explicit);
+  const parts = contentParts(entry.content, scope, modes, compileExpr, explicit);
   return (ctx) => {
-    const attrs = attributes.map((a) => attributeNode(a.name, a.value(ctx)));
-    const content = gather(parts, ctx, modes, false, e.offset);
-    return [buildElement(name, declared, attrs, content, modes, e.offset, explicit)];
+    const attrs = attributes.map((attribute) =>
+      attributeNode(attribute.name, attribute.value(ctx)),
+    );
+    const content = gather(parts, ctx, modes, false, entry.offset);
+    return [buildElement(name, declared, attrs, content, modes, entry.offset, explicit)];
   };
 };
 
 /** `element name { … }` */
 export const compElement = (
-  e: Extract<ExprT, { readonly _tag: "CompElement" }>,
+  entry: Extract<ExprT, { readonly _tag: "CompElement" }>,
   scope: Scope,
   compileExpr: CompileExpr,
 ): Code => {
   const modes = modesOf(scope);
-  const name = nameCode(e.name, scope, "element", compileExpr, e.offset);
-  const body = compileExpr(e.body, scope);
+  const name = nameCode(entry.name, scope, "element", compileExpr, entry.offset);
+  const body = compileExpr(entry.body, scope);
   return (ctx) => {
-    const n = name(ctx);
-    const content = gather([body], ctx, modes, false, e.offset);
-    return [buildElement(n, [], [], content, modes, e.offset)];
+    const qName = name(ctx);
+    const content = gather([body], ctx, modes, false, entry.offset);
+    return [buildElement(qName, [], [], content, modes, entry.offset)];
   };
 };
 
 /** `attribute name { … }` */
 export const compAttribute = (
-  e: Extract<ExprT, { readonly _tag: "CompAttribute" }>,
+  entry: Extract<ExprT, { readonly _tag: "CompAttribute" }>,
   scope: Scope,
   compileExpr: CompileExpr,
 ): Code => {
   const modes = modesOf(scope);
-  const name = nameCode(e.name, scope, "attribute", compileExpr, e.offset);
-  const body = compileExpr(e.body, scope);
+  const name = nameCode(entry.name, scope, "attribute", compileExpr, entry.offset);
+  const body = compileExpr(entry.body, scope);
   return (ctx) => {
-    const n = name(ctx);
-    return [XdmNode.fromAttribute(attributeNode(n, joined(body(ctx), e.offset)), modes.options)];
+    const qName = name(ctx);
+    return [
+      XdmNode.fromAttribute(attributeNode(qName, joined(body(ctx), entry.offset)), modes.options),
+    ];
   };
 };
 
 /** `document { … }` */
 export const compDocument = (
-  e: Extract<ExprT, { readonly _tag: "CompDocument" }>,
+  entry: Extract<ExprT, { readonly _tag: "CompDocument" }>,
   scope: Scope,
   compileExpr: CompileExpr,
 ): Code => {
   const modes = modesOf(scope);
-  const body = compileExpr(e.body, scope);
+  const body = compileExpr(entry.body, scope);
   return (ctx) => {
-    const content = gather([body], ctx, modes, true, e.offset);
+    const content = gather([body], ctx, modes, true, entry.offset);
     return [
       XdmNode.fromDocument(
         Nodes.document(Option.none(), Option.none(), content.children),
@@ -730,15 +767,15 @@ export const compDocument = (
 
 /** `text { … }`: no node for an empty sequence. */
 export const compText = (
-  e: Extract<ExprT, { readonly _tag: "CompText" }>,
+  entry: Extract<ExprT, { readonly _tag: "CompText" }>,
   scope: Scope,
   compileExpr: CompileExpr,
 ): Code => {
   const modes = modesOf(scope);
-  const body = compileExpr(e.body, scope);
+  const body = compileExpr(entry.body, scope);
   return (ctx) => {
-    return Arr.fromOption(
-      Option.map(joinedOrNone(body(ctx), e.offset), (text) =>
+    return Array.fromOption(
+      Option.map(joinedOrNone(body(ctx), entry.offset), (text) =>
         XdmNode.fromText(text, modes.options),
       ),
     );
@@ -752,22 +789,22 @@ const commentNode = (data: string, modes: Modes, offset: number): XdmNode =>
 
 /** `comment { … }` */
 export const compComment = (
-  e: Extract<ExprT, { readonly _tag: "CompComment" }>,
+  entry: Extract<ExprT, { readonly _tag: "CompComment" }>,
   scope: Scope,
   compileExpr: CompileExpr,
 ): Code => {
   const modes = modesOf(scope);
-  const body = compileExpr(e.body, scope);
-  return (ctx) => [commentNode(joined(body(ctx), e.offset), modes, e.offset)];
+  const body = compileExpr(entry.body, scope);
+  return (ctx) => [commentNode(joined(body(ctx), entry.offset), modes, entry.offset)];
 };
 
 /** `<!-- … -->` */
 export const dirComment = (
-  e: Extract<ExprT, { readonly _tag: "DirComment" }>,
+  entry: Extract<ExprT, { readonly _tag: "DirComment" }>,
   scope: Scope,
 ): Code => {
   const modes = modesOf(scope);
-  return () => [commentNode(e.value, modes, e.offset)];
+  return () => [commentNode(entry.value, modes, entry.offset)];
 };
 
 const piNode = (target: string, data: string, modes: Modes, offset: number): XdmNode => {
@@ -784,44 +821,48 @@ const piNode = (target: string, data: string, modes: Modes, offset: number): Xdm
 
 /** `processing-instruction target { … }` */
 export const compPI = (
-  e: Extract<ExprT, { readonly _tag: "CompPI" }>,
+  entry: Extract<ExprT, { readonly _tag: "CompPI" }>,
   scope: Scope,
   compileExpr: CompileExpr,
 ): Code => {
   const modes = modesOf(scope);
-  const target = ncnameCode(e.target, scope, compileExpr, "target", e.offset);
-  const body = compileExpr(e.body, scope);
+  const target = ncnameCode(entry.target, scope, compileExpr, "target", entry.offset);
+  const body = compileExpr(entry.body, scope);
   return (ctx) => {
-    const t = target(ctx);
-    return [piNode(t, joined(body(ctx), e.offset), modes, e.offset)];
+    const targetText = target(ctx);
+    return [piNode(targetText, joined(body(ctx), entry.offset), modes, entry.offset)];
   };
 };
 
 /** `<?target … ?>` */
-export const dirPI = (e: Extract<ExprT, { readonly _tag: "DirPI" }>, scope: Scope): Code => {
+export const dirPI = (entry: Extract<ExprT, { readonly _tag: "DirPI" }>, scope: Scope): Code => {
   const modes = modesOf(scope);
-  return () => [piNode(e.target, e.value, modes, e.offset)];
+  return () => [piNode(entry.target, entry.value, modes, entry.offset)];
 };
 
 /** `namespace prefix { uri }` */
 export const compNamespace = (
-  e: Extract<ExprT, { readonly _tag: "CompNamespace" }>,
+  entry: Extract<ExprT, { readonly _tag: "CompNamespace" }>,
   scope: Scope,
   compileExpr: CompileExpr,
 ): Code => {
   const modes = modesOf(scope);
-  const prefix = ncnameCode(e.prefix, scope, compileExpr, "prefix", e.offset);
-  const uri = compileExpr(e.uri, scope);
+  const prefix = ncnameCode(entry.prefix, scope, compileExpr, "prefix", entry.offset);
+  const uri = compileExpr(entry.uri, scope);
   return (ctx) => {
-    const p = prefix(ctx);
-    const u = joined(uri(ctx), e.offset);
+    const prefixText = prefix(ctx);
+    const joinedText = joined(uri(ctx), entry.offset);
     const bad =
-      p === "xmlns" ||
-      u === Namespaces.xmlns ||
-      (p === "xml") !== (u === Namespaces.xml) ||
-      u === "";
+      prefixText === "xmlns" ||
+      joinedText === Namespaces.xmlns ||
+      (prefixText === "xml") !== (joinedText === Namespaces.xml) ||
+      joinedText === "";
     return bad
-      ? raise("XQDY0101", `the prefix "${p}" can't be bound to "${u}"`, e.offset)
-      : [XdmNode.fromNamespace({ prefix: p, uri: u }, modes.options)];
+      ? raise(
+          "XQDY0101",
+          `the prefix "${prefixText}" can't be bound to "${joinedText}"`,
+          entry.offset,
+        )
+      : [XdmNode.fromNamespace({ prefix: prefixText, uri: joinedText }, modes.options)];
   };
 };

@@ -19,7 +19,7 @@
  */
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { AtomicValue } from "../atomic.ts";
 import { atomize, type Sequence } from "../item.ts";
 import { AtomicTypes } from "../types.ts";
@@ -60,8 +60,8 @@ export const asLazy = (code: Code): LazyCode => Option.getOrElse(lazyOf(code), (
 export const boundIndex = (position: number, size: bigint): bigint => {
   if (position <= 1) return 0n;
   if (!Number.isFinite(position)) return size;
-  const i = BigInt(position) - 1n;
-  return i < size ? i : size;
+  const difference = BigInt(position) - 1n;
+  return difference < size ? difference : size;
 };
 
 // -----------------------------------------------------------------------------
@@ -72,12 +72,16 @@ export const boundIndex = (position: number, size: bigint): bigint => {
 type GeneralCompare = (op: ValueOp, left: Sequence, right: Sequence) => boolean;
 
 /** Whether an atomic value is a whole number once promoted for a comparison with an integer. */
-const isWhole = (x: AtomicValue): boolean => {
-  const v = (x.type === AtomicTypes.untypedAtomic ? castAtomic(x, AtomicTypes.double) : x).value;
+const isWhole = (atomicValue: AtomicValue): boolean => {
+  const value = (
+    atomicValue.type === AtomicTypes.untypedAtomic
+      ? castAtomic(atomicValue, AtomicTypes.double)
+      : atomicValue
+  ).value;
   return (
-    P.isBigInt(v) ||
-    (P.isNumber(v) && Number.isInteger(v)) ||
-    (BigDecimal.isBigDecimal(v) && BigDecimal.isInteger(v))
+    Predicate.isBigInt(value) ||
+    (Predicate.isNumber(value) && Number.isInteger(value)) ||
+    (BigDecimal.isBigDecimal(value) && BigDecimal.isInteger(value))
   );
 };
 
@@ -91,15 +95,15 @@ const isWhole = (x: AtomicValue): boolean => {
  */
 const againstRange = (
   op: ValueOp,
-  x: AtomicValue,
-  r: IntRange,
+  atomicValue: AtomicValue,
+  intRange: IntRange,
   rangeLeft: boolean,
   compare: GeneralCompare,
 ): boolean => {
-  const lo: Sequence = [AtomicValue.integer(r.min)];
-  const hi: Sequence = [AtomicValue.integer(r.max)];
-  const one: Sequence = [x];
-  if (op === "eq") return compare("ge", one, lo) && compare("le", one, hi) && isWhole(x);
+  const lo: Sequence = [AtomicValue.integer(intRange.min)];
+  const hi: Sequence = [AtomicValue.integer(intRange.max)];
+  const one: Sequence = [atomicValue];
+  if (op === "eq") return compare("ge", one, lo) && compare("le", one, hi) && isWhole(atomicValue);
   if (op === "ne") return !(compare("eq", one, lo) && compare("eq", one, hi));
   const end = (op === "lt" || op === "le") !== rangeLeft ? hi : lo;
   return rangeLeft ? compare(op, end, one) : compare(op, one, end);
@@ -107,12 +111,12 @@ const againstRange = (
 
 /** Whether `i op j` holds for some `i` of one range and `j` of another. */
 const rangeAgainstRange: Readonly<Record<ValueOp, (a: IntRange, b: IntRange) => boolean>> = {
-  eq: (a, b) => a.min <= b.max && b.min <= a.max,
-  ne: (a, b) => !(a.count === 1n && b.count === 1n && a.first === b.first),
-  lt: (a, b) => a.min < b.max,
-  le: (a, b) => a.min <= b.max,
-  gt: (a, b) => a.max > b.min,
-  ge: (a, b) => a.max >= b.min,
+  eq: (left, right) => left.min <= right.max && right.min <= left.max,
+  ne: (left, right) => !(left.count === 1n && right.count === 1n && left.first === right.first),
+  lt: (left, right) => left.min < right.max,
+  le: (left, right) => left.min <= right.max,
+  gt: (left, right) => left.max > right.min,
+  ge: (left, right) => left.max >= right.min,
 };
 
 /**
@@ -127,14 +131,18 @@ export const compareLazy = (
   compare: GeneralCompare,
   offset: number,
 ): boolean =>
-  partsOf(left).some((a) =>
-    partsOf(right).some((b) => {
-      if (isRange(a))
-        return isRange(b)
-          ? rangeAgainstRange[op](a, b)
-          : unwrap(atomize(b), offset).some((y) => againstRange(op, y, a, true, compare));
-      if (isRange(b))
-        return unwrap(atomize(a), offset).some((x) => againstRange(op, x, b, false, compare));
-      return compare(op, a, b);
+  partsOf(left).some((part) =>
+    partsOf(right).some((other) => {
+      if (isRange(part))
+        return isRange(other)
+          ? rangeAgainstRange[op](part, other)
+          : unwrap(atomize(other), offset).some((atomicValue) =>
+              againstRange(op, atomicValue, part, true, compare),
+            );
+      if (isRange(other))
+        return unwrap(atomize(part), offset).some((atomicValue) =>
+          againstRange(op, atomicValue, other, false, compare),
+        );
+      return compare(op, part, other);
     }),
   );

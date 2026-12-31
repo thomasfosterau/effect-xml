@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { clearFormattingToMarker } from "./formatting.ts";
 import { insertInHead } from "./inHead.ts";
@@ -49,7 +49,7 @@ export const inTemplateStart = (state: TreeState, name: string): Outcome => {
 export const endTemplate = (state: TreeState): void => {
   // Processed via the "in head" rules; targets the HTML <template> (a foreign
   // <svg template> is a different element).
-  if (!Arr.some(state.open, isHtmlTemplate)) return;
+  if (!Array.some(state.open, isHtmlTemplate)) return;
   generateImpliedEndTagsThoroughly(state);
   popOpenThrough(state, isHtmlTemplate);
   clearFormattingToMarker(state);

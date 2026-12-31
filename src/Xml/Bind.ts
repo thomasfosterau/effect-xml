@@ -27,13 +27,13 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import { memoize } from "effect/Function";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
@@ -124,7 +124,7 @@ export interface ElementOptions extends NameOptions {
 }
 
 const toOptions = (nameOrOptions?: string | ElementOptions): ElementOptions =>
-  P.isString(nameOrOptions) ? { name: nameOrOptions } : (nameOrOptions ?? {});
+  Predicate.isString(nameOrOptions) ? { name: nameOrOptions } : (nameOrOptions ?? {});
 
 const fieldBinding = (node: FieldBinding["node"], options: ElementOptions): FieldBinding => ({
   node,
@@ -315,7 +315,7 @@ export class XmlBindError extends Schema.TaggedError<
   reason: Schema.String,
 }) {
   override get message(): string {
-    const at = Arr.isReadonlyArrayNonEmpty(this.path) ? ` at ${this.path.join(".")}` : "";
+    const at = Array.isReadonlyArrayNonEmpty(this.path) ? ` at ${this.path.join(".")}` : "";
     return `Cannot bind XML${at}: ${this.reason}`;
   }
 }
@@ -326,8 +326,8 @@ const failAt = (path: Path, reason: string) => Result.fail(new XmlBindError({ pa
 
 const under =
   (prefix: Path) =>
-  (e: XmlBindError): XmlBindError =>
-    new XmlBindError({ path: [...prefix, ...e.path], reason: e.reason });
+  (error: XmlBindError): XmlBindError =>
+    new XmlBindError({ path: [...prefix, ...error.path], reason: error.reason });
 
 // -----------------------------------------------------------------------------
 // Compiling a schema into a plan
@@ -438,7 +438,7 @@ const resolve = (ast: SchemaAST.AST, outer: Omit<Resolved, "ast"> = unresolved):
       Option.fromUndefinedOr(SchemaAST.resolveIdentifier(ast)),
     ),
   };
-  if (ast.encoding !== undefined) return resolve(Arr.lastNonEmpty(ast.encoding).to, here);
+  if (ast.encoding !== undefined) return resolve(Array.lastNonEmpty(ast.encoding).to, here);
   if (SchemaAST.isSuspend(ast)) return resolve(ast.thunk(), here);
   return { ...here, ast };
 };
@@ -457,22 +457,24 @@ const isAbsent = (ast: SchemaAST.AST): boolean => {
 const isLeaf = (plan: Plan): boolean => Plan.$is("Leaf")(plan);
 
 const tagLiteral = (ast: SchemaAST.Objects): Option.Option<string> =>
-  Arr.findFirst(ast.propertySignatures, (ps) => {
+  Array.findFirst(ast.propertySignatures, (ps) => {
     if (ps.name !== "_tag") return Option.none();
     const resolved = resolve(ps.type).ast;
-    return SchemaAST.isLiteral(resolved) && P.isString(resolved.literal)
+    return SchemaAST.isLiteral(resolved) && Predicate.isString(resolved.literal)
       ? Option.some(resolved.literal)
       : Option.none();
   });
 
 const compile = memoize((ast: SchemaAST.AST): Result.Result<Compiled, XmlBindError> => {
-  const r = resolve(ast);
-  const node = r.ast;
-  const done = (plan: Plan) => Result.succeed({ plan, field: r.field });
-  if (SchemaAST.isUnion(node)) return compileUnion(node, r);
+  const resolved = resolve(ast);
+  const node = resolved.ast;
+  const done = (plan: Plan) => Result.succeed({ plan, field: resolved.field });
+  if (SchemaAST.isUnion(node)) return compileUnion(node, resolved);
   if (SchemaAST.isLiteral(node))
     return done(
-      Plan.Leaf({ literal: P.isString(node.literal) ? Option.some(node.literal) : Option.none() }),
+      Plan.Leaf({
+        literal: Predicate.isString(node.literal) ? Option.some(node.literal) : Option.none(),
+      }),
     );
   if (
     SchemaAST.isString(node) ||
@@ -483,12 +485,12 @@ const compile = memoize((ast: SchemaAST.AST): Result.Result<Compiled, XmlBindErr
   )
     return done(Plan.Leaf({ literal: Option.none() }));
   if (SchemaAST.isObjects(node)) {
-    if (Arr.isReadonlyArrayNonEmpty(node.indexSignatures))
+    if (Array.isReadonlyArrayNonEmpty(node.indexSignatures))
       return failAt([], "records (index signatures) have no XML mapping");
     const struct: StructPlan = {
-      named: r.named,
-      defaultName: Option.map(r.named, (n) => n.name).pipe(
-        Option.orElse(() => r.identifier),
+      named: resolved.named,
+      defaultName: Option.map(resolved.named, (value) => value.name).pipe(
+        Option.orElse(() => resolved.identifier),
         Option.orElse(() => tagLiteral(node)),
       ),
       fields: () => compileFields(node),
@@ -498,15 +500,15 @@ const compile = memoize((ast: SchemaAST.AST): Result.Result<Compiled, XmlBindErr
   if (SchemaAST.isArrays(node)) {
     const [item, ...more] = node.rest;
     if (
-      Arr.isReadonlyArrayNonEmpty(node.elements) ||
+      Array.isReadonlyArrayNonEmpty(node.elements) ||
       item === undefined ||
-      Arr.isArrayNonEmpty(more)
+      Array.isArrayNonEmpty(more)
     )
       return failAt([], "tuples have no XML mapping; use an array");
-    return Result.flatMap(compile(item), (c) =>
-      Plan.$is("List")(c.plan)
+    return Result.flatMap(compile(item), (compiled) =>
+      Plan.$is("List")(compiled.plan)
         ? failAt([], "an array of arrays has no XML mapping; wrap the inner array in a struct")
-        : done(Plan.List({ item: c.plan })),
+        : done(Plan.List({ item: compiled.plan })),
     );
   }
   return failAt([], `a ${node._tag} schema has no XML mapping`);
@@ -514,23 +516,26 @@ const compile = memoize((ast: SchemaAST.AST): Result.Result<Compiled, XmlBindErr
 
 const compileUnion = (
   node: SchemaAST.Union,
-  r: Resolved,
+  resolved: Resolved,
 ): Result.Result<Compiled, XmlBindError> => {
-  const present = Arr.filter(node.types, (t) => !isAbsent(t));
+  const present = Array.filter(node.types, (type) => !isAbsent(type));
   const [only, ...others] = present;
   // `Schema.optional(X)` is `X | undefined`: X, with the union's bindings over its own.
-  if (only !== undefined && !Arr.isArrayNonEmpty(others))
-    return Result.map(compile(only), (c) => ({
-      plan: c.plan,
-      field: mergeField(r.field, c.field),
+  if (only !== undefined && !Array.isArrayNonEmpty(others))
+    return Result.map(compile(only), (compiled) => ({
+      plan: compiled.plan,
+      field: mergeField(resolved.field, compiled.field),
     }));
   return Result.flatMap(
-    Result.all(Arr.map(present, compile)),
+    Result.all(Array.map(present, compile)),
     (members): Result.Result<Compiled, XmlBindError> => {
-      if (Arr.every(members, (m) => isLeaf(m.plan)))
-        return Result.succeed({ plan: Plan.Leaf({ literal: Option.none() }), field: r.field });
-      const structs = Arr.filterMap(Arr.zip(present, members), ([ast, m]) =>
-        Plan.$match(m.plan, {
+      if (Array.every(members, (member) => isLeaf(member.plan)))
+        return Result.succeed({
+          plan: Plan.Leaf({ literal: Option.none() }),
+          field: resolved.field,
+        });
+      const structs = Array.filterMap(Array.zip(present, members), ([ast, compiled]) =>
+        Plan.$match(compiled.plan, {
           Struct: ({ struct }): Result.Result<Member, undefined> =>
             Result.succeed({ struct, is: Schema.is(Schema.make(SchemaAST.toEncoded(ast))) }),
           Leaf: () => Result.fail(undefined),
@@ -539,7 +544,7 @@ const compileUnion = (
         }),
       );
       return structs.length === members.length
-        ? Result.succeed({ plan: Plan.Choice({ members: structs }), field: r.field })
+        ? Result.succeed({ plan: Plan.Choice({ members: structs }), field: resolved.field })
         : failAt([], "a union must be all structs (a choice of elements) or all leaves");
     },
   );
@@ -575,31 +580,32 @@ const splitName = (
 
 const compileField = (ps: SchemaAST.PropertySignature): Result.Result<FieldPlan, XmlBindError> => {
   const key = ps.name;
-  if (!P.isString(key)) return failAt([], "symbol keys have no XML mapping");
+  if (!Predicate.isString(key)) return failAt([], "symbol keys have no XML mapping");
   return Result.gen(function* () {
-    const c = yield* compile(ps.type);
-    const binding = Option.getOrElse(c.field, (): FieldBinding => ({ node: "element" }));
+    const compiled = yield* compile(ps.type);
+    const binding = Option.getOrElse(compiled.field, (): FieldBinding => ({ node: "element" }));
     const { node } = binding;
     const names = yield* splitName(binding.name ?? key, binding);
-    const leaf = Plan.$is("Leaf")(c.plan) ? Option.some(c.plan) : Option.none();
+    const leaf = Plan.$is("Leaf")(compiled.plan) ? Option.some(compiled.plan) : Option.none();
     const implicit =
-      key === "_tag" && Option.isNone(c.field)
-        ? Option.flatMap(leaf, (l) => l.literal)
+      key === "_tag" && Option.isNone(compiled.field)
+        ? Option.flatMap(leaf, (left) => left.literal)
         : Option.none<string>();
     if (node === "text" && Option.isNone(leaf))
       return yield* failAt([], "only a leaf (a string, number, …) can be an element's text");
     if (
       node === "attribute" &&
       Option.isNone(leaf) &&
-      !(Plan.$is("List")(c.plan) && isLeaf(c.plan.item))
+      !(Plan.$is("List")(compiled.plan) && isLeaf(compiled.plan.item))
     )
       return yield* failAt([], "only a leaf or an array of leaves can be an attribute");
+
     return {
       key,
       node,
       ...names,
       wrapper: Option.fromUndefinedOr(binding.wrapper),
-      plan: c.plan,
+      plan: compiled.plan,
       implicit,
     };
   }).pipe(Result.mapError(under([key])));
@@ -607,14 +613,14 @@ const compileField = (ps: SchemaAST.PropertySignature): Result.Result<FieldPlan,
 
 const compileFields = memoize(
   (ast: SchemaAST.Objects): Result.Result<ReadonlyArray<FieldPlan>, XmlBindError> =>
-    Result.all(Arr.map(ast.propertySignatures, compileField)),
+    Result.all(Array.map(ast.propertySignatures, compileField)),
 );
 
 /** The plan of a document's root: a struct, or a choice of structs. */
 const compileRoot = (ast: SchemaAST.AST): Result.Result<Plan, XmlBindError> =>
-  Result.flatMap(compile(ast), (c) =>
-    Plan.$is("Struct")(c.plan) || Plan.$is("Choice")(c.plan)
-      ? Result.succeed(c.plan)
+  Result.flatMap(compile(ast), (compiled) =>
+    Plan.$is("Struct")(compiled.plan) || Plan.$is("Choice")(compiled.plan)
+      ? Result.succeed(compiled.plan)
       : failAt([], "the root of a document must be a struct, a class, or a union of them"),
   );
 
@@ -636,13 +642,13 @@ const matchesNamed = (el: XmlElement, struct: StructPlan) =>
   });
 
 const childElements = (el: XmlElement, accept: (child: XmlElement) => boolean) =>
-  Arr.filter(el.elements, accept);
+  Array.filter(el.elements, accept);
 
 const memberOf = (members: ReadonlyArray<Member>, el: XmlElement) =>
-  Arr.findFirst(members, (m) => matchesNamed(el, m.struct));
+  Array.findFirst(members, (member) => matchesNamed(el, member.struct));
 
 const ownText = (el: XmlElement): string =>
-  Arr.reduce(el.children, "", (out, node) =>
+  Array.reduce(el.children, "", (out, node) =>
     isXmlText(node) || isXmlCData(node) ? out + node.data : out,
   );
 
@@ -656,56 +662,68 @@ const readElement = (plan: Plan, el: XmlElement, path: Path): Read =>
     Choice: ({ members }) =>
       Option.match(memberOf(members, el), {
         onNone: () => failAt(path, `no member of the union is named ${describe(el)}`),
-        onSome: (m) => readStruct(m.struct, el, path),
+        onSome: (member) => readStruct(member.struct, el, path),
       }),
   });
 
 const readStruct = (struct: StructPlan, el: XmlElement, path: Path): Read =>
   Result.gen(function* () {
     const fields = yield* struct.fields().pipe(Result.mapError(under(path)));
-    const entries = yield* Result.all(Arr.map(fields, (f) => readField(f, el, [...path, f.key])));
-    return R.fromEntries(Arr.getSomes(entries));
+    const entries = yield* Result.all(
+      Array.map(fields, (field) => readField(field, el, [...path, field.key])),
+    );
+
+    return Record.fromEntries(Array.getSomes(entries));
   });
 
 /** Does `child` belong to a field of this plan? A choice's elements are named by its members. */
-const accepts = (f: FieldPlan, plan: Plan) => (child: XmlElement) =>
+const accepts = (fieldPlan: FieldPlan, plan: Plan) => (child: XmlElement) =>
   Plan.$is("Choice")(plan)
     ? Option.isSome(memberOf(plan.members, child))
-    : matchesName(child, f.local, f.namespace);
+    : matchesName(child, fieldPlan.local, fieldPlan.namespace);
 
 const readField = (
-  f: FieldPlan,
+  fieldPlan: FieldPlan,
   el: XmlElement,
   path: Path,
 ): Result.Result<Option.Option<readonly [string, Tree]>, XmlBindError> => {
-  const entry = (value: Tree) => Option.some([f.key, value] as const);
-  if (Option.isSome(f.implicit)) return Result.succeed(entry(f.implicit.value));
-  if (f.node === "text") return Result.succeed(entry(ownText(el)));
-  if (f.node === "attribute") {
-    const value = el.attributeNS(f.namespace ?? Option.none(), f.local);
+  const entry = (value: Tree) => Option.some([fieldPlan.key, value] as const);
+  if (Option.isSome(fieldPlan.implicit)) return Result.succeed(entry(fieldPlan.implicit.value));
+  if (fieldPlan.node === "text") return Result.succeed(entry(ownText(el)));
+  if (fieldPlan.node === "attribute") {
+    const value = el.attributeNS(fieldPlan.namespace ?? Option.none(), fieldPlan.local);
     return Result.succeed(
-      Option.flatMap(value, (v) =>
-        entry(Plan.$is("List")(f.plan) ? Arr.filter(v.split(/\s+/), (s) => s !== "") : v),
+      Option.flatMap(value, (innerValue) =>
+        entry(
+          Plan.$is("List")(fieldPlan.plan)
+            ? Array.filter(innerValue.split(/\s+/), (part) => part !== "")
+            : innerValue,
+        ),
       ),
     );
   }
-  const container = Option.match(f.wrapper, {
+  const container = Option.match(fieldPlan.wrapper, {
     onNone: () => Option.some(el),
-    onSome: (wrapper) => Arr.findFirst(el.elements, (c) => matchesName(c, wrapper, f.namespace)),
+    onSome: (wrapper) =>
+      Array.findFirst(el.elements, (xmlElement) =>
+        matchesName(xmlElement, wrapper, fieldPlan.namespace),
+      ),
   });
   return Option.match(container, {
     onNone: () => Result.succeed(Option.none()),
     onSome: (parent) => {
-      if (Plan.$is("List")(f.plan)) {
-        const item = f.plan.item;
-        const children = childElements(parent, accepts(f, item));
+      if (Plan.$is("List")(fieldPlan.plan)) {
+        const item = fieldPlan.plan.item;
+        const children = childElements(parent, accepts(fieldPlan, item));
         return Result.map(
-          Result.all(Arr.map(children, (child, i) => readElement(item, child, [...path, i]))),
+          Result.all(
+            Array.map(children, (child, index) => readElement(item, child, [...path, index])),
+          ),
           entry,
         );
       }
-      const plan = f.plan;
-      return Option.match(Arr.findFirst(parent.elements, accepts(f, plan)), {
+      const plan = fieldPlan.plan;
+      return Option.match(Array.findFirst(parent.elements, accepts(fieldPlan, plan)), {
         onNone: () => Result.succeed(Option.none()),
         onSome: (child) => Result.map(readElement(plan, child, path), entry),
       });
@@ -732,13 +750,13 @@ interface Content {
 }
 
 const asString = (value: Tree, path: Path): Result.Result<string, XmlBindError> =>
-  P.isString(value) ? Result.succeed(value) : failAt(path, "expected a string leaf");
+  Predicate.isString(value) ? Result.succeed(value) : failAt(path, "expected a string leaf");
 
-const isList = (value: Tree): value is ReadonlyArray<Tree> => Arr.isArray(value);
+const isList = (value: Tree): value is ReadonlyArray<Tree> => Array.isArray(value);
 
 /** Is this node a record? A non-array object in a string tree is a record of string trees. */
 const isTreeRecord = (value: Tree): value is Exclude<Extract<Tree, object>, ReadonlyArray<Tree>> =>
-  P.isObject(value) && !isList(value);
+  Predicate.isObject(value) && !isList(value);
 
 const asList = (value: Tree, path: Path): Result.Result<ReadonlyArray<Tree>, XmlBindError> =>
   isList(value) ? Result.succeed(value) : failAt(path, "expected an array");
@@ -746,7 +764,7 @@ const asList = (value: Tree, path: Path): Result.Result<ReadonlyArray<Tree>, Xml
 const asRecord = (
   value: Tree,
   path: Path,
-): Result.Result<R.ReadonlyRecord<string, Tree>, XmlBindError> =>
+): Result.Result<Record.ReadonlyRecord<string, Tree>, XmlBindError> =>
   isTreeRecord(value) ? Result.succeed(value) : failAt(path, "expected an object");
 
 const elementName = (struct: StructPlan, inherited: Option.Option<string>, path: Path) =>
@@ -774,70 +792,81 @@ const writeStruct = (
     const fields = yield* struct.fields().pipe(Result.mapError(under(path)));
     const record = yield* asRecord(value, path);
     const parts = yield* Result.all(
-      Arr.map(fields, (f) => writeField(f, record[f.key], name.namespace, [...path, f.key])),
+      Array.map(fields, (field) =>
+        writeField(field, record[field.key], name.namespace, [...path, field.key]),
+      ),
     );
+
     return new XmlElement({
       name,
-      attributes: Arr.flatMap(parts, (p) => p.attributes),
-      children: Arr.flatMap(parts, (p) => p.children),
+      attributes: Array.flatMap(parts, (part) => part.attributes),
+      children: Array.flatMap(parts, (part) => part.children),
     });
   });
 
 const nothing: Content = { attributes: [], children: [] };
 
 const writeField = (
-  f: FieldPlan,
+  fieldPlan: FieldPlan,
   value: Tree,
   inherited: Option.Option<string>,
   path: Path,
 ): Result.Result<Content, XmlBindError> => {
-  if (value === undefined || Option.isSome(f.implicit)) return Result.succeed(nothing);
-  if (f.node === "attribute") {
+  if (value === undefined || Option.isSome(fieldPlan.implicit)) return Result.succeed(nothing);
+  if (fieldPlan.node === "attribute") {
     const written = isList(value)
-      ? Result.map(Result.all(Arr.map(value, (v, i) => asString(v, [...path, i]))), Arr.join(" "))
+      ? Result.map(
+          Result.all(
+            Array.map(value, (innerValue, index) => asString(innerValue, [...path, index])),
+          ),
+          Array.join(" "),
+        )
       : asString(value, path);
-    return Result.map(written, (v) => ({
+    return Result.map(written, (innerValue) => ({
       attributes: [
         new XmlAttribute({
           name: new QName({
-            prefix: f.prefix,
-            local: f.local,
-            namespace: f.namespace ?? Option.none(),
+            prefix: fieldPlan.prefix,
+            local: fieldPlan.local,
+            namespace: fieldPlan.namespace ?? Option.none(),
           }),
-          value: v,
+          value: innerValue,
         }),
       ],
       children: [],
     }));
   }
-  if (f.node === "text")
-    return Result.map(asString(value, path), (v) => ({
+  if (fieldPlan.node === "text")
+    return Result.map(asString(value, path), (innerValue) => ({
       attributes: [],
-      children: [new XmlText({ data: v })],
+      children: [new XmlText({ data: innerValue })],
     }));
-  const namespace = f.namespace ?? inherited;
-  const items = Plan.$is("List")(f.plan)
+  const namespace = fieldPlan.namespace ?? inherited;
+  const items = Plan.$is("List")(fieldPlan.plan)
     ? Result.flatMap(asList(value, path), (list) =>
         Result.map(
           Result.all(
-            Arr.map(list, (v, i) =>
-              writeItem(f, Plan.$is("List")(f.plan) ? f.plan.item : f.plan, v, namespace, [
-                ...path,
-                i,
-              ]),
+            Array.map(list, (innerValue, index) =>
+              writeItem(
+                fieldPlan,
+                Plan.$is("List")(fieldPlan.plan) ? fieldPlan.plan.item : fieldPlan.plan,
+                innerValue,
+                namespace,
+                [...path, index],
+              ),
             ),
           ),
-          Arr.flatten,
+          Array.flatten,
         ),
       )
-    : writeItem(f, f.plan, value, namespace, path);
+    : writeItem(fieldPlan, fieldPlan.plan, value, namespace, path);
   return Result.map(items, (children) => ({
     attributes: [],
-    children: Option.match(f.wrapper, {
+    children: Option.match(fieldPlan.wrapper, {
       onNone: () => children,
       onSome: (wrapper) => [
         new XmlElement({
-          name: new QName({ prefix: f.prefix, local: wrapper, namespace }),
+          name: new QName({ prefix: fieldPlan.prefix, local: wrapper, namespace }),
           attributes: [],
           children,
         }),
@@ -847,7 +876,7 @@ const writeField = (
 };
 
 const writeItem = (
-  f: FieldPlan,
+  fieldPlan: FieldPlan,
   plan: Plan,
   value: Tree,
   namespace: Option.Option<string>,
@@ -855,26 +884,26 @@ const writeItem = (
 ): Written => {
   const name = (inner?: Option.Option<string>) =>
     new QName({
-      prefix: f.prefix,
-      local: f.local,
-      namespace: f.namespace === undefined && inner !== undefined ? inner : namespace,
+      prefix: fieldPlan.prefix,
+      local: fieldPlan.local,
+      namespace: fieldPlan.namespace === undefined && inner !== undefined ? inner : namespace,
     });
   return Plan.$match(plan, {
     Leaf: (): Written =>
-      Result.map(asString(value, path), (v) => [
+      Result.map(asString(value, path), (innerValue) => [
         new XmlElement({
           name: name(),
           attributes: [],
-          children: [new XmlText({ data: v })],
+          children: [new XmlText({ data: innerValue })],
         }),
       ]),
     Struct: ({ struct }) =>
       Result.map(
         writeStruct(struct, value, name(Option.getOrUndefined(struct.named)?.namespace), path),
-        Arr.of,
+        Array.of,
       ),
     List: () => failAt(path, "an array of arrays has no XML mapping"),
-    Choice: ({ members }) => Result.map(writeChoice(members, value, namespace, path), Arr.of),
+    Choice: ({ members }) => Result.map(writeChoice(members, value, namespace, path), Array.of),
   });
 };
 
@@ -885,12 +914,12 @@ const writeChoice = (
   path: Path,
 ): Result.Result<XmlElement, XmlBindError> =>
   Option.match(
-    Arr.findFirst(members, (m) => m.is(value)),
+    Array.findFirst(members, (member) => member.is(value)),
     {
       onNone: () => failAt(path, "the value matches no member of the union"),
-      onSome: (m) =>
-        Result.flatMap(elementName(m.struct, inherited, path), (name) =>
-          writeStruct(m.struct, value, name, path),
+      onSome: (member) =>
+        Result.flatMap(elementName(member.struct, inherited, path), (name) =>
+          writeStruct(member.struct, value, name, path),
         ),
     },
   );
@@ -951,9 +980,9 @@ export const decodeElement = <S extends Schema.Top>(
         Result.flatMap(compileRoot(codec.ast), (plan) => readRoot(plan, root)),
         {
           onFailure: (
-            e,
+            error,
           ): Effect.Effect<S["Type"], XmlBindError | Schema.SchemaError, S["DecodingServices"]> =>
-            Effect.fail(e),
+            Effect.fail(error),
           onSuccess: (tree) => decodeTree(tree),
         },
       ),

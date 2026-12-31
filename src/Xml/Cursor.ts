@@ -23,10 +23,10 @@
  * }
  * ```
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { isEnter, preorder } from "../internal/tree.ts";
 import { resolveReference } from "../internal/uri.ts";
 import { Namespaces } from "../Name.ts";
@@ -41,28 +41,29 @@ interface Inherited {
 
 const xmlAttribute = (element: XmlElement, local: string): Option.Option<string> =>
   Option.map(
-    Arr.findFirst(
+    Array.findFirst(
       element.attributes,
-      (a) =>
-        a.name.local === local &&
-        (Option.contains(a.name.namespace, Namespaces.xml) ||
-          (Option.isNone(a.name.namespace) && Option.contains(a.name.prefix, "xml"))),
+      (attribute) =>
+        attribute.name.local === local &&
+        (Option.contains(attribute.name.namespace, Namespaces.xml) ||
+          (Option.isNone(attribute.name.namespace) &&
+            Option.contains(attribute.name.prefix, "xml"))),
     ),
-    (a) => a.value,
+    (value) => value.value,
   );
 
 /** Resolve a URI reference against a base, keeping it as written when that isn't possible. */
 const resolveUri = (reference: string, base: Option.Option<string>): string =>
   // RFC 3986 §5.2.2 on the text as written; `URL` would normalize and encode it.
   Option.getOrElse(
-    Option.flatMap(base, (b) => resolveReference(reference, b)),
+    Option.flatMap(base, (right) => resolveReference(reference, right)),
     () => reference,
   );
 
 /** Whether a lookup was given a name (it is no-argument "all elements" otherwise). */
 const hasName = (args: NameArgs | readonly []): args is NameArgs => args[0] !== undefined;
 
-const isElement = (node: XmlNode): node is XmlElement => P.isTagged(node, "XmlElement");
+const isElement = (node: XmlNode): node is XmlElement => Predicate.isTagged(node, "XmlElement");
 
 const inherit = (element: XmlElement, from: Inherited): Inherited => {
   const lang = xmlAttribute(element, "lang");
@@ -72,13 +73,13 @@ const inherit = (element: XmlElement, from: Inherited): Inherited => {
     // `xml:lang=""` undoes an inherited language.
     lang: Option.match(lang, {
       onNone: () => from.lang,
-      onSome: (l) => (l === "" ? Option.none() : Option.some(l)),
+      onSome: (line) => (line === "" ? Option.none() : Option.some(line)),
     }),
     // Values other than these two are errors; they leave the inherited value.
     space: space === "default" || space === "preserve" ? space : from.space,
     base: Option.match(base, {
       onNone: () => from.base,
-      onSome: (b) => Option.some(resolveUri(b, from.base)),
+      onSome: (right) => Option.some(resolveUri(right, from.base)),
     }),
   };
 };
@@ -147,7 +148,9 @@ export class Cursor {
 
   /** The ancestors' cursors, nearest first. */
   get ancestors(): ReadonlyArray<Cursor> {
-    return Arr.unfold(this.parent, (c) => Option.map(c, (p) => [p, p.parent] as const));
+    return Array.unfold(this.parent, (option) =>
+      Option.map(option, (part) => [part, part.parent] as const),
+    );
   }
 
   /** The top of the tree this cursor is in. */
@@ -163,16 +166,20 @@ export class Cursor {
   /** The child elements, or those with a name. */
   childElements(...args: NameArgs | readonly []): ReadonlyArray<Cursor> {
     const name = hasName(args) ? nameOf(args) : null;
-    return Arr.flatMap(this.element.children, (c, i) =>
-      isElement(c) && (name === null || isNamed(c.name, name)) ? [this.at(c, i)] : [],
+    return Array.flatMap(this.element.children, (child, index) =>
+      isElement(child) && (name === null || isNamed(child.name, name))
+        ? [this.at(child, index)]
+        : [],
     );
   }
 
   /** The first child element with this name. */
   child(...args: NameArgs): Option.Option<Cursor> {
     const name = nameOf(args);
-    return Arr.findFirst(this.element.children, (c, i) =>
-      isElement(c) && isNamed(c.name, name) ? Option.some(this.at(c, i)) : Option.none(),
+    return Array.findFirst(this.element.children, (child, index) =>
+      isElement(child) && isNamed(child.name, name)
+        ? Option.some(this.at(child, index))
+        : Option.none(),
     );
   }
 
@@ -181,8 +188,8 @@ export class Cursor {
     const name = hasName(args) ? nameOf(args) : null;
     // Without recursion, so arbitrarily deep trees can't overflow the stack.
     return Iterable.reduce(
-      preorder(this.childElements(), (c) => c.childElements()),
-      Arr.empty<Cursor>(),
+      preorder(this.childElements(), (current) => current.childElements()),
+      Array.empty<Cursor>(),
       (out, step) => {
         if (isEnter(step) && (name === null || isNamed(step.node.element.name, name)))
           out.push(step.node);

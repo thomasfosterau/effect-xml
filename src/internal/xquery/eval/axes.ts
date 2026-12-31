@@ -8,7 +8,7 @@
  */
 import type { Axis } from "../parser/ast.ts";
 import { compareDocumentOrder, type XdmNode } from "../node.ts";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 
 /** A node test, as a predicate on nodes. */
@@ -31,17 +31,17 @@ const parentOf = (node: XdmNode): XdmNode | undefined => Option.getOrUndefined(n
 const descendants = (node: XdmNode, test: NodeMatcher, out: Array<XdmNode>): void => {
   const stack: Array<ReadonlyArray<XdmNode>> = [node.children];
   const indices: Array<number> = [0];
-  while (Arr.isArrayNonEmpty(stack)) {
+  while (Array.isArrayNonEmpty(stack)) {
     const top = stack.length - 1;
     const list = stack[top] ?? [];
-    const i = indices[top] ?? 0;
-    if (i >= list.length) {
+    const index = indices[top] ?? 0;
+    if (index >= list.length) {
       stack.pop();
       indices.pop();
       continue;
     }
-    indices[top] = i + 1;
-    const child = list[i];
+    indices[top] = index + 1;
+    const child = list[index];
     if (child === undefined) continue;
     if (test(child)) out.push(child);
     if (child.kind === "element") {
@@ -56,9 +56,9 @@ const reverseSubtree = (node: XdmNode, test: NodeMatcher, out: Array<XdmNode>): 
   const forward: Array<XdmNode> = [];
   if (test(node)) forward.push(node);
   descendants(node, test, forward);
-  for (let i = forward.length - 1; i >= 0; i--) {
-    const n = forward[i];
-    if (n !== undefined) out.push(n);
+  for (let index = forward.length - 1; index >= 0; index--) {
+    const forwardEntry = forward[index];
+    if (forwardEntry !== undefined) out.push(forwardEntry);
   }
 };
 
@@ -72,8 +72,8 @@ const following = (start: XdmNode, test: NodeMatcher, out: Array<XdmNode>): void
   if (node !== start) descendants(node, test, out);
   for (let parent = parentOf(node); parent !== undefined; parent = parentOf(node)) {
     const siblings = parent.children;
-    for (let i = node.index + 1; i < siblings.length; i++) {
-      const sibling = siblings[i];
+    for (let index = node.index + 1; index < siblings.length; index++) {
+      const sibling = siblings[index];
       if (sibling === undefined) continue;
       if (test(sibling)) out.push(sibling);
       descendants(sibling, test, out);
@@ -87,8 +87,8 @@ const preceding = (start: XdmNode, test: NodeMatcher, out: Array<XdmNode>): void
   if (node === undefined) return;
   for (let parent = parentOf(node); parent !== undefined; parent = parentOf(node)) {
     const siblings = parent.children;
-    for (let i = node.index - 1; i >= 0; i--) {
-      const sibling = siblings[i];
+    for (let index = node.index - 1; index >= 0; index--) {
+      const sibling = siblings[index];
       if (sibling !== undefined) reverseSubtree(sibling, test, out);
     }
     node = parent;
@@ -100,7 +100,7 @@ const ancestors = (node: XdmNode, test: NodeMatcher, out: Array<XdmNode>): void 
 };
 
 const filtered = (nodes: ReadonlyArray<XdmNode>, test: NodeMatcher, out: Array<XdmNode>): void => {
-  for (const n of nodes) if (test(n)) out.push(n);
+  for (const node of nodes) if (test(node)) out.push(node);
 };
 
 const siblings = (
@@ -113,15 +113,15 @@ const siblings = (
   if (parent === undefined || !isChild(node)) return;
   const list = parent.children;
   if (forward) {
-    for (let i = node.index + 1; i < list.length; i++) {
-      const n = list[i];
-      if (n !== undefined && test(n)) out.push(n);
+    for (let index = node.index + 1; index < list.length; index++) {
+      const listEntry = list[index];
+      if (listEntry !== undefined && test(listEntry)) out.push(listEntry);
     }
     return;
   }
-  for (let i = node.index - 1; i >= 0; i--) {
-    const n = list[i];
-    if (n !== undefined && test(n)) out.push(n);
+  for (let index = node.index - 1; index >= 0; index--) {
+    const listEntry = list[index];
+    if (listEntry !== undefined && test(listEntry)) out.push(listEntry);
   }
 };
 
@@ -177,12 +177,12 @@ export const reversed = <A>(items: Array<A>): Array<A> => items.reverse();
 export const documentOrder = (nodes: Array<XdmNode>): Array<XdmNode> => {
   if (nodes.length < 2) return nodes;
   nodes.sort(compareDocumentOrder);
-  let w = 1;
-  for (let r = 1; r < nodes.length; r++) {
-    const n = nodes[r];
-    if (n !== undefined && n !== nodes[w - 1]) nodes[w++] = n;
+  let weight = 1;
+  for (let row = 1; row < nodes.length; row++) {
+    const node = nodes[row];
+    if (node !== undefined && node !== nodes[weight - 1]) nodes[weight++] = node;
   }
-  nodes.length = w;
+  nodes.length = weight;
   return nodes;
 };
 
@@ -200,7 +200,7 @@ export const mergeDisjoint = (groups: ReadonlyArray<Array<XdmNode>>): Array<XdmN
     const last = out[out.length - 1];
     if (first === undefined) continue;
     if (ordered && last !== undefined && compareDocumentOrder(last, first) >= 0) ordered = false;
-    for (const n of group) out.push(n);
+    for (const xdmNode of group) out.push(xdmNode);
   }
   return ordered ? out : documentOrder(out);
 };
@@ -210,19 +210,19 @@ export const mergeDisjoint = (groups: ReadonlyArray<Array<XdmNode>>): Array<XdmN
  * document order without duplicates: one merge pass, comparing positions.
  */
 export const combineNodes = (
-  a: ReadonlyArray<XdmNode>,
-  b: ReadonlyArray<XdmNode>,
+  firstXdmNodes: ReadonlyArray<XdmNode>,
+  secondXdmNodes: ReadonlyArray<XdmNode>,
   keep: boolean,
 ): Array<XdmNode> => {
   const out: Array<XdmNode> = [];
-  let j = 0;
-  for (const n of a) {
-    while (j < b.length) {
-      const m = b[j];
-      if (m === undefined || compareDocumentOrder(m, n) >= 0) break;
-      j++;
+  let innerIndex = 0;
+  for (const xdmNode of firstXdmNodes) {
+    while (innerIndex < secondXdmNodes.length) {
+      const match = secondXdmNodes[innerIndex];
+      if (match === undefined || compareDocumentOrder(match, xdmNode) >= 0) break;
+      innerIndex++;
     }
-    if ((b[j] === n) === keep) out.push(n);
+    if ((secondXdmNodes[innerIndex] === xdmNode) === keep) out.push(xdmNode);
   }
   return out;
 };

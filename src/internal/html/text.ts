@@ -1,5 +1,5 @@
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import * as Nodes from "../nodes.ts";
 import { reconstructFormatting } from "./formatting.ts";
 import { insert, insertText } from "./insert.ts";
@@ -20,7 +20,7 @@ export const onText = (state: TreeState, input: string): void => {
   }
   state.ignoreLeadingNewline = false;
   const rest = input.startsWith("\n") ? input.slice(1) : input;
-  if (Str.isNonEmpty(rest)) onCharacters(state, rest);
+  if (String.isNonEmpty(rest)) onCharacters(state, rest);
 };
 
 const onCharacters = (state: TreeState, data: string): void => {
@@ -38,7 +38,7 @@ const onCharacters = (state: TreeState, data: string): void => {
   // Frameset modes keep only whitespace characters.
   if (isFramesetMode(state.mode)) {
     const ws = data.replace(/[^\t\n\f\r ]/g, "");
-    if (Str.isNonEmpty(ws)) insertText(state, ws);
+    if (String.isNonEmpty(ws)) insertText(state, ws);
     return;
   }
 
@@ -117,8 +117,8 @@ const onFlowText = (state: TreeState, data: string): void => {
   if (state.mode === "inColumnGroup") {
     const rest = data.replace(/^[\t\n\f\r ]+/, "");
     const ws = data.slice(0, data.length - rest.length);
-    if (Str.isNonEmpty(ws)) insertText(state, ws);
-    if (Str.isEmpty(rest)) return;
+    if (String.isNonEmpty(ws)) insertText(state, ws);
+    if (String.isEmpty(rest)) return;
     if (current(state)?.name === "colgroup") {
       popOpen(state);
       state.mode = "inTable";

@@ -11,11 +11,11 @@
  * expanded name in Clark notation.
  */
 import { Parser } from "@thomasfosterau/effect-parse";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { isValidName, isValidNCName } from "../../Name.ts";
 import { builtin, clark, type Facets } from "../../Xsd/Model.ts";
@@ -74,16 +74,16 @@ export interface SimpleChecker {
 }
 
 /** Normalize whitespace as the `whiteSpace` facet says. */
-export const normalize = (s: string, ws: WhiteSpace): string =>
+export const normalize = (text: string, ws: WhiteSpace): string =>
   ws === "preserve"
-    ? s
+    ? text
     : ws === "replace"
-      ? controls.test(s)
-        ? s.replace(/[\t\n\r]/g, " ")
-        : s
-      : uncollapsed.test(s)
-        ? s.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "")
-        : s;
+      ? controls.test(text)
+        ? text.replace(/[\t\n\r]/g, " ")
+        : text
+      : uncollapsed.test(text)
+        ? text.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "")
+        : text;
 
 // Most values are already normalized: testing first spares building a copy of each.
 const controls = /[\t\n\r]/;
@@ -102,34 +102,50 @@ const noContext: ValueContext = { resolve: () => undefined };
 // Comparison
 // -----------------------------------------------------------------------------
 
-const sign = (n: number): -1 | 0 | 1 => (n < 0 ? -1 : n > 0 ? 1 : 0);
+const sign = (count: number): -1 | 0 | 1 => (count < 0 ? -1 : count > 0 ? 1 : 0);
 
 const incomparable = (): Option.Option<-1 | 0 | 1> => Option.none();
 
-const compareNumbers = (a: SimpleValue, b: SimpleValue): Option.Option<-1 | 0 | 1> =>
-  P.isNumber(a) && P.isNumber(b) && !Number.isNaN(a) && !Number.isNaN(b)
-    ? Option.some(sign(a - b))
+const compareNumbers = (left: SimpleValue, right: SimpleValue): Option.Option<-1 | 0 | 1> =>
+  Predicate.isNumber(left) &&
+  Predicate.isNumber(right) &&
+  !Number.isNaN(left) &&
+  !Number.isNaN(right)
+    ? Option.some(sign(left - right))
     : Option.none();
 
-const compareBigints = (a: SimpleValue, b: SimpleValue): Option.Option<-1 | 0 | 1> =>
-  P.isBigInt(a) && P.isBigInt(b) ? Option.some(a < b ? -1 : a > b ? 1 : 0) : Option.none();
+const compareBigints = (left: SimpleValue, right: SimpleValue): Option.Option<-1 | 0 | 1> =>
+  Predicate.isBigInt(left) && Predicate.isBigInt(right)
+    ? Option.some(left < right ? -1 : left > right ? 1 : 0)
+    : Option.none();
 
-const compareDecimals = (a: SimpleValue, b: SimpleValue): Option.Option<-1 | 0 | 1> =>
-  BigDecimal.isBigDecimal(a) && BigDecimal.isBigDecimal(b)
-    ? Option.some(BigDecimal.Order(a, b))
+const compareDecimals = (left: SimpleValue, right: SimpleValue): Option.Option<-1 | 0 | 1> =>
+  BigDecimal.isBigDecimal(left) && BigDecimal.isBigDecimal(right)
+    ? Option.some(BigDecimal.Order(left, right))
     : Option.none();
 
 /** Is this value a list (`xs:list`) value? */
-export const isList = (v: SimpleValue): v is ReadonlyArray<SimpleValue> => Arr.isArray(v);
+export const isList = (simpleValue: SimpleValue): simpleValue is ReadonlyArray<SimpleValue> =>
+  Array.isArray(simpleValue);
 
 /** Equality of typed values (lists item by item, bytes byte by byte). */
-export const equalValues = (a: SimpleValue, b: SimpleValue): boolean => {
-  if (BigDecimal.isBigDecimal(a) && BigDecimal.isBigDecimal(b)) return BigDecimal.equals(a, b);
-  if (a instanceof Uint8Array && b instanceof Uint8Array)
-    return a.length === b.length && a.every((byte, i) => byte === b[i]);
-  if (isList(a) && isList(b))
-    return a.length === b.length && a.every((x, i) => equalValues(x, b[i] ?? ""));
-  return a === b || (P.isNumber(a) && P.isNumber(b) && Number.isNaN(a) && Number.isNaN(b));
+export const equalValues = (left: SimpleValue, right: SimpleValue): boolean => {
+  if (BigDecimal.isBigDecimal(left) && BigDecimal.isBigDecimal(right))
+    return BigDecimal.equals(left, right);
+  if (left instanceof Uint8Array && right instanceof Uint8Array)
+    return left.length === right.length && left.every((byte, index) => byte === right[index]);
+  if (isList(left) && isList(right))
+    return (
+      left.length === right.length &&
+      left.every((simpleValue, index) => equalValues(simpleValue, right[index] ?? ""))
+    );
+  return (
+    left === right ||
+    (Predicate.isNumber(left) &&
+      Predicate.isNumber(right) &&
+      Number.isNaN(left) &&
+      Number.isNaN(right))
+  );
 };
 
 // -----------------------------------------------------------------------------
@@ -163,17 +179,18 @@ interface Moment {
   readonly offset: Option.Option<number>;
 }
 
-const isLeap = (y: number): boolean => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const isLeap = (yValue: number): boolean =>
+  (yValue % 4 === 0 && yValue % 100 !== 0) || yValue % 400 === 0;
 
-const daysInMonth = (y: number, m: number): number =>
-  m === 2 ? (isLeap(y) ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31;
+const daysInMonth = (yValue: number, size: number): number =>
+  size === 2 ? (isLeap(yValue) ? 29 : 28) : [4, 6, 9, 11].includes(size) ? 30 : 31;
 
 /** Days since 1970-01-01 of a proleptic Gregorian date (Hinnant's `days_from_civil`). */
-const daysFromCivil = (y0: number, m: number, d: number): number => {
-  const y = m <= 2 ? y0 - 1 : y0;
-  const era = Math.floor(y / 400);
-  const yoe = y - era * 400;
-  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+const daysFromCivil = (y0: number, size: number, delta: number): number => {
+  const difference = size <= 2 ? y0 - 1 : y0;
+  const era = Math.floor(difference / 400);
+  const yoe = difference - era * 400;
+  const doy = Math.floor((153 * (size + (size > 2 ? -3 : 9)) + 2) / 5) + delta - 1;
   const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
   return era * 146097 + doe - 719468;
 };
@@ -208,49 +225,55 @@ const fieldsOf = (groups: Readonly<Record<string, string | undefined>>): Fields 
   s: Number(groups["s"] ?? "0"),
 });
 
-const fieldError = (f: Fields): Option.Option<string> => {
-  if (f.y === 0) return Option.some("there is no year 0000");
-  if (f.m < 1 || f.m > 12) return Option.some(`there is no month ${f.m}`);
-  if (f.d < 1 || f.d > daysInMonth(f.y, f.m))
-    return Option.some(`there is no day ${f.d} in that month`);
-  if (f.h === 24 ? f.mi !== 0 || f.s !== 0 : f.h > 23)
+const fieldError = (fields: Fields): Option.Option<string> => {
+  if (fields.y === 0) return Option.some("there is no year 0000");
+  if (fields.m < 1 || fields.m > 12) return Option.some(`there is no month ${fields.m}`);
+  if (fields.d < 1 || fields.d > daysInMonth(fields.y, fields.m))
+    return Option.some(`there is no day ${fields.d} in that month`);
+  if (fields.h === 24 ? fields.mi !== 0 || fields.s !== 0 : fields.h > 23)
     return Option.some("the hour is out of range");
-  if (f.mi > 59 || f.s >= 60) return Option.some("the minutes or seconds are out of range");
+  if (fields.mi > 59 || fields.s >= 60)
+    return Option.some("the minutes or seconds are out of range");
   return Option.none();
 };
 
-const parseTemporal = (type: string, s: string): Result.Result<Moment, string> => {
-  const groups = temporalPatterns[type]?.exec(s)?.groups;
-  if (groups === undefined) return Result.fail(`${quote(s)} is not a valid ${type}`);
-  const f = fieldsOf(groups);
-  return Option.match(fieldError(f), {
-    onSome: (reason) => Result.fail(`${quote(s)} is not a valid ${type}: ${reason}`),
+const parseTemporal = (type: string, text: string): Result.Result<Moment, string> => {
+  const groups = temporalPatterns[type]?.exec(text)?.groups;
+  if (groups === undefined) return Result.fail(`${quote(text)} is not a valid ${type}`);
+  const fields = fieldsOf(groups);
+  return Option.match(fieldError(fields), {
+    onSome: (reason) => Result.fail(`${quote(text)} is not a valid ${type}: ${reason}`),
     onNone: () =>
       Result.map(offsetOf(groups["tz"]), (offset) => ({
-        seconds: daysFromCivil(f.y, f.m, f.d) * 86400 + f.h * 3600 + f.mi * 60 + f.s,
+        seconds:
+          daysFromCivil(fields.y, fields.m, fields.d) * 86400 +
+          fields.h * 3600 +
+          fields.mi * 60 +
+          fields.s,
         offset,
       })),
   });
 };
 
 /** XSD's partial order on date / time values: a value without a timezone is ±14 hours wide. */
-const compareMoments = (a: Moment, b: Moment): Option.Option<-1 | 0 | 1> => {
-  const at = (m: Moment) => m.seconds - Option.getOrElse(m.offset, () => 0) * 60;
-  if (Option.isSome(a.offset) === Option.isSome(b.offset)) return Option.some(sign(at(a) - at(b)));
+const compareMoments = (left: Moment, right: Moment): Option.Option<-1 | 0 | 1> => {
+  const at = (moment: Moment) => moment.seconds - Option.getOrElse(moment.offset, () => 0) * 60;
+  if (Option.isSome(left.offset) === Option.isSome(right.offset))
+    return Option.some(sign(at(left) - at(right)));
   const fourteen = 14 * 3600;
-  const [lo, hi] = Option.isSome(a.offset)
-    ? [at(a) - (at(b) + fourteen), at(a) - (at(b) - fourteen)]
-    : [at(a) - fourteen - at(b), at(a) + fourteen - at(b)];
+  const [lo, hi] = Option.isSome(left.offset)
+    ? [at(left) - (at(right) + fourteen), at(left) - (at(right) - fourteen)]
+    : [at(left) - fourteen - at(right), at(left) + fourteen - at(right)];
   return hi < 0 ? Option.some(-1) : lo > 0 ? Option.some(1) : Option.none();
 };
 
 const temporal = (type: string): Pick<SimpleChecker, "check" | "compare"> => ({
-  check: (s) => Result.map(parseTemporal(type, s), () => s),
-  compare: (a, b) =>
-    P.isString(a) && P.isString(b)
-      ? Result.match(Result.all([parseTemporal(type, a), parseTemporal(type, b)]), {
+  check: (text) => Result.map(parseTemporal(type, text), () => text),
+  compare: (left, right) =>
+    Predicate.isString(left) && Predicate.isString(right)
+      ? Result.match(Result.all([parseTemporal(type, left), parseTemporal(type, right)]), {
           onFailure: incomparable,
-          onSuccess: ([x, y]) => compareMoments(x, y),
+          onSuccess: ([firstMoment, secondMoment]) => compareMoments(firstMoment, secondMoment),
         })
       : Option.none(),
 });
@@ -259,25 +282,25 @@ const durationPattern =
   /^(?<neg>-)?P(?=\d|T\d)(?:(?<y>\d+)Y)?(?:(?<mo>\d+)M)?(?:(?<d>\d+)D)?(?:T(?=\d)(?:(?<h>\d+)H)?(?:(?<mi>\d+)M)?(?:(?<s>\d+(?:\.\d+)?)S)?)?$/;
 
 /** A duration as months and seconds, which only order each other when they agree. */
-const durationParts = (s: string): Option.Option<readonly [number, number]> =>
-  Option.map(Option.fromNullishOr(durationPattern.exec(s)?.groups), (g) => {
-    const n = (k: string) => Number(g[k] ?? "0");
-    const factor = g["neg"] === undefined ? 1 : -1;
+const durationParts = (text: string): Option.Option<readonly [number, number]> =>
+  Option.map(Option.fromNullishOr(durationPattern.exec(text)?.groups), (group) => {
+    const callback = (key: string) => Number(group[key] ?? "0");
+    const factor = group["neg"] === undefined ? 1 : -1;
     return [
-      factor * (n("y") * 12 + n("mo")),
-      factor * (n("d") * 86400 + n("h") * 3600 + n("mi") * 60 + n("s")),
+      factor * (callback("y") * 12 + callback("mo")),
+      factor * (callback("d") * 86400 + callback("h") * 3600 + callback("mi") * 60 + callback("s")),
     ] as const;
   });
 
 const duration: Pick<SimpleChecker, "check" | "compare"> = {
-  check: (s) =>
-    Option.isSome(durationParts(s)) && !s.endsWith("T")
-      ? Result.succeed(s)
-      : Result.fail(`${quote(s)} is not a valid duration`),
-  compare: (a, b) => {
-    if (!P.isString(a) || !P.isString(b)) return Option.none();
+  check: (text) =>
+    Option.isSome(durationParts(text)) && !text.endsWith("T")
+      ? Result.succeed(text)
+      : Result.fail(`${quote(text)} is not a valid duration`),
+  compare: (left, right) => {
+    if (!Predicate.isString(left) || !Predicate.isString(right)) return Option.none();
     return Option.flatMap(
-      Option.all([durationParts(a), durationParts(b)]),
+      Option.all([durationParts(left), durationParts(right)]),
       ([[am, as], [bm, bs]]) => {
         const months = sign(am - bm);
         const seconds = sign(as - bs);
@@ -295,20 +318,24 @@ const duration: Pick<SimpleChecker, "check" | "compare"> = {
 // Primitive and built-in derived types
 // -----------------------------------------------------------------------------
 
-const invalid = (s: string, type: string) => Result.fail(`${quote(s)} is not a valid ${type}`);
+const invalid = (text: string, type: string) =>
+  Result.fail(`${quote(text)} is not a valid ${type}`);
 
 const decimalPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
-const parseDecimal = (s: string): Result.Result<SimpleValue, string> => {
-  if (!decimalPattern.test(s)) return invalid(s, "decimal");
+const parseDecimal = (text: string): Result.Result<SimpleValue, string> => {
+  if (!decimalPattern.test(text)) return invalid(text, "decimal");
   // The common form (digits, maybe a sign and a point between digits) needs no rewriting.
   const plain =
-    s.charCodeAt(0) !== 43 && !s.startsWith(".") && !s.startsWith("-.") && !s.endsWith(".");
-  const unsigned = plain ? s : s.replace(/^\+/, "");
-  const leading = plain ? s : unsigned.replace(/^(-?)\./, "$10.");
+    text.charCodeAt(0) !== 43 &&
+    !text.startsWith(".") &&
+    !text.startsWith("-.") &&
+    !text.endsWith(".");
+  const unsigned = plain ? text : text.replace(/^\+/, "");
+  const leading = plain ? text : unsigned.replace(/^(-?)\./, "$10.");
   return Result.fromOption(
-    BigDecimal.fromString(plain ? s : leading.replace(/\.$/, "")),
-    () => `${quote(s)} is not a valid decimal`,
+    BigDecimal.fromString(plain ? text : leading.replace(/\.$/, "")),
+    () => `${quote(text)} is not a valid decimal`,
   );
 };
 
@@ -316,10 +343,11 @@ const floatPattern = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|-?INF|Na
 
 const parseFloating =
   (single: boolean) =>
-  (s: string): Result.Result<SimpleValue, string> => {
-    if (!floatPattern.test(s)) return invalid(s, single ? "float" : "double");
-    const n = s === "INF" ? Infinity : s === "-INF" ? -Infinity : s === "NaN" ? NaN : Number(s);
-    return Result.succeed(single ? Math.fround(n) : n);
+  (text: string): Result.Result<SimpleValue, string> => {
+    if (!floatPattern.test(text)) return invalid(text, single ? "float" : "double");
+    const currentInfinity =
+      text === "INF" ? Infinity : text === "-INF" ? -Infinity : text === "NaN" ? NaN : Number(text);
+    return Result.succeed(single ? Math.fround(currentInfinity) : currentInfinity);
   };
 
 /** An integer type with optional bounds; `asNumber` for the types that fit a `number`. */
@@ -331,19 +359,19 @@ const integerType = (
 ) => {
   const low = min === undefined ? -Infinity : Number(min);
   const high = max === undefined ? Infinity : Number(max);
-  return (s: string): Result.Result<SimpleValue, string> => {
-    if (!integerPattern.test(s)) return invalid(s, name);
+  return (text: string): Result.Result<SimpleValue, string> => {
+    if (!integerPattern.test(text)) return invalid(text, name);
     // Up to 15 digits a `number` holds the value exactly (`|| 0` makes `-0` the `0` `BigInt` gives).
-    if (asNumber && s.length <= 15) {
-      const n = Number(s) || 0;
-      return n < low || n > high
-        ? Result.fail(`${s} is out of range for ${name}`)
-        : Result.succeed(n);
+    if (asNumber && text.length <= 15) {
+      const total = Number(text) || 0;
+      return total < low || total > high
+        ? Result.fail(`${text} is out of range for ${name}`)
+        : Result.succeed(total);
     }
-    const n = BigInt(s.charCodeAt(0) === 43 ? s.slice(1) : s);
-    if ((min !== undefined && n < min) || (max !== undefined && n > max))
-      return Result.fail(`${s} is out of range for ${name}`);
-    return Result.succeed(asNumber ? Number(n) : n);
+    const count = BigInt(text.charCodeAt(0) === 43 ? text.slice(1) : text);
+    if ((min !== undefined && count < min) || (max !== undefined && count > max))
+      return Result.fail(`${text} is out of range for ${name}`);
+    return Result.succeed(asNumber ? Number(count) : count);
   };
 };
 
@@ -351,10 +379,10 @@ const integerPattern = /^[+-]?\d+$/;
 
 const hexPattern = /^(?:[0-9a-fA-F]{2})*$/;
 
-const parseHex = (s: string): Result.Result<SimpleValue, string> =>
-  hexPattern.test(s)
-    ? Result.succeed(Uint8Array.from(s.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16)))
-    : invalid(s, "hexBinary");
+const parseHex = (text: string): Result.Result<SimpleValue, string> =>
+  hexPattern.test(text)
+    ? Result.succeed(Uint8Array.from(text.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16)))
+    : invalid(text, "hexBinary");
 
 const base64Pattern =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})?$/;
@@ -364,48 +392,51 @@ const base64Padding = /^(?:[^=]*[AQgw]==|[^=]*[AEIMQUYcgkosw048]=|[^=]*)$/;
 
 const base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-const parseBase64 = (s: string): Result.Result<SimpleValue, string> => {
-  const compact = s.replace(/ /g, "");
+const parseBase64 = (text: string): Result.Result<SimpleValue, string> => {
+  const compact = text.replace(/ /g, "");
   if (!base64Pattern.test(compact) || !base64Padding.test(compact))
-    return invalid(s, "base64Binary");
-  const sextets = Arr.map(Arr.fromIterable(compact.replace(/=+$/, "")), (c) =>
-    base64Alphabet.indexOf(c),
+    return invalid(text, "base64Binary");
+  const sextets = Array.map(Array.fromIterable(compact.replace(/=+$/, "")), (character) =>
+    base64Alphabet.indexOf(character),
   );
-  const bytes = Arr.flatMap(Arr.chunksOf(sextets, 4), (group) => {
-    const [a, b = 0, c = 0, d = 0] = group;
-    const n = (a << 18) | (b << 12) | (c << 6) | d;
-    return Arr.take([(n >> 16) & 255, (n >> 8) & 255, n & 255], group.length - 1);
+  const bytes = Array.flatMap(Array.chunksOf(sextets, 4), (group) => {
+    const [first, second = 0, third = 0, delta = 0] = group;
+    const combined = (first << 18) | (second << 12) | (third << 6) | delta;
+    return Array.take(
+      [(combined >> 16) & 255, (combined >> 8) & 255, combined & 255],
+      group.length - 1,
+    );
   });
   return Result.succeed(Uint8Array.from(bytes));
 };
 
-const parseBoolean = (s: string): Result.Result<SimpleValue, string> =>
-  s === "true" || s === "1"
+const parseBoolean = (text: string): Result.Result<SimpleValue, string> =>
+  text === "true" || text === "1"
     ? Result.succeed(true)
-    : s === "false" || s === "0"
+    : text === "false" || text === "0"
       ? Result.succeed(false)
-      : invalid(s, "boolean");
+      : invalid(text, "boolean");
 
-const parseQName = (s: string, context: ValueContext): Result.Result<SimpleValue, string> => {
-  if (!isQName(s)) return invalid(s, "QName");
-  const colon = s.indexOf(":");
-  const prefix = colon < 0 ? "" : s.slice(0, colon);
+const parseQName = (text: string, context: ValueContext): Result.Result<SimpleValue, string> => {
+  if (!isQName(text)) return invalid(text, "QName");
+  const colon = text.indexOf(":");
+  const prefix = colon < 0 ? "" : text.slice(0, colon);
   const namespace = context.resolve(prefix);
   if (namespace === undefined && prefix !== "")
-    return Result.fail(`the prefix "${prefix}" of ${quote(s)} is not bound`);
-  return Result.succeed(clark(namespace ?? "", s.slice(colon + 1)));
+    return Result.fail(`the prefix "${prefix}" of ${quote(text)} is not bound`);
+  return Result.succeed(clark(namespace ?? "", text.slice(colon + 1)));
 };
 
-const matches = (grammar: Parser.Parser<string>) => (s: string) =>
-  Result.isSuccess(Parser.parse(grammar, s));
+const matches = (grammar: Parser.Parser<string>) => (text: string) =>
+  Result.isSuccess(Parser.parse(grammar, text));
 /**
  * `test`, answered by `ascii` first when it can be: names are mostly ASCII,
  * and an ASCII name the expression matches is one the grammar accepts.
  */
 const orAscii =
   (ascii: RegExp, test: (s: string) => boolean) =>
-  (s: string): boolean =>
-    ascii.test(s) || test(s);
+  (text: string): boolean =>
+    ascii.test(text) || test(text);
 
 const isXmlName = orAscii(/^[A-Za-z_:][\w.:-]*$/, matches(NameGrammar));
 const isNmtoken = orAscii(/^[\w.:-]+$/, matches(Nmtoken));
@@ -414,12 +445,12 @@ const isQName = orAscii(/^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?$/, isValidName)
 
 const named =
   (type: string, test: (s: string) => boolean) =>
-  (s: string): Result.Result<SimpleValue, string> =>
-    test(s) ? Result.succeed(s) : invalid(s, type);
+  (text: string): Result.Result<SimpleValue, string> =>
+    test(text) ? Result.succeed(text) : invalid(text, type);
 
 const languagePattern = /^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$/;
 
-const anyString = (s: string): Result.Result<SimpleValue, string> => Result.succeed(s);
+const anyString = (text: string): Result.Result<SimpleValue, string> => Result.succeed(text);
 
 /** A built-in type: its base (for derivation) and how it checks and compares values. */
 interface Builtin {
@@ -481,7 +512,7 @@ const builtins: Builtins = {
   language: stringLike(
     "token",
     "collapse",
-    named("language", (s) => languagePattern.test(s)),
+    named("language", (text) => languagePattern.test(text)),
   ),
   Name: stringLike("token", "collapse", named("Name", isXmlName)),
   NCName: stringLike("Name", "collapse", named("NCName", isNCName)),
@@ -548,7 +579,10 @@ const builtinOf = (key: string): Option.Option<readonly [string, Builtin]> => {
   const prefix = builtin("");
   if (!key.startsWith(prefix)) return Option.none();
   const local = key.slice(prefix.length);
-  return Option.map(R.get<string, Builtin>(builtins, local), (b) => [local, b] as const);
+  return Option.map(
+    Record.get<string, Builtin>(builtins, local),
+    (other) => [local, other] as const,
+  );
 };
 
 /** Is `key` a built-in simple type? */
@@ -556,7 +590,7 @@ export const isBuiltinSimple = (key: string): boolean => Option.isSome(builtinOf
 
 /** The key of the type a built-in type derives from. */
 export const builtinBase = (key: string): Option.Option<string> =>
-  Option.map(builtinOf(key), ([, b]) => builtin(b.base));
+  Option.map(builtinOf(key), ([, other]) => builtin(other.base));
 
 // -----------------------------------------------------------------------------
 // Lists, unions and restrictions
@@ -564,8 +598,8 @@ export const builtinBase = (key: string): Option.Option<string> =>
 
 const noItems = (): Result.Result<Array<SimpleValue>, string> => Result.succeed([]);
 
-const noMember = (s: string): Result.Result<SimpleValue, string> =>
-  Result.fail(`${quote(s)} is not valid for any member of the union`);
+const noMember = (text: string): Result.Result<SimpleValue, string> =>
+  Result.fail(`${quote(text)} is not valid for any member of the union`);
 
 /** A list of `item`: whitespace-separated items, each checked on its own. */
 export const listOf = (item: SimpleChecker): SimpleChecker => ({
@@ -574,8 +608,8 @@ export const listOf = (item: SimpleChecker): SimpleChecker => ({
   whiteSpace: "collapse",
   identity: item.identity === "IDREF" ? "IDREFS" : "none",
   item,
-  check: (s, context) =>
-    Arr.reduce(s === "" ? [] : s.split(" "), noItems(), (acc, token) =>
+  check: (text, context) =>
+    Array.reduce(text === "" ? [] : text.split(" "), noItems(), (acc, token) =>
       Result.flatMap(acc, (items) =>
         Result.map(decode(item, token, context), (value) => {
           items.push(value);
@@ -593,9 +627,9 @@ export const unionOf = (members: ReadonlyArray<SimpleChecker>): SimpleChecker =>
   whiteSpace: "preserve",
   identity: "none",
   members,
-  check: (s, context) =>
-    Arr.reduce(members, noMember(s), (acc, member) =>
-      Result.isSuccess(acc) ? acc : decode(member, s, context),
+  check: (text, context) =>
+    Array.reduce(members, noMember(text), (acc, member) =>
+      Result.isSuccess(acc) ? acc : decode(member, text, context),
     ),
   compare: incomparable,
 });
@@ -603,8 +637,8 @@ export const unionOf = (members: ReadonlyArray<SimpleChecker>): SimpleChecker =>
 /** How long a value is, for the length facets: characters, bytes or items. */
 const lengthOf = (kind: Kind, normalized: string, value: SimpleValue): Option.Option<number> => {
   if (kind === "qname") return Option.none();
-  if (value instanceof Uint8Array || Arr.isArray(value)) return Option.some(value.length);
-  return Option.some(Arr.fromIterable(normalized).length);
+  if (value instanceof Uint8Array || Array.isArray(value)) return Option.some(value.length);
+  return Option.some(Array.fromIterable(normalized).length);
 };
 
 /** The total and fraction digits of a decimal lexical form. */
@@ -633,14 +667,14 @@ const lengthTests = (base: SimpleChecker, facets: Facets): ReadonlyArray<FacetTe
       ? []
       : [
           (normalized, value) =>
-            Option.flatMap(lengthOf(base.kind, normalized, value), (n) =>
-              failsWhen(!ok(n, limit), () => `the length ${n} is not ${what} ${limit}`),
+            Option.flatMap(lengthOf(base.kind, normalized, value), (count) =>
+              failsWhen(!ok(count, limit), () => `the length ${count} is not ${what} ${limit}`),
             ),
         ];
   return [
-    ...bound(facets.length, (n, l) => n === l, "exactly"),
-    ...bound(facets.minLength, (n, l) => n >= l, "at least"),
-    ...bound(facets.maxLength, (n, l) => n <= l, "at most"),
+    ...bound(facets.length, (count, length) => count === length, "exactly"),
+    ...bound(facets.minLength, (count, length) => count >= length, "at least"),
+    ...bound(facets.maxLength, (count, length) => count <= length, "at most"),
   ];
 };
 
@@ -669,10 +703,10 @@ const digitTests = (facets: Facets): ReadonlyArray<FacetTest> => {
 };
 
 const rangeBounds = [
-  ["minInclusive", (o: number) => o >= 0, "at least"],
-  ["maxInclusive", (o: number) => o <= 0, "at most"],
-  ["minExclusive", (o: number) => o > 0, "greater than"],
-  ["maxExclusive", (o: number) => o < 0, "less than"],
+  ["minInclusive", (offset: number) => offset >= 0, "at least"],
+  ["maxInclusive", (offset: number) => offset <= 0, "at most"],
+  ["minExclusive", (offset: number) => offset > 0, "greater than"],
+  ["maxExclusive", (offset: number) => offset < 0, "less than"],
 ] as const;
 
 const rangeTests = (
@@ -680,7 +714,7 @@ const rangeTests = (
   facets: Facets,
 ): Result.Result<ReadonlyArray<FacetTest>, string> =>
   Result.all(
-    Arr.flatMap(rangeBounds, ([facet, ok, what]) => {
+    Array.flatMap(rangeBounds, ([facet, ok, what]) => {
       const lexical = facets[facet];
       if (lexical === undefined) return [];
       const test = Result.map(
@@ -702,9 +736,9 @@ const rangeTests = (
 const patternTest = (
   patterns: ReadonlyArray<string> | undefined,
 ): Result.Result<ReadonlyArray<FacetTest>, string> => {
-  if (patterns === undefined || Arr.isReadonlyArrayEmpty(patterns)) return Result.succeed([]);
+  if (patterns === undefined || Array.isReadonlyArrayEmpty(patterns)) return Result.succeed([]);
   return Result.map(
-    Result.all(Arr.map(patterns, compilePattern)),
+    Result.all(Array.map(patterns, compilePattern)),
     (matchers): ReadonlyArray<FacetTest> => [
       (normalized) =>
         failsWhen(
@@ -722,7 +756,7 @@ const enumerationTest = (
   if (enumeration === undefined) return Result.succeed([]);
   // QName values are enumerated in Clark notation, which is what they decode to.
   const decoded = Result.all(
-    Arr.map(enumeration, (lexical) =>
+    Array.map(enumeration, (lexical) =>
       base.kind === "qname"
         ? Result.succeed<SimpleValue>(lexical)
         : decode(base, lexical, noContext),
@@ -733,7 +767,7 @@ const enumerationTest = (
     (values): ReadonlyArray<FacetTest> => [
       (normalized, value) =>
         failsWhen(
-          !values.some((v) => equalValues(v, value)),
+          !values.some((simpleValue) => equalValues(simpleValue, value)),
           () => `${quote(normalized)} is not one of ${enumeration.map(quote).join(", ")}`,
         ),
     ],
@@ -780,7 +814,7 @@ const firstFailure = (
   value: SimpleValue,
   checked: Result.Result<SimpleValue, string>,
 ): Result.Result<SimpleValue, string> =>
-  Arr.reduce(tests, checked, (acc, test) => {
+  Array.reduce(tests, checked, (acc, test) => {
     if (Result.isFailure(acc)) return acc;
     const failed = test(normalized, value);
     return Option.isSome(failed) ? Result.fail(failed.value) : acc;
@@ -788,24 +822,24 @@ const firstFailure = (
 
 /** The checker for a built-in type, if `key` names one. */
 export const builtinChecker = (key: string): Option.Option<SimpleChecker> =>
-  Option.map(builtinOf(key), ([local, b]) => {
+  Option.map(builtinOf(key), ([local, other]) => {
     const atomic: SimpleChecker = {
-      kind: b.kind,
-      whiteSpace: b.whiteSpace,
-      identity: b.identity ?? "none",
+      kind: other.kind,
+      whiteSpace: other.whiteSpace,
+      identity: other.identity ?? "none",
       primitive: primitiveOf(local),
-      check: b.check,
-      compare: b.compare,
+      check: other.check,
+      compare: other.compare,
     };
-    if (b.listOf === undefined) return atomic;
-    const item = builtinOfLocal(b.listOf);
+    if (other.listOf === undefined) return atomic;
+    const item = builtinOfLocal(other.listOf);
     const list = listOf(item);
     return {
       ...list,
-      check: (s, context) =>
-        Result.flatMap(list.check(s, context), (items) =>
-          Arr.isArray(items) && Arr.isReadonlyArrayEmpty(items)
-            ? Result.fail(`a ${b.listOf}S value needs at least one item`)
+      check: (text, context) =>
+        Result.flatMap(list.check(text, context), (items) =>
+          Array.isArray(items) && Array.isReadonlyArrayEmpty(items)
+            ? Result.fail(`a ${other.listOf}S value needs at least one item`)
             : Result.succeed(items),
         ),
     };
@@ -813,14 +847,14 @@ export const builtinChecker = (key: string): Option.Option<SimpleChecker> =>
 
 /** The (atomic) checker of a built-in type named by local name. */
 const builtinOfLocal = (local: string): SimpleChecker => {
-  const b = builtins[local] ?? builtins["string"];
+  const other = builtins[local] ?? builtins["string"];
   return {
-    kind: b?.kind ?? "string",
-    whiteSpace: b?.whiteSpace ?? "preserve",
-    identity: b?.identity ?? "none",
+    kind: other?.kind ?? "string",
+    whiteSpace: other?.whiteSpace ?? "preserve",
+    identity: other?.identity ?? "none",
     primitive: primitiveOf(builtins[local] === undefined ? "string" : local),
-    check: b?.check ?? anyString,
-    compare: b?.compare ?? incomparable,
+    check: other?.check ?? anyString,
+    compare: other?.compare ?? incomparable,
   };
 };
 
@@ -836,7 +870,7 @@ const primitiveOf = (local: string): string => {
 };
 
 const hex = (bytes: Uint8Array): string =>
-  Arr.map(Arr.fromIterable(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+  Array.map(Array.fromIterable(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** The canonical form of an atomic value, the same for every lexical form of it. */
 const canonical = (value: SimpleValue): string => {
@@ -863,17 +897,19 @@ export const identityKey = (
     const none: Result.Result<string, string> = Result.fail(
       `${quote(raw)} is not valid for any member of the union`,
     );
-    return Arr.reduce(checker.members ?? [], none, (acc, member) =>
+    return Array.reduce(checker.members ?? [], none, (acc, member) =>
       Result.isSuccess(acc) ? acc : identityKey(member, raw, context),
     );
   }
   return Result.flatMap(decode(checker, raw, context), (value) => {
     const item = checker.item;
-    if (checker.kind === "list" && item !== undefined && Arr.isArray(value)) {
+    if (checker.kind === "list" && item !== undefined && Array.isArray(value)) {
       const tokens = normalize(raw, "collapse");
       return Result.map(
         Result.all(
-          Arr.map(tokens === "" ? [] : tokens.split(" "), (t) => identityKey(item, t, context)),
+          Array.map(tokens === "" ? [] : tokens.split(" "), (text) =>
+            identityKey(item, text, context),
+          ),
         ),
         (items) => `list(${items.join("\u0001")})`,
       );

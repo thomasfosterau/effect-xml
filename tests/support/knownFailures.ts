@@ -6,11 +6,11 @@
  * how many tests run, so a fixture that silently stops loading is caught.
  * Nothing here knows about any particular suite.
  */
-import * as Arr from "effect/Array";
-import * as Eq from "effect/Equal";
+import * as Array from "effect/Array";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -44,9 +44,9 @@ export const outcome = (name: Option.Option<string>, failure: Option.Option<stri
 
 /** The names of the tests that failed, but for defects. */
 const failed = (outcomes: ReadonlyArray<Outcome>): ReadonlyArray<string> =>
-  Arr.filterMap(outcomes, (o) =>
-    Option.isSome(o.failure) && Option.isSome(o.name)
-      ? Result.succeed(o.name.value)
+  Array.filterMap(outcomes, (options) =>
+    Option.isSome(options.failure) && Option.isSome(options.name)
+      ? Result.succeed(options.name.value)
       : Result.failVoid,
   );
 
@@ -57,7 +57,7 @@ export const encode = (
 ): string =>
   Schema.encodeSync(KnownFailures)({
     totals,
-    failures: Arr.sort(failed(outcomes), Order.String),
+    failures: Array.sort(failed(outcomes), Order.String),
   });
 
 /**
@@ -70,28 +70,31 @@ export const diff = (
   totals: Readonly<Record<string, number>>,
   outcomes: ReadonlyArray<Outcome>,
 ): ReadonlyArray<string> => {
-  const unsorted = Eq.equals(expected.failures, Arr.sort(expected.failures, Order.String))
+  const unsorted = Equal.equals(expected.failures, Array.sort(expected.failures, Order.String))
     ? []
     : ["the known-failure list is not sorted"];
-  const keys = Arr.sort(Arr.dedupe([...R.keys(expected.totals), ...R.keys(totals)]), Order.String);
+  const keys = Array.sort(
+    Array.dedupe([...Record.keys(expected.totals), ...Record.keys(totals)]),
+    Order.String,
+  );
   const wrongTotals = keys.flatMap((key) => {
     const want = expected.totals[key] ?? 0;
     const got = totals[key] ?? 0;
     return got === want ? [] : [`${key}: ${got} tests ran, the list expects ${want}`];
   });
   const failing = failed(outcomes);
-  const unexpected = Arr.filterMap(outcomes, (o) => {
-    if (Option.isNone(o.failure)) return Result.failVoid;
-    if (Option.isNone(o.name))
-      return Result.succeed(`defect, which can never be listed: ${o.failure.value}`);
-    return Arr.contains(expected.failures, o.name.value)
+  const unexpected = Array.filterMap(outcomes, (options) => {
+    if (Option.isNone(options.failure)) return Result.failVoid;
+    if (Option.isNone(options.name))
+      return Result.succeed(`defect, which can never be listed: ${options.failure.value}`);
+    return Array.contains(expected.failures, options.name.value)
       ? Result.failVoid
-      : Result.succeed(`unexpected failure: ${o.name.value}: ${o.failure.value}`);
+      : Result.succeed(`unexpected failure: ${options.name.value}: ${options.failure.value}`);
   });
-  const fixed = Arr.filterMap(expected.failures, (name) =>
-    Arr.contains(failing, name)
+  const fixed = Array.filterMap(expected.failures, (name) =>
+    Array.contains(failing, name)
       ? Result.failVoid
       : Result.succeed(`listed as a known failure but passes — remove it: ${name}`),
   );
-  return Arr.sort([...unsorted, ...wrongTotals, ...unexpected, ...fixed], Order.String);
+  return Array.sort([...unsorted, ...wrongTotals, ...unexpected, ...fixed], Order.String);
 };

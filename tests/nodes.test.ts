@@ -6,14 +6,14 @@
  */
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as Hash from "effect/Hash";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Html, Sax, Xml } from "../src/index.ts";
@@ -62,7 +62,8 @@ type Instance =
 /** A class the parsers build, constructed (and validated) from its own fields. */
 type InstanceClass = new (fields: Instance) => Instance;
 
-const isInstanceClass = (c: unknown): c is InstanceClass => P.isFunction(c);
+const isInstanceClass = (current: unknown): current is InstanceClass =>
+  Predicate.isFunction(current);
 
 /** The same instance built with `new` (and so by the class's own schema). */
 const rebuild = (node: Instance): Instance => {
@@ -86,13 +87,13 @@ const ownSchemas = [
 ] as const;
 
 /** Each own schema with its type guard, built once. */
-const ownSchemaGuards = Arr.map(ownSchemas, (Class) => ({ Class, is: Schema.is(Class) }));
+const ownSchemaGuards = Array.map(ownSchemas, (Class) => ({ Class, is: Schema.is(Class) }));
 
 /** The schema that encodes `node`. */
 const schemaOf = (node: Instance): Schema.Codec<unknown, unknown> =>
   Option.getOrElse(
     Option.map(
-      Arr.findFirst(ownSchemaGuards, ({ is }): boolean => is(node)),
+      Array.findFirst(ownSchemaGuards, ({ is }): boolean => is(node)),
       ({ Class }) => Class,
     ),
     (): Schema.Codec<unknown, unknown> =>
@@ -104,27 +105,37 @@ const optional = <A>(part: Option.Option<A>): ReadonlyArray<A> => Option.toArray
 
 /** The nodes directly inside `node`: names, attributes, children, declarations. */
 const parts: (node: Instance) => ReadonlyArray<Instance> = Match.type<Instance>().pipe(
-  Match.when(Match.instanceOf(XmlAttribute), (n) => [n.name]),
-  Match.when(Match.instanceOf(XmlElement), (n) => [n.name, ...n.attributes, ...n.children]),
-  Match.when(Match.instanceOf(XmlDocument), (n) => [
-    ...optional(n.declaration),
-    ...optional(n.doctype),
-    ...n.children,
+  Match.when(Match.instanceOf(XmlAttribute), (xmlAttribute) => [xmlAttribute.name]),
+  Match.when(Match.instanceOf(XmlElement), (xmlElement) => [
+    xmlElement.name,
+    ...xmlElement.attributes,
+    ...xmlElement.children,
   ]),
-  Match.when(Match.instanceOf(HtmlElement), (n) => [
-    ...n.attributes,
-    ...n.children,
-    ...optional(n.content),
+  Match.when(Match.instanceOf(XmlDocument), (xmlDocument) => [
+    ...optional(xmlDocument.declaration),
+    ...optional(xmlDocument.doctype),
+    ...xmlDocument.children,
   ]),
-  Match.when(Match.instanceOf(HtmlTemplateContent), (n) => n.children),
-  Match.when(Match.instanceOf(HtmlDocument), (n) => [...optional(n.doctype), ...n.children]),
+  Match.when(Match.instanceOf(HtmlElement), (htmlElement) => [
+    ...htmlElement.attributes,
+    ...htmlElement.children,
+    ...optional(htmlElement.content),
+  ]),
+  Match.when(
+    Match.instanceOf(HtmlTemplateContent),
+    (htmlTemplateContent) => htmlTemplateContent.children,
+  ),
+  Match.when(Match.instanceOf(HtmlDocument), (htmlDocument) => [
+    ...optional(htmlDocument.doctype),
+    ...htmlDocument.children,
+  ]),
   Match.orElse((): ReadonlyArray<Instance> => []),
 );
 
 /** Every node in these trees, without recursion. */
 const everyNode = (roots: ReadonlyArray<Instance>): Array<Instance> =>
-  Arr.unfold(roots, (pending) =>
-    Arr.match(pending, {
+  Array.unfold(roots, (pending) =>
+    Array.match(pending, {
       onEmpty: () => Option.none(),
       onNonEmpty: ([node, ...rest]) => Option.some([node, [...parts(node), ...rest]] as const),
     }),
@@ -140,21 +151,21 @@ const own = (value: Instance) =>
 /** Assert every node in `roots` is indistinguishable from the same node built with `new`; the class names seen. */
 const expectAsConstructed = (roots: ReadonlyArray<Instance>): Array<string> => {
   const nodes = everyNode(roots);
-  Arr.forEach(nodes, (actual) => {
+  Array.forEach(nodes, (actual) => {
     const expected = rebuild(actual);
     expect(Object.getPrototypeOf(actual)).toBe(Object.getPrototypeOf(expected));
     expect(own(actual)).toEqual(own(expected));
     expect(Object.isFrozen(actual)).toBe(Object.isFrozen(expected));
     expect(Object.isExtensible(actual)).toBe(Object.isExtensible(expected));
-    expect(Eq.equals(actual, expected)).toBe(true);
-    expect(Eq.equals(expected, actual)).toBe(true);
+    expect(Equal.equals(actual, expected)).toBe(true);
+    expect(Equal.equals(expected, actual)).toBe(true);
     expect(Hash.hash(actual)).toBe(Hash.hash(expected));
     expect(textOf(actual)).toBe(textOf(expected));
     const schema = schemaOf(actual);
     expect(Schema.is(schema)(actual)).toBe(true);
     expect(Schema.encodeSync(schema)(actual)).toStrictEqual(Schema.encodeSync(schema)(expected));
   });
-  return Arr.dedupe(Arr.map(nodes, (node) => node.constructor.name));
+  return Array.dedupe(Array.map(nodes, (node) => node.constructor.name));
 };
 
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -183,8 +194,8 @@ describe("parsed nodes are indistinguishable from constructed ones", () => {
   it.effect("Xml.parse", () =>
     Effect.gen(function* () {
       const doc = yield* Xml.parse(xml);
-      expect(Arr.sort(expectAsConstructed([doc]), Order.String)).toEqual(
-        Arr.sort(allClasses, Order.String),
+      expect(Array.sort(expectAsConstructed([doc]), Order.String)).toEqual(
+        Array.sort(allClasses, Order.String),
       );
     }),
   );
@@ -231,8 +242,8 @@ describe("parsed nodes are indistinguishable from constructed ones", () => {
   it.effect("Html.parseDocument", () =>
     Effect.gen(function* () {
       const doc = yield* Html.parseDocument(htmlInput);
-      expect(Arr.sort(expectAsConstructed([doc]), Order.String)).toEqual(
-        Arr.sort(htmlClasses, Order.String),
+      expect(Array.sort(expectAsConstructed([doc]), Order.String)).toEqual(
+        Array.sort(htmlClasses, Order.String),
       );
     }),
   );
@@ -261,8 +272,8 @@ describe("parsed nodes are indistinguishable from constructed ones", () => {
   it.effect("Html.toXml", () =>
     Effect.gen(function* () {
       const doc = yield* Html.parseDocument(htmlInput);
-      expect(Arr.sort(expectAsConstructed([Html.toXml(doc)]), Order.String)).toEqual(
-        Arr.sort(
+      expect(Array.sort(expectAsConstructed([Html.toXml(doc)]), Order.String)).toEqual(
+        Array.sort(
           [
             "QName",
             "XmlAttribute",
