@@ -5,6 +5,7 @@
  */
 
 import { defineConfig } from "vite-plus";
+import { pureCalls } from "./scripts/pure-calls.ts";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
@@ -148,6 +149,32 @@ export default defineConfig({
       "effecttsgo/unstable-api-usage": "off",
     },
     overrides: [
+      // Run by Node and Vite themselves, outside any Effect runtime.
+      {
+        files: ["scripts/bundle-budgets.ts", "scripts/pure-calls.ts"],
+        rules: {
+          "effect/avoid-direct-json": "off",
+          "effect/avoid-native-fetch": "off",
+          "effect/avoid-native-object-helpers": "off",
+          "effect/avoid-node-imports": "off",
+          "effect/avoid-process-env": "off",
+          "effect/avoid-sync-fs": "off",
+          "effect/avoid-try-catch": "off",
+          "effect/avoid-untagged-errors": "off",
+          "effect/casting-awareness": "off",
+          "effect/imperative-loops": "off",
+          "effect/no-length-comparison": "off",
+          "effect/no-runtime-typeof": "off",
+          "effect/no-unsafe-dictionary-type": "off",
+          "effect/prefer-array-match": "off",
+          "effect/prefer-effect-is": "off",
+          "effect/prefer-option-over-null": "off",
+          "effect/use-command-executor-service": "off",
+          "effect/use-console-service": "off",
+          "effect/use-filesystem-service": "off",
+          "effect/use-path-service": "off",
+        },
+      },
       // `list` is read only through a destructured pair of nodes, which the
       // rule doesn't follow.
       {
@@ -502,6 +529,7 @@ export default defineConfig({
           "vp run test:unit",
           "vp run build",
           "vp run size",
+          "vp run bundle:budgets",
           "vp run docgen",
           "pnpm audit --audit-level high",
         ],
@@ -562,6 +590,14 @@ export default defineConfig({
         command: 'PATH="$(cd scripts/bin && pwd):$PATH" docgen',
         dependsOn: ["build"],
         cache: { input: cacheInputs, output: ["docs/api/**"] },
+      },
+      // What each public entry costs an app, against bundle-budgets.json:
+      // fails when one outgrows its budget or stops tree-shaking. `-- --write`
+      // resets the budgets to today's sizes plus 10%.
+      "bundle:budgets": {
+        command: "node scripts/bundle-budgets.ts",
+        dependsOn: ["build"],
+        cache: false,
       },
       // The bundle-size budgets: a consumer's `Sax.forEach` and
       // `Xml.parse` bundled from `dist/` with esbuild (bench/size.ts). A CI gate.
@@ -644,6 +680,7 @@ export default defineConfig({
     // modules a program never reaches (`sideEffects: false`): bundled into a
     // chunk per entry, `Sax.forEach` alone carried XQuery and XSD along.
     unbundle: true,
+    plugins: [pureCalls()],
     // Unbundled, an imported constant that rolldown inlines leaves a bare
     // `import "./x.js"` behind, which esbuild warns about in every consumer's
     // build (`ignored-bare-import`); the modules keep their named imports.
