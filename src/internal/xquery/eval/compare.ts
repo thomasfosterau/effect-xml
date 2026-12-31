@@ -8,11 +8,11 @@
  * the implicit one. `deep-equal` walks with an explicit stack, so neither
  * deep trees nor deeply nested arrays use the call stack.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { QName } from "../../../Name.ts";
 import { AtomicValue, atomicString } from "../atomic.ts";
@@ -52,97 +52,154 @@ export const generalToValue = (op: string): ValueOp | undefined =>
   generalOps.find(([general]) => general === op)?.[1];
 
 /** Compare strings by code point: negative, zero or positive. */
-export const compareCodepoints = (a: string, b: string): number => {
-  if (a === b) return 0;
-  const n = Math.min(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    const x = a.charCodeAt(i);
-    const y = b.charCodeAt(i);
+export const compareCodepoints = (left: string, right: string): number => {
+  if (left === right) return 0;
+  const smallest = Math.min(left.length, right.length);
+  for (let index = 0; index < smallest; index++) {
+    const code = left.charCodeAt(index);
+    const yValue = right.charCodeAt(index);
     // UTF-16 order is code point order except that surrogates (U+D800–U+DFFF,
     // the halves of characters above U+FFFF) must sort after U+E000–U+FFFF.
-    if (x !== y) return codepointRank(x) - codepointRank(y);
+    if (code !== yValue) return codepointRank(code) - codepointRank(yValue);
   }
-  return a.length - b.length;
+  return left.length - right.length;
 };
 
 const codepointRank = (unit: number): number =>
   unit >= 0xd800 && unit <= 0xdfff ? unit + 0x2000 : unit >= 0xe000 ? unit - 0x800 : unit;
 
-const floating = (t: AtomicType): boolean => t.primitive === "double" || t.primitive === "float";
+const floating = (atomicType: AtomicType): boolean =>
+  atomicType.primitive === "double" || atomicType.primitive === "float";
 
-const order = <A>(x: A, y: A): number => (x < y ? -1 : x > y ? 1 : 0);
+const order = <A>(left: A, right: A): number => (left < right ? -1 : left > right ? 1 : 0);
 
-const compareFloating = (x: number, y: number): number =>
-  Number.isNaN(x) || Number.isNaN(y) ? Number.NaN : order(x, y);
+const compareFloating = (left: number, right: number): number =>
+  Number.isNaN(left) || Number.isNaN(right) ? Number.NaN : order(left, right);
 
-const compareNumeric = (a: AtomicValue, b: AtomicValue): number => {
-  if (floating(a.type) || floating(b.type)) {
+const compareNumeric = (left: AtomicValue, right: AtomicValue): number => {
+  if (floating(left.type) || floating(right.type)) {
     // Promotion to xs:float (neither is a double) rounds both to single precision.
-    const single = a.type.primitive !== "double" && b.type.primitive !== "double";
-    const x = single ? Math.fround(toNumber(a)) : toNumber(a);
-    const y = single ? Math.fround(toNumber(b)) : toNumber(b);
-    return compareFloating(x, y);
+    const single = left.type.primitive !== "double" && right.type.primitive !== "double";
+    const rounded = single ? Math.fround(toNumber(left)) : toNumber(left);
+    const yValue = single ? Math.fround(toNumber(right)) : toNumber(right);
+    return compareFloating(rounded, yValue);
   }
-  if (P.isBigInt(a.value) && P.isBigInt(b.value)) return order(a.value, b.value);
-  return BigDecimal.Order(toDecimal(a), toDecimal(b));
+  if (Predicate.isBigInt(left.value) && Predicate.isBigInt(right.value))
+    return order(left.value, right.value);
+  return BigDecimal.Order(toDecimal(left), toDecimal(right));
 };
 
-const stringish = (t: AtomicType) => isStringLike(t) || derivesFrom(t, AtomicTypes.anyURI);
+const stringish = (atomicType: AtomicType) =>
+  isStringLike(atomicType) || derivesFrom(atomicType, AtomicTypes.anyURI);
 
-const bytesCompare = (a: Uint8Array, b: Uint8Array): number => {
-  const i = Arr.findFirstIndex(Arr.fromIterable(a), (byte, k) => byte !== b[k]);
-  return Option.match(i, {
-    onNone: () => a.length - b.length,
-    onSome: (k) => (k >= b.length ? 1 : (a[k] ?? 0) - (b[k] ?? 0)),
+const bytesCompare = (left: Uint8Array, right: Uint8Array): number => {
+  const firstIndex = Array.findFirstIndex(
+    Array.fromIterable(left),
+    (byte, index) => byte !== right[index],
+  );
+  return Option.match(firstIndex, {
+    onNone: () => left.length - right.length,
+    onSome: (position) =>
+      position >= right.length ? 1 : (left[position] ?? 0) - (right[position] ?? 0),
   });
 };
 
-const compareDurations = (a: AtomicValue, b: AtomicValue, ordering: boolean, offset?: number) => {
-  const x = durationOf(a);
-  const y = durationOf(b);
-  if (!ordering) return x.months === y.months && BigDecimal.equals(x.seconds, y.seconds) ? 0 : 1;
-  if (a.type === AtomicTypes.yearMonthDuration && b.type === AtomicTypes.yearMonthDuration)
-    return x.months < y.months ? -1 : x.months > y.months ? 1 : 0;
-  if (a.type === AtomicTypes.dayTimeDuration && b.type === AtomicTypes.dayTimeDuration)
-    return BigDecimal.Order(x.seconds, y.seconds);
-  return raise("XPTY0004", `xs:${a.type.name} and xs:${b.type.name} values have no order`, offset);
-};
-
-const compareTemporal = (a: AtomicValue, b: AtomicValue, implicit: number): number => {
-  const [x, y] = [partsOf(a), partsOf(b)];
-  if (Option.isNone(x) || Option.isNone(y))
-    return atomicString(a) === atomicString(b) ? 0 : Number.NaN;
-  const time = (p: typeof x.value) =>
-    a.type.primitive === "time" && p.hour === 24 ? { ...p, hour: 0 } : p;
-  return BigDecimal.Order(
-    timelineSeconds(time(x.value), implicit),
-    timelineSeconds(time(y.value), implicit),
+const compareDurations = (
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
+  ordering: boolean,
+  offset?: number,
+) => {
+  const firstDurationParts = durationOf(firstAtomicValue);
+  const secondDurationParts = durationOf(secondAtomicValue);
+  if (!ordering)
+    return firstDurationParts.months === secondDurationParts.months &&
+      BigDecimal.equals(firstDurationParts.seconds, secondDurationParts.seconds)
+      ? 0
+      : 1;
+  if (
+    firstAtomicValue.type === AtomicTypes.yearMonthDuration &&
+    secondAtomicValue.type === AtomicTypes.yearMonthDuration
+  )
+    return firstDurationParts.months < secondDurationParts.months
+      ? -1
+      : firstDurationParts.months > secondDurationParts.months
+        ? 1
+        : 0;
+  if (
+    firstAtomicValue.type === AtomicTypes.dayTimeDuration &&
+    secondAtomicValue.type === AtomicTypes.dayTimeDuration
+  )
+    return BigDecimal.Order(firstDurationParts.seconds, secondDurationParts.seconds);
+  return raise(
+    "XPTY0004",
+    `xs:${firstAtomicValue.type.name} and xs:${secondAtomicValue.type.name} values have no order`,
+    offset,
   );
 };
 
-const noOrder = (a: AtomicValue, offset?: number): never =>
-  raise("XPTY0004", `xs:${a.type.name} values have no order`, offset);
+const compareTemporal = (
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
+  implicit: number,
+): number => {
+  const [firstOption, secondOption] = [partsOf(firstAtomicValue), partsOf(secondAtomicValue)];
+  if (Option.isNone(firstOption) || Option.isNone(secondOption))
+    return atomicString(firstAtomicValue) === atomicString(secondAtomicValue) ? 0 : Number.NaN;
+  const time = (dateTimeParts: typeof firstOption.value) =>
+    firstAtomicValue.type.primitive === "time" && dateTimeParts.hour === 24
+      ? { ...dateTimeParts, hour: 0 }
+      : dateTimeParts;
+  return BigDecimal.Order(
+    timelineSeconds(time(firstOption.value), implicit),
+    timelineSeconds(time(secondOption.value), implicit),
+  );
+};
 
-const isQNameValue = (v: unknown): v is QName => isQName(v);
+const noOrder = (atomicValue: AtomicValue, offset?: number): never =>
+  raise("XPTY0004", `xs:${atomicValue.type.name} values have no order`, offset);
 
-const incomparable = (a: AtomicValue, b: AtomicValue, offset?: number): never =>
-  raise("XPTY0004", `xs:${a.type.name} and xs:${b.type.name} values cannot be compared`, offset);
+const isQNameValue = (value: unknown): value is QName => isQName(value);
+
+const incomparable = (
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
+  offset?: number,
+): never =>
+  raise(
+    "XPTY0004",
+    `xs:${firstAtomicValue.type.name} and xs:${secondAtomicValue.type.name} values cannot be compared`,
+    offset,
+  );
 
 /** Compare values of the same kind that aren't numbers, strings, durations or dates. */
 const compareOther = (
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   ordering: boolean,
   offset?: number,
 ): number => {
-  const x = a.value;
-  const y = b.value;
-  if (P.isBoolean(x) && P.isBoolean(y)) return Number(x) - Number(y);
-  if (isQNameValue(x) && isQNameValue(y) && a.type.primitive === b.type.primitive)
-    return ordering ? noOrder(a, offset) : uriOf(x) === uriOf(y) && x.local === y.local ? 0 : 1;
-  if (x instanceof Uint8Array && y instanceof Uint8Array && a.type.primitive === b.type.primitive)
-    return bytesCompare(x, y);
-  return incomparable(a, b, offset);
+  const firstValue = firstAtomicValue.value;
+  const secondValue = secondAtomicValue.value;
+  if (Predicate.isBoolean(firstValue) && Predicate.isBoolean(secondValue))
+    return Number(firstValue) - Number(secondValue);
+  if (
+    isQNameValue(firstValue) &&
+    isQNameValue(secondValue) &&
+    firstAtomicValue.type.primitive === secondAtomicValue.type.primitive
+  )
+    return ordering
+      ? noOrder(firstAtomicValue, offset)
+      : uriOf(firstValue) === uriOf(secondValue) && firstValue.local === secondValue.local
+        ? 0
+        : 1;
+  if (
+    firstValue instanceof Uint8Array &&
+    secondValue instanceof Uint8Array &&
+    firstAtomicValue.type.primitive === secondAtomicValue.type.primitive
+  )
+    return bytesCompare(firstValue, secondValue);
+  return incomparable(firstAtomicValue, secondAtomicValue, offset);
 };
 
 /**
@@ -151,26 +208,36 @@ const compareOther = (
  * not just equality: types that only have equality fail with `err:XPTY0004`.
  */
 const compareAtomic = (
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   ordering: boolean,
   implicitTimezone: number,
   offset?: number,
   strings: StringOrder = compareCodepoints,
 ): number => {
-  if (isNumericType(a.type) && isNumericType(b.type)) return compareNumeric(a, b);
-  if (stringish(a.type) && stringish(b.type)) return strings(String(a.value), String(b.value));
-  if (a.type.primitive === "duration" && b.type.primitive === "duration")
-    return compareDurations(a, b, ordering, offset);
-  if (isTemporal(a.type) && a.type.primitive === b.type.primitive) {
+  if (isNumericType(firstAtomicValue.type) && isNumericType(secondAtomicValue.type))
+    return compareNumeric(firstAtomicValue, secondAtomicValue);
+  if (stringish(firstAtomicValue.type) && stringish(secondAtomicValue.type))
+    return strings(String(firstAtomicValue.value), String(secondAtomicValue.value));
+  if (
+    firstAtomicValue.type.primitive === "duration" &&
+    secondAtomicValue.type.primitive === "duration"
+  )
+    return compareDurations(firstAtomicValue, secondAtomicValue, ordering, offset);
+  if (
+    isTemporal(firstAtomicValue.type) &&
+    firstAtomicValue.type.primitive === secondAtomicValue.type.primitive
+  ) {
     if (
       ordering &&
-      ["gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth"].includes(a.type.primitive)
+      ["gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth"].includes(
+        firstAtomicValue.type.primitive,
+      )
     )
-      return noOrder(a, offset);
-    return compareTemporal(a, b, implicitTimezone);
+      return noOrder(firstAtomicValue, offset);
+    return compareTemporal(firstAtomicValue, secondAtomicValue, implicitTimezone);
   }
-  return compareOther(a, b, ordering, offset);
+  return compareOther(firstAtomicValue, secondAtomicValue, ordering, offset);
 };
 
 /** How strings compare under a collation: negative, zero or positive. */
@@ -182,36 +249,46 @@ export type StringOrder = (a: string, b: string) => number;
  * by `strings`; `err:XPTY0004` for values without an order between them.
  */
 export const orderAtomic = (
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   implicitTimezone: number,
   strings: StringOrder = compareCodepoints,
   offset?: number,
-): number => compareAtomic(asString(a), asString(b), true, implicitTimezone, offset, strings);
+): number =>
+  compareAtomic(
+    asString(firstAtomicValue),
+    asString(secondAtomicValue),
+    true,
+    implicitTimezone,
+    offset,
+    strings,
+  );
 
 /** Whether a comparison result satisfies an operator. */
-const holds = (op: ValueOp, c: number): boolean => {
-  if (Number.isNaN(c)) return op === "ne";
+const holds = (op: ValueOp, code: number): boolean => {
+  if (Number.isNaN(code)) return op === "ne";
   const outcomes: Readonly<Record<ValueOp, boolean>> = {
-    eq: c === 0,
-    ne: c !== 0,
-    lt: c < 0,
-    le: c <= 0,
-    gt: c > 0,
-    ge: c >= 0,
+    eq: code === 0,
+    ne: code !== 0,
+    lt: code < 0,
+    le: code <= 0,
+    gt: code > 0,
+    ge: code >= 0,
   };
   return outcomes[op];
 };
 
 /** `xs:untypedAtomic` as a value comparison takes it: as `xs:string`. */
-const asString = (a: AtomicValue): AtomicValue =>
-  a.type === AtomicTypes.untypedAtomic ? AtomicValue.string(String(a.value)) : a;
+const asString = (atomicValue: AtomicValue): AtomicValue =>
+  atomicValue.type === AtomicTypes.untypedAtomic
+    ? AtomicValue.string(String(atomicValue.value))
+    : atomicValue;
 
 /** A value comparison of two atomic values. */
 export const valueCompare = (
   op: ValueOp,
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   implicitTimezone: number,
   offset?: number,
   strings: StringOrder = compareCodepoints,
@@ -219,8 +296,8 @@ export const valueCompare = (
   holds(
     op,
     compareAtomic(
-      asString(a),
-      asString(b),
+      asString(firstAtomicValue),
+      asString(secondAtomicValue),
       op !== "eq" && op !== "ne",
       implicitTimezone,
       offset,
@@ -234,36 +311,49 @@ export const valueCompare = (
  * order between them.
  */
 export const orderCompare = (
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   implicitTimezone: number,
   offset?: number,
   strings: StringOrder = compareCodepoints,
 ): number => {
-  const c = compareAtomic(asString(a), asString(b), true, implicitTimezone, offset, strings);
-  return Number.isNaN(c) ? 0 : c;
+  const compareAtomicValue = compareAtomic(
+    asString(firstAtomicValue),
+    asString(secondAtomicValue),
+    true,
+    implicitTimezone,
+    offset,
+    strings,
+  );
+  return Number.isNaN(compareAtomicValue) ? 0 : compareAtomicValue;
 };
 
 /** The operands of one pair of a general comparison, `xs:untypedAtomic` converted as XPath 3.1 §3.7.2 says. */
 const generalPair = (
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   offset?: number,
 ): readonly [AtomicValue, AtomicValue] => {
-  const ua = a.type === AtomicTypes.untypedAtomic;
-  const ub = b.type === AtomicTypes.untypedAtomic;
-  if (ua && ub) return [asString(a), asString(b)];
-  if (ua) return [convertUntyped(a, b.type, offset), b];
-  if (ub) return [a, convertUntyped(b, a.type, offset)];
-  return [a, b];
+  const ua = firstAtomicValue.type === AtomicTypes.untypedAtomic;
+  const ub = secondAtomicValue.type === AtomicTypes.untypedAtomic;
+  if (ua && ub) return [asString(firstAtomicValue), asString(secondAtomicValue)];
+  if (ua)
+    return [convertUntyped(firstAtomicValue, secondAtomicValue.type, offset), secondAtomicValue];
+  if (ub)
+    return [firstAtomicValue, convertUntyped(secondAtomicValue, firstAtomicValue.type, offset)];
+  return [firstAtomicValue, secondAtomicValue];
 };
 
-const convertUntyped = (u: AtomicValue, other: AtomicType, offset?: number): AtomicValue =>
+const convertUntyped = (
+  atomicValue: AtomicValue,
+  other: AtomicType,
+  offset?: number,
+): AtomicValue =>
   isNumericType(other)
-    ? castAtomic(u, AtomicTypes.double, undefined, offset)
+    ? castAtomic(atomicValue, AtomicTypes.double, undefined, offset)
     : isStringLike(other) || derivesFrom(other, AtomicTypes.anyURI)
-      ? asString(u)
-      : castAtomic(u, other, undefined, offset);
+      ? asString(atomicValue)
+      : castAtomic(atomicValue, other, undefined, offset);
 
 /** A general comparison: true when some pair of the operands' atomized items compares true. */
 export const generalCompare = (
@@ -276,25 +366,32 @@ export const generalCompare = (
 ): boolean => {
   const xs = unwrap(atomize(left), offset);
   const ys = unwrap(atomize(right), offset);
-  return xs.some((x) =>
-    ys.some((y) => {
-      const [a, b] = generalPair(x, y, offset);
+  return xs.some((atomicValue) =>
+    ys.some((other) => {
+      const [firstAtomicValue, secondAtomicValue] = generalPair(atomicValue, other, offset);
       return holds(
         op,
-        compareAtomic(a, b, op !== "eq" && op !== "ne", implicitTimezone, offset, strings),
+        compareAtomic(
+          firstAtomicValue,
+          secondAtomicValue,
+          op !== "eq" && op !== "ne",
+          implicitTimezone,
+          offset,
+          strings,
+        ),
       );
     }),
   );
 };
 
 /** `fn:number` of an atomic value: the value as an `xs:double`, NaN when it has none. */
-export const numberOf = (a: AtomicValue): AtomicValue =>
-  orElse(() => castAtomic(a, AtomicTypes.double), AtomicValue.double(Number.NaN));
+export const numberOf = (atomicValue: AtomicValue): AtomicValue =>
+  orElse(() => castAtomic(atomicValue, AtomicTypes.double), AtomicValue.double(Number.NaN));
 
 /** A sequence's one `xs:boolean`, when it is exactly that. */
-const singleBoolean = (s: Sequence): boolean | undefined => {
-  const [only] = s;
-  return s.length === 1 &&
+const singleBoolean = (sequence: Sequence): boolean | undefined => {
+  const [only] = sequence;
+  return sequence.length === 1 &&
     only !== undefined &&
     isAtomic(only) &&
     derivesFrom(only.type, AtomicTypes.boolean)
@@ -321,21 +418,33 @@ export const generalCompareCompatible = (
   const lb = singleBoolean(left);
   const rb = singleBoolean(right);
   if (lb !== undefined || rb !== undefined) {
-    const a = lb ?? unwrap(effectiveBooleanValue(left), offset);
-    const b = rb ?? unwrap(effectiveBooleanValue(right), offset);
-    return ordering ? holds(op, Number(a) - Number(b)) : holds(op, a === b ? 0 : 1);
+    const currentLb = lb ?? unwrap(effectiveBooleanValue(left), offset);
+    const currentRb = rb ?? unwrap(effectiveBooleanValue(right), offset);
+    return ordering
+      ? holds(op, Number(currentLb) - Number(currentRb))
+      : holds(op, currentLb === currentRb ? 0 : 1);
   }
   const xs = unwrap(atomize(left), offset);
   const ys = unwrap(atomize(right), offset);
   const as = ordering ? xs.map(numberOf) : xs;
   const bs = ordering ? ys.map(numberOf) : ys;
-  return as.some((x) =>
-    bs.some((y) => {
-      const [a, b] =
-        isNumericType(x.type) || isNumericType(y.type)
-          ? [numberOf(x), numberOf(y)]
-          : generalPair(x, y, offset);
-      return holds(op, compareAtomic(a, b, ordering, implicitTimezone, offset, strings));
+  return as.some((atomicValue) =>
+    bs.some((other) => {
+      const [firstAtomicValue, secondAtomicValue] =
+        isNumericType(atomicValue.type) || isNumericType(other.type)
+          ? [numberOf(atomicValue), numberOf(other)]
+          : generalPair(atomicValue, other, offset);
+      return holds(
+        op,
+        compareAtomic(
+          firstAtomicValue,
+          secondAtomicValue,
+          ordering,
+          implicitTimezone,
+          offset,
+          strings,
+        ),
+      );
     }),
   );
 };
@@ -344,25 +453,33 @@ export const generalCompareCompatible = (
 // fn:deep-equal
 // -----------------------------------------------------------------------------
 
-const isNaNValue = (v: AtomicValue): boolean => P.isNumber(v.value) && Number.isNaN(v.value);
+const isNaNValue = (atomicValue: AtomicValue): boolean =>
+  Predicate.isNumber(atomicValue.value) && Number.isNaN(atomicValue.value);
 
 /** Whether two atomic values are equal as `deep-equal` takes them: NaN equals NaN, incomparable values are unequal. */
 export const atomicDeepEqual = (
-  a: AtomicValue,
-  b: AtomicValue,
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
   implicitTimezone: number,
   strings: StringOrder = compareCodepoints,
 ): boolean => {
-  if (isNaNValue(a) && isNaNValue(b)) return true;
-  const x = asString(a);
-  const y = asString(b);
+  if (isNaNValue(firstAtomicValue) && isNaNValue(secondAtomicValue)) return true;
+  const firstString = asString(firstAtomicValue);
+  const secondString = asString(secondAtomicValue);
   const comparable =
-    (isNumericType(x.type) && isNumericType(y.type)) ||
-    (stringish(x.type) && stringish(y.type)) ||
-    x.type.primitive === y.type.primitive;
+    (isNumericType(firstString.type) && isNumericType(secondString.type)) ||
+    (stringish(firstString.type) && stringish(secondString.type)) ||
+    firstString.type.primitive === secondString.type.primitive;
   if (!comparable) return false;
-  const c = compareAtomic(x, y, false, implicitTimezone, undefined, strings);
-  return c === 0;
+  const compareAtomicValue = compareAtomic(
+    firstString,
+    secondString,
+    false,
+    implicitTimezone,
+    undefined,
+    strings,
+  );
+  return compareAtomicValue === 0;
 };
 
 /**
@@ -371,79 +488,113 @@ export const atomicDeepEqual = (
  * `group by`): numbers by their value as a float, strings by the collation's
  * `bucket` (a form equal strings share), and other values by primitive type.
  */
-export const equalityBucket = (a: AtomicValue, bucket: (s: string) => string): string => {
+export const equalityBucket = (atomicValue: AtomicValue, bucket: (s: string) => string): string => {
   // Equal numbers of any types round to the same float.
-  if (isNumericType(a.type)) return `n:${String(Math.fround(toNumber(a)))}`;
-  if (isStringLike(a.type) || a.type.primitive === "anyURI") return `s:${bucket(String(a.value))}`;
-  return `t:${a.type.primitive}`;
+  if (isNumericType(atomicValue.type)) return `n:${String(Math.fround(toNumber(atomicValue)))}`;
+  if (isStringLike(atomicValue.type) || atomicValue.type.primitive === "anyURI")
+    return `s:${bucket(String(atomicValue.value))}`;
+  return `t:${atomicValue.type.primitive}`;
 };
 
-const nameKey = (n: XdmNode): string =>
-  Option.match(n.name, { onNone: () => "", onSome: (q) => `{${uriOf(q) ?? ""}}${q.local}` });
+const nameKey = (xdmNode: XdmNode): string =>
+  Option.match(xdmNode.name, {
+    onNone: () => "",
+    onSome: (qName) => `{${uriOf(qName) ?? ""}}${qName.local}`,
+  });
 
 /** The children deep-equal compares: elements and text (comments and processing instructions don't count). */
-const significant = (n: XdmNode): Sequence =>
-  n.children.filter((c) => c.kind === "element" || c.kind === "text");
+const significant = (xdmNode: XdmNode): Sequence =>
+  xdmNode.children.filter((child) => child.kind === "element" || child.kind === "text");
 
 /** Whether two nodes match on their own (kind, name, value, attributes); their children are compared separately. */
-const nodeShallowEqual = (a: XdmNode, b: XdmNode, strings: StringOrder): boolean => {
-  if (a.kind !== b.kind || nameKey(a) !== nameKey(b)) return false;
-  if (a.kind === "document") return true;
-  if (a.kind !== "element") return strings(a.stringValue, b.stringValue) === 0;
-  const attrs = (n: XdmNode) =>
-    HashMap.fromIterable(n.attributes.map((at) => [nameKey(at), at.stringValue] as const));
-  const x = attrs(a);
-  const y = attrs(b);
+const nodeShallowEqual = (
+  firstXdmNode: XdmNode,
+  secondXdmNode: XdmNode,
+  strings: StringOrder,
+): boolean => {
+  if (firstXdmNode.kind !== secondXdmNode.kind || nameKey(firstXdmNode) !== nameKey(secondXdmNode))
+    return false;
+  if (firstXdmNode.kind === "document") return true;
+  if (firstXdmNode.kind !== "element")
+    return strings(firstXdmNode.stringValue, secondXdmNode.stringValue) === 0;
+  const attrs = (xdmNode: XdmNode) =>
+    HashMap.fromIterable(xdmNode.attributes.map((at) => [nameKey(at), at.stringValue] as const));
+  const firstHashMap = attrs(firstXdmNode);
+  const secondHashMap = attrs(secondXdmNode);
   return (
-    HashMap.size(x) === HashMap.size(y) &&
-    Arr.every(Arr.fromIterable(x), ([k, v]) =>
-      Option.exists(HashMap.get(y, k), (w) => strings(v, w) === 0),
+    HashMap.size(firstHashMap) === HashMap.size(secondHashMap) &&
+    Array.every(Array.fromIterable(firstHashMap), ([key, value]) =>
+      Option.exists(HashMap.get(secondHashMap, key), (word) => strings(value, word) === 0),
     )
   );
 };
 
 type Pending = Array<readonly [Sequence, Sequence]>;
 
-const nodeStep = (a: Item, b: Item, pending: Pending, strings: StringOrder): boolean => {
-  if (!(isNode(a) && isNode(b) && nodeShallowEqual(a, b, strings))) return false;
-  if (a.kind === "element" || a.kind === "document") pending.push([significant(a), significant(b)]);
+const nodeStep = (
+  firstItem: Item,
+  secondItem: Item,
+  pending: Pending,
+  strings: StringOrder,
+): boolean => {
+  if (!(
+    isNode(firstItem) &&
+    isNode(secondItem) &&
+    nodeShallowEqual(firstItem, secondItem, strings)
+  ))
+    return false;
+  if (firstItem.kind === "element" || firstItem.kind === "document")
+    pending.push([significant(firstItem), significant(secondItem)]);
   return true;
 };
 
-const mapStep = (a: MapItem, b: MapItem, pending: Pending): boolean =>
-  a.size === b.size &&
-  a.toEntries().every(([k, v]) =>
-    Option.match(b.get(k), {
+const mapStep = (firstMapItem: MapItem, secondMapItem: MapItem, pending: Pending): boolean =>
+  firstMapItem.size === secondMapItem.size &&
+  firstMapItem.toEntries().every(([key, value]) =>
+    Option.match(secondMapItem.get(key), {
       onNone: () => false,
-      onSome: (w) => {
-        pending.push([v, w]);
+      onSome: (sequence) => {
+        pending.push([value, sequence]);
         return true;
       },
     }),
   );
 
-const arrayStep = (a: ArrayItem, b: ArrayItem, pending: Pending): boolean => {
-  if (a.size !== b.size) return false;
-  a.members.forEach((m, i) => pending.push([m, b.members[i] ?? []]));
+const arrayStep = (
+  firstArrayItem: ArrayItem,
+  secondArrayItem: ArrayItem,
+  pending: Pending,
+): boolean => {
+  if (firstArrayItem.size !== secondArrayItem.size) return false;
+  firstArrayItem.members.forEach((member, index) =>
+    pending.push([member, secondArrayItem.members[index] ?? []]),
+  );
   return true;
 };
 
-const isMapOrArray = (x: Item): boolean => x instanceof MapItem || x instanceof ArrayItem;
+const isMapOrArray = (item: Item): boolean => item instanceof MapItem || item instanceof ArrayItem;
 
 /** Compare one pair of items, pushing what remains to compare (children, values, members). */
 const itemStep = (
-  a: Item,
-  b: Item,
+  firstItem: Item,
+  secondItem: Item,
   pending: Pending,
   implicitTimezone: number,
   strings: StringOrder,
 ): boolean => {
-  if (isAtomic(a) || isAtomic(b))
-    return isAtomic(a) && isAtomic(b) && atomicDeepEqual(a, b, implicitTimezone, strings);
-  if (isNode(a) || isNode(b)) return nodeStep(a, b, pending, strings);
-  if (a instanceof MapItem && b instanceof MapItem) return mapStep(a, b, pending);
-  if (a instanceof ArrayItem && b instanceof ArrayItem) return arrayStep(a, b, pending);
-  if (isMapOrArray(a) || isMapOrArray(b)) return false;
+  if (isAtomic(firstItem) || isAtomic(secondItem))
+    return (
+      isAtomic(firstItem) &&
+      isAtomic(secondItem) &&
+      atomicDeepEqual(firstItem, secondItem, implicitTimezone, strings)
+    );
+  if (isNode(firstItem) || isNode(secondItem))
+    return nodeStep(firstItem, secondItem, pending, strings);
+  if (firstItem instanceof MapItem && secondItem instanceof MapItem)
+    return mapStep(firstItem, secondItem, pending);
+  if (firstItem instanceof ArrayItem && secondItem instanceof ArrayItem)
+    return arrayStep(firstItem, secondItem, pending);
+  if (isMapOrArray(firstItem) || isMapOrArray(secondItem)) return false;
   return raise("FOTY0015", "deep-equal cannot compare function items");
 };
 
@@ -461,13 +612,15 @@ export const deepEqual = (
     const [xs, ys] = next;
     return (
       xs.length === ys.length &&
-      xs.every((x, i) => itemStep(x, ys[i] ?? x, pending, implicitTimezone, strings))
+      xs.every((item, index) =>
+        itemStep(item, ys[index] ?? item, pending, implicitTimezone, strings),
+      )
     );
   };
   // Each step either fails or consumes one pending pair; the pairs are finite.
   const run = (): boolean => {
     let ok = true;
-    while (ok && Arr.isArrayNonEmpty(pending)) ok = step();
+    while (ok && Array.isArrayNonEmpty(pending)) ok = step();
     return ok;
   };
   return run();

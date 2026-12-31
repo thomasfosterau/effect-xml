@@ -6,7 +6,7 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
@@ -158,7 +158,7 @@ export const generate = Effect.fn("generate")(function* (options: GenerateOption
   const source = yield* Xsd.generate(model, {
     ...Struct.pick(options, ["importFrom"]),
     // No `--root` means every global element, as `Xsd.generate` does without `roots`.
-    ...Arr.match(options.roots ?? [], {
+    ...Array.match(options.roots ?? [], {
       onEmpty: () => ({}),
       onNonEmpty: (roots) => ({ roots }),
     }),
@@ -171,5 +171,6 @@ export const generate = Effect.fn("generate")(function* (options: GenerateOption
   const exists = yield* fs.exists(out);
   const current = exists ? yield* fs.readFileString(out) : undefined;
   if (current !== source) return yield* new StaleOutput({ path: options.out });
+
   return "unchanged" satisfies Outcome;
 });

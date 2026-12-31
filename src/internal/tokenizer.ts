@@ -5,9 +5,9 @@
  * its events; {@link runChunks} hands the events of complete input to a
  * callback, synchronously, for `Sax.forEach` and the tree builders.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Encoding from "../Encoding.ts";
 import { LimitExceeded, MalformedDeclaration, type SaxError } from "../Error.ts";
 import type { Position } from "../Position.ts";
@@ -94,13 +94,13 @@ export class Tokenizer {
   }
 
   /**
-   * Hand the events of the input written so far to `f`, stopping when it
+   * Hand the events of the input written so far to `transform`, stopping when it
    * returns `false`, or after a whole token once `full` returns `true`.
    * Returns whether the lexer ran dry (or failed, setting {@link fault}).
    */
-  run(f: (ev: SaxEvent) => boolean, full?: () => boolean): boolean {
+  run(transform: (ev: SaxEvent) => boolean, full?: () => boolean): boolean {
     if (this.fault !== undefined) return true;
-    this.sink = f;
+    this.sink = transform;
     const dry = this.lexer.pullEach(this.each, full);
     if (dry && !this.ended && this.fault === undefined) {
       this.fault = this.guard.pending(this.lexer) ?? undefined;
@@ -109,12 +109,12 @@ export class Tokenizer {
   }
 
   /** Keep one output; `false` once it is (or has become) a fault, or the sink is full. */
-  private readonly accept = (o: LexOutput): boolean => {
-    if (isFault(o)) {
-      this.fault = o.error;
+  private readonly accept = (lexOutput: LexOutput): boolean => {
+    if (isFault(lexOutput)) {
+      this.fault = lexOutput.error;
       return false;
     }
-    const over = this.guard.event(o);
+    const over = this.guard.event(lexOutput);
     if (over !== null) {
       // Without positions in events, the limit points at the token's start.
       this.fault = this.opts.positions
@@ -126,7 +126,7 @@ export class Tokenizer {
           });
       return false;
     }
-    const ev = convert(o, this.opts);
+    const ev = convert(lexOutput, this.opts);
     return ev === null || this.sink(ev);
   };
 
@@ -139,16 +139,16 @@ export class Tokenizer {
   }
 
   /** Keep a DOCTYPE, unless its internal subset is not well-formed. */
-  private doctype(o: Extract<LexOutput, { _tag: "Doctype" }>): LexOutput {
-    const subset = o.internalSubset;
+  private doctype(doctype: Extract<LexOutput, { _tag: "Doctype" }>): LexOutput {
+    const subset = doctype.internalSubset;
     const error = subset === null ? null : this.subset(subset);
-    if (subset === null || error === null) return o;
+    if (subset === null || error === null) return doctype;
     const found = subset.slice(error.offset, error.offset + 1);
     const fault = new MalformedDeclaration({
       construct: "DOCTYPE internal subset",
       expected: error.expected,
       found: found === "" ? "end of input" : quote(found),
-      position: o.span.start,
+      position: doctype.span.start,
     });
     return { _tag: "Fault", error: fault };
   }
@@ -160,29 +160,31 @@ export class Tokenizer {
     const { dtd, expander } = this;
     if (dtd === undefined || expander === undefined) return this.accept(raw);
     return isEntityReferenceEvent(raw)
-      ? expander.expand(raw).every((o) => this.declared(dtd, o))
+      ? expander.expand(raw).every((lexOutput) => this.declared(dtd, lexOutput))
       : this.declared(dtd, raw);
   };
 
   /** Keep one output, a start tag with the attributes the DTD declares for it. */
-  private declared(dtd: Dtd, o: LexOutput): boolean {
+  private declared(dtd: Dtd, lexOutput: LexOutput): boolean {
     return this.accept(
-      this.defaults && isStartElementEvent(o) ? applyDefaults(dtd, o, this.position) : o,
+      this.defaults && isStartElementEvent(lexOutput)
+        ? applyDefaults(dtd, lexOutput, this.position)
+        : lexOutput,
     );
   }
 }
 
 /**
- * Tokenize complete input synchronously, handing each event to `f` (as
+ * Tokenize complete input synchronously, handing each event to `transform` (as
  * `Sax.tokenize` would emit them for these chunks) until it returns a
- * failure. Returns the first failure, the tokenizer's or `f`'s. With
- * `reuse`, `f` must be done with each event before it returns (see
+ * failure. Returns the first failure, the tokenizer's or `transform`'s. With
+ * `reuse`, `transform` must be done with each event before it returns (see
  * `LexerOptions.reuse`).
  */
 export const runChunks = (
   { chunks, failure: last }: Chunks,
   opts: ResolvedOptions,
-  f: (ev: SaxEvent, position: () => Position) => SaxError | null,
+  transform: (ev: SaxEvent, position: () => Position) => SaxError | null,
   reuse = false,
 ): SaxError | null => {
   // XML, all of it here: read it directly, and with the lexer only from
@@ -196,8 +198,8 @@ export const runChunks = (
     opts.mode === "xml" &&
     (opts.dtd === "ignore" || hasAsciiNames(opts.entities))
   ) {
-    const direct = readDirectly(chunks.join(""), opts, f, reuse);
-    if (direct === null || !P.hasProperty(direct, "stoppedAfter")) return direct;
+    const direct = readDirectly(chunks.join(""), opts, transform, reuse);
+    if (direct === null || !Predicate.hasProperty(direct, "stoppedAfter")) return direct;
     skip = direct.stoppedAfter;
   }
   const tokenizer = new Tokenizer(opts, reuse);
@@ -207,9 +209,9 @@ export const runChunks = (
       skip--;
       return true;
     }
-    return (failure = f(ev, tokenizer.position)) === null;
+    return (failure = transform(ev, tokenizer.position)) === null;
   };
-  const early = Arr.findFirst(chunks, (chunk): Option.Option<SaxError> => {
+  const early = Array.findFirst(chunks, (chunk): Option.Option<SaxError> => {
     if (chunk === "") return Option.none();
     const over = tokenizer.write(chunk);
     if (over !== undefined) return Option.some(over);
@@ -239,7 +241,7 @@ export interface Chunks {
 export const decodeChunks = (input: Uint8Array, options: Encoding.DecodeOptions): Chunks => {
   const decoder = new Encoding.ByteDecoder(options);
   const first = decoder.write(input);
-  if (!P.isString(first)) return { chunks: [], failure: first };
+  if (!Predicate.isString(first)) return { chunks: [], failure: first };
   const rest = decoder.end();
-  return P.isString(rest) ? { chunks: [first, rest] } : { chunks: [first], failure: rest };
+  return Predicate.isString(rest) ? { chunks: [first, rest] } : { chunks: [first], failure: rest };
 };

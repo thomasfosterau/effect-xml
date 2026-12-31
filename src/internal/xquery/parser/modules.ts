@@ -8,7 +8,7 @@
  * namespace as opaque (its names are not checked statically; the evaluator
  * resolves them across every loaded module).
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -40,9 +40,12 @@ export interface UnresolvedImport {
 
 /** The module imports of a module's prolog. */
 export const importsOf = (module: ModuleT): ReadonlyArray<UnresolvedImport & { offset: number }> =>
-  Module.$match(module, { Main: (m) => m.prolog, Library: (l) => l.prolog }).flatMap((d) =>
-    Decl.$is("ModuleImport")(d) && d.uri !== ""
-      ? [{ uri: normalizeUri(d.uri), at: d.at, offset: d.offset }]
+  Module.$match(module, {
+    Main: (main) => main.prolog,
+    Library: (library) => library.prolog,
+  }).flatMap((data) =>
+    Decl.$is("ModuleImport")(data) && data.uri !== ""
+      ? [{ uri: normalizeUri(data.uri), at: data.at, offset: data.offset }]
       : [],
   );
 
@@ -52,10 +55,10 @@ interface Loaded {
 }
 
 const mergeExports = (modules: ReadonlyArray<LibraryModule>): ModuleExports => {
-  const all = modules.map((m) => exportsOf(m.module, m.context));
+  const all = modules.map((module) => exportsOf(module.module, module.context));
   return {
-    functions: all.flatMap((e) => e.functions),
-    variables: all.flatMap((e) => e.variables),
+    functions: all.flatMap((moduleExports) => moduleExports.functions),
+    variables: all.flatMap((moduleExports) => moduleExports.variables),
   };
 };
 
@@ -74,7 +77,7 @@ const load = (
   loaded: Loaded,
 ): Result.Result<HashMap.HashMap<string, ModuleExports>, StaticError> => {
   const sources = options.modules;
-  return Arr.reduce(importsOf(module), none, (acc, imp) =>
+  return Array.reduce(importsOf(module), none, (acc, imp) =>
     Result.flatMap(acc, (visible) => {
       const known = Option.getOrUndefined(HashMap.get(loaded.modules, imp.uri));
       if (known === "loading") return Result.succeed(visible);
@@ -84,7 +87,7 @@ const load = (
       // A namespace with no module is left out: analysing the import reports `XQST0059`,
       // in its turn among the prolog's errors.
       const found = sources[imp.uri];
-      if (found === undefined || Arr.isReadonlyArrayEmpty(found)) return Result.succeed(visible);
+      if (found === undefined || Array.isReadonlyArrayEmpty(found)) return Result.succeed(visible);
       loaded.modules = HashMap.set(loaded.modules, imp.uri, "loading");
       const libraries = Result.all(
         found.map((source) =>
@@ -102,8 +105,10 @@ const load = (
             return Result.flatMap(load(parsed, base, loaded), (exports) => {
               // Imports of modules still loading (a cycle) are opaque to this one.
               const cyclic = importsOf(parsed)
-                .map((i) => i.uri)
-                .filter((u) => Option.contains(HashMap.get(loaded.modules, u), "loading" as const));
+                .map((item) => item.uri)
+                .filter((url) =>
+                  Option.contains(HashMap.get(loaded.modules, url), "loading" as const),
+                );
               const own: StaticOptions = {
                 ...base,
                 opaqueNamespaces: [...(base.opaqueNamespaces ?? []), ...cyclic],
@@ -116,9 +121,9 @@ const load = (
         ),
       );
       return Result.map(libraries, (all) => {
-        const ms = Arr.getSomes(all);
+        const ms = Array.getSomes(all);
         loaded.modules = HashMap.set(loaded.modules, imp.uri, ms);
-        return Arr.isReadonlyArrayEmpty(ms)
+        return Array.isReadonlyArrayEmpty(ms)
           ? visible
           : HashMap.set(visible, imp.uri, mergeExports(ms));
       });
@@ -141,8 +146,8 @@ export const loadImports = (
   const loaded: Loaded = { modules: HashMap.empty() };
   return Result.map(load(module, options, loaded), (visible) => ({
     visible,
-    libraries: Array.from(HashMap.values(loaded.modules)).flatMap((v) =>
-      v === "loading" ? [] : v,
+    libraries: globalThis.Array.from(HashMap.values(loaded.modules)).flatMap((value) =>
+      value === "loading" ? [] : value,
     ),
     unresolved:
       options.modules === undefined ? importsOf(module).map(({ uri, at }) => ({ uri, at })) : [],

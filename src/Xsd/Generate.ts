@@ -4,14 +4,14 @@
  * decodes through its element's schema (with a stream, named in `streams`,
  * per child of the root element that can occur more than once).
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as HashSet from "effect/HashSet";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
@@ -49,24 +49,26 @@ const reserved: ReadonlyArray<string> =
   );
 
 const words = (name: string): ReadonlyArray<string> =>
-  Arr.filter(name.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/), (w) => w !== "");
+  Array.filter(name.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/), (part) => part !== "");
 
 const pascal = (name: string): string => {
-  const out = Arr.map(words(name), (w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
+  const out = Array.map(words(name), (word) => word.charAt(0).toUpperCase() + word.slice(1)).join(
+    "",
+  );
   return out === "" || /^\d/.test(out) ? `T${out}` : out;
 };
 
 const camel = (name: string): string => {
-  const p = pascal(name);
-  const out = p.charAt(0).toLowerCase() + p.slice(1);
+  const pascalText = pascal(name);
+  const out = pascalText.charAt(0).toLowerCase() + pascalText.slice(1);
   return reserved.includes(out) ? `${out}_` : out;
 };
 
 /** The first of `name`, `name2`, `name3`, … not in `taken`. */
-const fresh = (taken: ReadonlyArray<string>, name: string, n = 1): string => {
-  const candidate = n === 1 ? name : `${name}${n}`;
+const fresh = (taken: ReadonlyArray<string>, name: string, count = 1): string => {
+  const candidate = count === 1 ? name : `${name}${count}`;
   return taken.includes(candidate) || reserved.includes(candidate)
-    ? fresh(taken, name, n + 1)
+    ? fresh(taken, name, count + 1)
     : candidate;
 };
 
@@ -93,12 +95,12 @@ const moduleBindings = [
 const uniquely = (
   wanted: ReadonlyArray<readonly [string, string]>,
 ): ReadonlyArray<readonly [string, string]> =>
-  Arr.reduce(wanted, Arr.empty<readonly [string, string]>(), (out, [key, name]) => [
+  Array.reduce(wanted, Array.empty<readonly [string, string]>(), (out, [key, name]) => [
     ...out,
     [
       key,
       fresh(
-        Arr.map(out, ([, n]) => n),
+        Array.map(out, ([, text]) => text),
         name,
       ),
     ] as const,
@@ -106,28 +108,30 @@ const uniquely = (
 
 /** The TypeScript names given to the schema's types. */
 const nameTypes = (model: Model): Readonly<Record<string, string>> => {
-  const named = Arr.filter(R.keys(model.types), (k) => !k.startsWith("#"));
+  const named = Array.filter(Record.keys(model.types), (key) => !key.startsWith("#"));
   // Anonymous complex types are named after the first element that has them, global ones first.
-  const elements = R.toEntries(model.elements);
+  const elements = Record.toEntries(model.elements);
   const ordered = [
-    ...Arr.filter(elements, ([k]) => !k.startsWith("#")),
-    ...Arr.filter(elements, ([k]) => k.startsWith("#")),
+    ...Array.filter(elements, ([key]) => !key.startsWith("#")),
+    ...Array.filter(elements, ([key]) => key.startsWith("#")),
   ];
-  const anonymous = Arr.dedupeWith(
-    Arr.filter(
+  const anonymous = Array.dedupeWith(
+    Array.filter(
       ordered,
       ([, decl]) =>
         decl.type.startsWith("#") &&
-        Option.exists(typeOf(model, decl.type), (t) => P.isTagged(t, "ComplexType")),
+        Option.exists(typeOf(model, decl.type), (typeDefinition) =>
+          Predicate.isTagged(typeDefinition, "ComplexType"),
+        ),
     ),
-    ([, a], [, b]) => a.type === b.type,
+    ([, first], [, second]) => first.type === second.type,
   );
-  return R.fromEntries(
-    Arr.drop(
+  return Record.fromEntries(
+    Array.drop(
       uniquely([
-        ...Arr.map(moduleBindings, (n) => [n, n] as const),
-        ...Arr.map(named, (k) => [k, pascal(localOf(k))] as const),
-        ...Arr.map(anonymous, ([, decl]) => [decl.type, pascal(localOf(decl.name))] as const),
+        ...Array.map(moduleBindings, (moduleBinding) => [moduleBinding, moduleBinding] as const),
+        ...Array.map(named, (key) => [key, pascal(localOf(key))] as const),
+        ...Array.map(anonymous, ([, decl]) => [decl.type, pascal(localOf(decl.name))] as const),
       ]),
       moduleBindings.length,
     ),
@@ -146,16 +150,17 @@ const literals: Literals = {
   temporal: quoted,
   duration: quoted,
   qname: quoted,
-  number: (v) => (/^[+-]?\d+(\.\d+)?$/.test(v) ? Option.some(String(Number(v))) : Option.none()),
-  integer: (v) =>
-    /^[+-]?\d+$/.test(v) ? Option.some(`${BigInt(v.replace(/^\+/, ""))}n`) : Option.none(),
-  boolean: (v) => Option.some(v === "true" || v === "1" ? "true" : "false"),
+  number: (value) =>
+    /^[+-]?\d+(\.\d+)?$/.test(value) ? Option.some(String(Number(value))) : Option.none(),
+  integer: (value) =>
+    /^[+-]?\d+$/.test(value) ? Option.some(`${BigInt(value.replace(/^\+/, ""))}n`) : Option.none(),
+  boolean: (value) => Option.some(value === "true" || value === "1" ? "true" : "false"),
 };
 
 /** A literal of a simple type's value, if an enumerated lexical form can be written as one. */
 const literal = (checker: SimpleChecker, lexical: string): Option.Option<string> =>
   Option.flatMap(
-    R.get<string, (normalized: string) => Option.Option<string>>(literals, checker.kind),
+    Record.get<string, (normalized: string) => Option.Option<string>>(literals, checker.kind),
     (write) => write(normalize(lexical, checker.whiteSpace)),
   );
 
@@ -180,9 +185,9 @@ const kindCode: KindCode = {
 /** A simple type's value space, which its TypeScript type and its schema are written from. */
 type Space = Data.TaggedEnum<{
   Atom: { readonly kind: string };
-  Literals: { readonly values: Arr.NonEmptyReadonlyArray<string> };
+  Literals: { readonly values: Array.NonEmptyReadonlyArray<string> };
   List: { readonly item: Space };
-  Union: { readonly members: Arr.NonEmptyReadonlyArray<Space> };
+  Union: { readonly members: Array.NonEmptyReadonlyArray<Space> };
 }>;
 
 const Space = Data.taggedEnum<Space>();
@@ -190,18 +195,18 @@ const Space = Data.taggedEnum<Space>();
 /** A simple type's value space. */
 const spaceOf = (checker: SimpleChecker): Space => {
   const enumerated = Option.flatMap(Option.fromNullishOr(checker.enumeration), (values) =>
-    Option.all(Arr.map(values, (v) => literal(checker, v))),
+    Option.all(Array.map(values, (value) => literal(checker, value))),
   );
-  if (Option.isSome(enumerated) && Arr.isReadonlyArrayNonEmpty(enumerated.value))
-    return Space.Literals({ values: Arr.dedupe(enumerated.value) });
+  if (Option.isSome(enumerated) && Array.isReadonlyArrayNonEmpty(enumerated.value))
+    return Space.Literals({ values: Array.dedupe(enumerated.value) });
   if (checker.kind === "list")
     return Space.List({
       item: checker.item === undefined ? Space.Atom({ kind: "string" }) : spaceOf(checker.item),
     });
   const members = checker.members ?? [];
   if (checker.kind === "union")
-    return Arr.isReadonlyArrayNonEmpty(members)
-      ? Space.Union({ members: Arr.map(members, spaceOf) })
+    return Array.isReadonlyArrayNonEmpty(members)
+      ? Space.Union({ members: Array.map(members, spaceOf) })
       : Space.Atom({ kind: "string" });
   // Integers that fit a `number` (`int`, `short`, …) are checked as integers.
   return Space.Atom({
@@ -216,7 +221,7 @@ const spaceTs: (space: Space) => string = Space.$match({
   Atom: ({ kind }) => kindCode[kind]?.[0] ?? "string",
   Literals: ({ values }) => values.join(" | "),
   List: ({ item }) => `ReadonlyArray<${wrap(spaceTs(item))}>`,
-  Union: ({ members }) => Arr.dedupe(Arr.map(members, spaceTs)).join(" | "),
+  Union: ({ members }) => Array.dedupe(Array.map(members, spaceTs)).join(" | "),
 });
 
 const literalsSchema = (values: ReadonlyArray<string>): string =>
@@ -226,7 +231,7 @@ const literalsSchema = (values: ReadonlyArray<string>): string =>
 
 /** A union of schemas, or the one schema when there is only one. */
 const union = (schemas: ReadonlyArray<string>): string => {
-  const distinct = Arr.dedupe(schemas);
+  const distinct = Array.dedupe(schemas);
   return distinct.length === 1 ? distinct.join("") : `Schema.Union([${distinct.join(", ")}])`;
 };
 
@@ -234,9 +239,11 @@ const union = (schemas: ReadonlyArray<string>): string => {
 const unionLiterals = (members: ReadonlyArray<Space>): Option.Option<ReadonlyArray<string>> =>
   Option.map(
     Option.all(
-      Arr.map(members, (m) => (Space.$is("Literals")(m) ? Option.some(m.values) : Option.none())),
+      Array.map(members, (member) =>
+        Space.$is("Literals")(member) ? Option.some(member.values) : Option.none(),
+      ),
     ),
-    (values) => Arr.dedupe(Arr.flatten(values)),
+    (values) => Array.dedupe(Array.flatten(values)),
   );
 
 /** The schema of a value space. */
@@ -246,7 +253,7 @@ const spaceSchema: (space: Space) => string = Space.$match({
   List: ({ item }) => `Schema.Array(${spaceSchema(item)})`,
   Union: ({ members }) =>
     Option.match(unionLiterals(members), {
-      onNone: () => union(Arr.map(members, spaceSchema)),
+      onNone: () => union(Array.map(members, spaceSchema)),
       onSome: literalsSchema,
     }),
 });
@@ -256,7 +263,7 @@ const usesDecimal: (space: Space) => boolean = Space.$match({
   Atom: ({ kind }) => kind === "decimal",
   Literals: () => false,
   List: ({ item }) => usesDecimal(item),
-  Union: ({ members }) => Arr.some(members, usesDecimal),
+  Union: ({ members }) => Array.some(members, usesDecimal),
 });
 
 /** The nodes reachable from `start`, `start` included. */
@@ -267,14 +274,14 @@ const closure =
       frontier: ReadonlyArray<string>,
       seen: HashSet.HashSet<string>,
     ): HashSet.HashSet<string> => {
-      const next = Arr.dedupe(
-        Arr.filter(Arr.flatMap(frontier, edges), (node) => !HashSet.has(seen, node)),
+      const next = Array.dedupe(
+        Array.filter(Array.flatMap(frontier, edges), (node) => !HashSet.has(seen, node)),
       );
-      return Arr.isReadonlyArrayEmpty(next)
+      return Array.isReadonlyArrayEmpty(next)
         ? seen
         : grow(
             next,
-            Arr.reduce(next, seen, (set, node) => HashSet.add(set, node)),
+            Array.reduce(next, seen, (set, node) => HashSet.add(set, node)),
           );
     };
     return grow([start], HashSet.make(start));
@@ -334,7 +341,9 @@ export const generate = (
 ): Effect.Effect<string, XsdSchemaError> =>
   Effect.suspend(() => {
     const runtime = new Runtime(model);
-    const failed = Arr.findFirst(R.keys(model.types), (key) => Result.isFailure(runtime.type(key)));
+    const failed = Array.findFirst(Record.keys(model.types), (key) =>
+      Result.isFailure(runtime.type(key)),
+    );
     if (Option.isSome(failed)) return Effect.as(Effect.fromResult(runtime.type(failed.value)), "");
     return Effect.succeed(write(model, runtime, options));
   });
@@ -350,13 +359,13 @@ interface Alternative {
 
 /** The simple type of a complex type's simple content. */
 const contentType = (def: ComplexType): Option.Option<string> =>
-  P.isTagged(def.content, "Simple") ? Option.some(def.content.type) : Option.none();
+  Predicate.isTagged(def.content, "Simple") ? Option.some(def.content.type) : Option.none();
 
 /** A reference to a type in the same cycle is suspended, as the type may not be declared yet. */
 const reference =
   (cycle: ReadonlyArray<string>) =>
   (alt: Alternative): string =>
-    Option.exists(alt.type, (t) => cycle.includes(t))
+    Option.exists(alt.type, (text) => cycle.includes(text))
       ? `Schema.suspend((): Schema.Codec<${alt.ts}> => ${alt.schema})`
       : alt.schema;
 
@@ -365,7 +374,9 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
   const used = { decimal: false, xml: false, option: false };
 
   const isComplex = (key: string): boolean =>
-    Option.exists(typeOf(model, key), (t) => P.isTagged(t, "ComplexType"));
+    Option.exists(typeOf(model, key), (typeDefinition) =>
+      Predicate.isTagged(typeDefinition, "ComplexType"),
+    );
 
   const spaceAt = (key: string): Space =>
     Option.match(Result.getSuccess(runtime.checker(key)), {
@@ -392,21 +403,27 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
   /** The complex types derived from an element's declared type, which `xsi:type` may name. */
   const derivedOf = (type: string): ReadonlyArray<string> =>
     isComplex(type)
-      ? Arr.filter(
+      ? Array.filter(
           derivedTypes(model, type),
-          (k) =>
-            names[k] !== undefined &&
+          (derivedType) =>
+            names[derivedType] !== undefined &&
             Option.exists(
-              typeOf(model, k),
-              (t) => P.isTagged(t, "ComplexType") && t.abstract !== true,
+              typeOf(model, derivedType),
+              (typeDefinition) =>
+                Predicate.isTagged(typeDefinition, "ComplexType") &&
+                typeDefinition.abstract !== true,
             ),
         )
       : [];
 
   const isAbstract = (type: string): boolean =>
-    Option.exists(typeOf(model, type), (t) => P.isTagged(t, "ComplexType") && t.abstract === true);
+    Option.exists(
+      typeOf(model, type),
+      (typeDefinition) =>
+        Predicate.isTagged(typeDefinition, "ComplexType") && typeDefinition.abstract === true,
+    );
 
-  const variantTs = (k: string): string => `${typeTs(k)} & { readonly $type: ${quote(k)} }`;
+  const variantTs = (key: string): string => `${typeTs(key)} & { readonly $type: ${quote(key)} }`;
 
   /** The type of an element's values: its type, or any named type derived from it, as an `Option` if nillable. */
   const elementTs = (declKey: string): string =>
@@ -415,10 +432,10 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
       onSome: (decl) => {
         const derived = derivedOf(decl.type);
         const alternatives = [
-          ...(isAbstract(decl.type) && Arr.isReadonlyArrayNonEmpty(derived)
+          ...(isAbstract(decl.type) && Array.isReadonlyArrayNonEmpty(derived)
             ? []
             : [typeTs(decl.type)]),
-          ...Arr.map(derived, (k) => `(${variantTs(k)})`),
+          ...Array.map(derived, (key) => `(${variantTs(key)})`),
         ].join(" | ");
         if (decl.nillable !== true) return alternatives;
         used.option = true;
@@ -427,17 +444,17 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
     });
 
   const slotTs = (slot: ElementSlot): string =>
-    Arr.dedupe(Arr.map(slot.elements, elementTs)).join(" | ");
+    Array.dedupe(Array.map(slot.elements, elementTs)).join(" | ");
 
   const membersTs = (layout: Layout, def: ComplexType): ReadonlyArray<string> => {
     if (layout.any) used.xml = true;
     return [
-      ...Arr.map(
+      ...Array.map(
         layout.attributes,
         (slot) =>
           `  /** The attribute ${slot.name}. */\n  readonly ${propertyKey(slot.property)}${slot.always ? "" : "?"}: ${simpleTs(slot.type)};`,
       ),
-      ...Arr.map(layout.elements, (slot) => {
+      ...Array.map(layout.elements, (slot) => {
         const ts = slotTs(slot);
         const doc = `  /** The element${slot.cardinality === "many" ? "s" : ""} ${slot.name}. */\n`;
         return slot.cardinality === "many"
@@ -485,12 +502,12 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
       onSome: (decl) => {
         const derived = derivedOf(decl.type);
         const alternatives: ReadonlyArray<Alternative> = [
-          ...Arr.map(derived, (k) => ({
-            type: Option.some(k),
-            ts: variantTs(k),
-            schema: `Schema.Struct({ ...${typeSchema(k)}.fields, "$type": Schema.Literal(${quote(k)}) })`,
+          ...Array.map(derived, (key) => ({
+            type: Option.some(key),
+            ts: variantTs(key),
+            schema: `Schema.Struct({ ...${typeSchema(key)}.fields, "$type": Schema.Literal(${quote(key)}) })`,
           })),
-          ...(isAbstract(decl.type) && Arr.isReadonlyArrayNonEmpty(derived)
+          ...(isAbstract(decl.type) && Array.isReadonlyArrayNonEmpty(derived)
             ? []
             : [
                 {
@@ -500,7 +517,7 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
                 },
               ]),
         ];
-        const schema = union(Arr.map(alternatives, reference(cycle)));
+        const schema = union(Array.map(alternatives, reference(cycle)));
         return decl.nillable === true ? `Schema.Option(${schema})` : schema;
       },
     });
@@ -518,7 +535,7 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
    */
   const slotSchema = (slot: ElementSlot, cycle: ReadonlyArray<string>): string =>
     union(
-      Arr.map(Arr.sortWith(slot.elements, derivedCount, Order.Number), (declKey) =>
+      Array.map(Array.sortWith(slot.elements, derivedCount, Order.Number), (declKey) =>
         elementSchema(declKey, cycle),
       ),
     );
@@ -530,11 +547,11 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
   ): ReadonlyArray<string> => {
     if (layout.any) used.xml = true;
     return [
-      ...Arr.map(layout.attributes, (slot) => {
+      ...Array.map(layout.attributes, (slot) => {
         const schema = simpleSchema(slot.type);
         return `  /** The attribute ${slot.name}. */\n  ${quote(slot.property)}: ${slot.always ? schema : `Schema.optionalKey(${schema})`},`;
       }),
-      ...Arr.map(layout.elements, (slot) => {
+      ...Array.map(layout.elements, (slot) => {
         const schema = slotSchema(slot, cycle);
         const doc = `  /** The element${slot.cardinality === "many" ? "s" : ""} ${slot.name}. */\n`;
         const field =
@@ -569,14 +586,16 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
   // ---- Declarations ----
 
   const describe = (key: string): string => {
-    const owner = Arr.findFirst(R.values(model.elements), (d) => d.type === key);
+    const owner = Array.findFirst(Record.values(model.elements), (value) => value.type === key);
     return key.startsWith("#")
-      ? `the type of the element ${Option.match(owner, { onNone: () => "", onSome: (d) => d.name })}`
+      ? `the type of the element ${Option.match(owner, { onNone: () => "", onSome: (elementDeclaration) => elementDeclaration.name })}`
       : `the type ${key}`;
   };
 
-  const simpleDeclarations = Arr.filterMap(R.toEntries(names), ([key, name]) =>
-    Option.exists(typeOf(model, key), (t) => P.isTagged(t, "SimpleType"))
+  const simpleDeclarations = Array.filterMap(Record.toEntries(names), ([key, name]) =>
+    Option.exists(typeOf(model, key), (typeDefinition) =>
+      Predicate.isTagged(typeDefinition, "SimpleType"),
+    )
       ? Result.succeed(
           [
             `/** The schema of ${describe(key)}. */`,
@@ -589,58 +608,58 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
   );
 
   /** The complex types to declare, with their layouts. */
-  const complexTypes = Arr.filterMap(R.toEntries(names), ([key]) =>
+  const complexTypes = Array.filterMap(Record.toEntries(names), ([key]) =>
     Option.match(typeOf(model, key), {
       onNone: () => Result.failVoid,
       onSome: (def) =>
-        P.isTagged(def, "ComplexType")
+        Predicate.isTagged(def, "ComplexType")
           ? Result.match(runtime.type(key), {
               onFailure: () => Result.failVoid,
               onSuccess: (rt) =>
-                P.isTagged(rt, "Complex")
+                Predicate.isTagged(rt, "Complex")
                   ? Result.succeed([key, def, rt.layout] as const)
                   : Result.failVoid,
             })
           : Result.failVoid,
     }),
   );
-  const complexKeys = Arr.map(complexTypes, ([key]) => key);
-  const layouts = R.fromEntries(
-    Arr.map(complexTypes, ([key, def, layout]) => [key, [def, layout] as const]),
+  const complexKeys = Array.map(complexTypes, ([key]) => key);
+  const layouts = Record.fromEntries(
+    Array.map(complexTypes, ([key, def, layout]) => [key, [def, layout] as const]),
   );
 
   /** The complex types a complex type's values contain. */
   const references = (key: string): ReadonlyArray<string> =>
-    Option.match(R.get(layouts, key), {
+    Option.match(Record.get(layouts, key), {
       onNone: () => [],
       onSome: ([, layout]) =>
-        Arr.filter(
-          Arr.flatMap(layout.elements, (slot) =>
-            Arr.flatMap(slot.elements, (declKey) =>
+        Array.filter(
+          Array.flatMap(layout.elements, (slot) =>
+            Array.flatMap(slot.elements, (declKey) =>
               Option.match(runtime.element(declKey), {
                 onNone: () => [],
                 onSome: (decl) => [decl.type, ...derivedOf(decl.type)],
               }),
             ),
           ),
-          (k) => R.has(layouts, k),
+          (text) => Record.has(layouts, text),
         ),
     });
 
   const complexDeclaration = (key: string, cycle: ReadonlyArray<string>): string =>
-    Option.match(R.get(layouts, key), {
+    Option.match(Record.get(layouts, key), {
       onNone: () => "",
       onSome: ([def, layout]) => {
         const name = names[key] ?? "";
         const fields = membersSchema(layout, def, cycle);
-        const schema = Arr.isReadonlyArrayEmpty(fields)
+        const schema = Array.isReadonlyArrayEmpty(fields)
           ? `Schema.Struct({})`
           : `Schema.Struct({\n${fields.join("\n")}\n})`;
         const constant = [
           `/** The schema of ${describe(key)}. */`,
           `export const ${name} = ${schema};`,
         ];
-        if (!Arr.isReadonlyArrayNonEmpty(cycle))
+        if (!Array.isReadonlyArrayNonEmpty(cycle))
           return [
             ...constant,
             `/** The values of ${describe(key)}. */`,
@@ -650,7 +669,7 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
         const body = membersTs(layout, def);
         return [
           `/** The values of ${describe(key)}. */`,
-          Arr.isReadonlyArrayEmpty(body)
+          Array.isReadonlyArrayEmpty(body)
             ? `export type ${name} = Record<never, never>;`
             : `export type ${name} = {\n${body.join("\n")}\n};`,
           ...constant,
@@ -662,20 +681,29 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
   // type it reaches that doesn't reach it back. A type in a cycle (one some
   // type it references reaches back) is written out, and its references into
   // the cycle suspended.
-  const edges = R.fromEntries(Arr.map(complexKeys, (k) => [k, references(k)] as const));
-  const reach = R.fromEntries(
-    Arr.map(complexKeys, (k) => [k, closure((n) => edges[n] ?? [])(k)] as const),
+  const edges = Record.fromEntries(
+    Array.map(complexKeys, (complexKey) => [complexKey, references(complexKey)] as const),
+  );
+  const reach = Record.fromEntries(
+    Array.map(
+      complexKeys,
+      (complexKey) => [complexKey, closure((name) => edges[name] ?? [])(complexKey)] as const,
+    ),
   );
   const reaches = (from: string, to: string): boolean =>
-    Option.exists(R.get(reach, from), (set) => HashSet.has(set, to));
+    Option.exists(Record.get(reach, from), (set) => HashSet.has(set, to));
   const cycleOf = (key: string): ReadonlyArray<string> =>
-    Arr.some(edges[key] ?? [], (k) => reaches(k, key))
-      ? Arr.filter(complexKeys, (k) => reaches(key, k) && reaches(k, key))
+    Array.some(edges[key] ?? [], (text) => reaches(text, key))
+      ? Array.filter(
+          complexKeys,
+          (complexKey) => reaches(key, complexKey) && reaches(complexKey, key),
+        )
       : [];
-  const complexDeclarations = Arr.map(
-    Arr.sortWith(
+  const complexDeclarations = Array.map(
+    Array.sortWith(
       complexKeys,
-      (k) => Option.match(R.get(reach, k), { onNone: () => 0, onSome: HashSet.size }),
+      (complexKey) =>
+        Option.match(Record.get(reach, complexKey), { onNone: () => 0, onSome: HashSet.size }),
       Order.Number,
     ),
     (key) => complexDeclaration(key, cycleOf(key)),
@@ -683,15 +711,16 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
 
   // ---- Parsers ----
 
-  const roots = options?.roots ?? Arr.filter(R.keys(model.elements), (k) => !k.startsWith("#"));
-  const rootDecls = Arr.filter(roots, (key) =>
+  const roots =
+    options?.roots ?? Array.filter(Record.keys(model.elements), (key) => !key.startsWith("#"));
+  const rootDecls = Array.filter(roots, (key) =>
     Option.exists(runtime.element(key), (decl) => decl.abstract !== true),
   );
   // The module's own bindings come first, so no parser can take their names.
-  const parserNames = Arr.drop(
+  const parserNames = Array.drop(
     uniquely([
-      ...Arr.map(moduleBindings, (n) => [n, n] as const),
-      ...Arr.map(rootDecls, (key) => [key, camel(localOf(key))] as const),
+      ...Array.map(moduleBindings, (moduleBinding) => [moduleBinding, moduleBinding] as const),
+      ...Array.map(rootDecls, (key) => [key, camel(localOf(key))] as const),
     ]),
     moduleBindings.length,
   );
@@ -700,18 +729,18 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
     Option.match(runtime.element(key), {
       onNone: () => [],
       onSome: (decl) =>
-        Option.match(R.get(layouts, decl.type), {
+        Option.match(Record.get(layouts, decl.type), {
           onNone: () => [],
           onSome: ([, layout]) =>
-            Arr.filter(layout.elements, (slot) => slot.cardinality === "many"),
+            Array.filter(layout.elements, (slot) => slot.cardinality === "many"),
         }),
     });
-  const parsers = Arr.map(parserNames, ([key, name]) => {
+  const parsers = Array.map(parserNames, ([key, name]) => {
     const doc = `/** A parser for documents whose root is <${localOf(key)}> (${key}). */`;
     const head = `export const ${name} = Xsd.parser(model, ${quote(key)}, ${elementSchema(key, [])}`;
     const slots = repeated(key);
-    if (Arr.isReadonlyArrayEmpty(slots)) return `${doc}\n${head});`;
-    const children = Arr.map(
+    if (Array.isReadonlyArrayEmpty(slots)) return `${doc}\n${head});`;
+    const children = Array.map(
       slots,
       (slot) =>
         `  /** Streams the <${localOf(slot.name)}> children (${slot.name}). */\n  ${propertyKey(slot.property)}: { element: ${quote(slot.name)}, schema: ${slotSchema(slot, [])} },`,
@@ -728,7 +757,7 @@ const write = (model: Model, runtime: Runtime, options?: GenerateOptions): strin
   const imports = [
     ...(used.decimal ? [`import type * as BigDecimal from "effect/BigDecimal";`] : []),
     ...(used.option ? [`import type * as Option from "effect/Option";`] : []),
-    ...(Arr.some([...declarations, ...parsers], (c) => c.includes("Schema."))
+    ...(Array.some([...declarations, ...parsers], (character) => character.includes("Schema."))
       ? [`import * as Schema from "effect/Schema";`]
       : []),
     `import { ${used.xml ? "Xml, " : ""}Xsd } from ${quote(library)};`,

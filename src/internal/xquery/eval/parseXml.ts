@@ -44,8 +44,8 @@ const parse = (
   limits: Partial<Limits>,
   dtd: "ignore" | "internal",
 ): Result.Result<XmlDocument, XQueryError> =>
-  Result.mapError(buildStrictly({ chunks: [text] }, { limits, dtd }), (e) =>
-    notWellFormed(e.message),
+  Result.mapError(buildStrictly({ chunks: [text] }, { limits, dtd }), (saxError) =>
+    notWellFormed(saxError.message),
   );
 
 /** The parser of an evaluation with these limits, that treats a document's internal DTD subset as `dtd` says. */

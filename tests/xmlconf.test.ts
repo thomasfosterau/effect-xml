@@ -23,7 +23,7 @@
  */
 import { expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -56,66 +56,73 @@ interface Check {
 const quote = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
 const check = (
-  t: XmlconfTest,
+  target: XmlconfTest,
   count: Option.Option<Count>,
   passed: boolean,
   failure: string,
 ): Check => ({
   count,
-  name: Option.map(count, (c) => `${c}: ${t.id}`),
+  name: Option.map(count, (current) => `${current}: ${target.id}`),
   passed,
   failure,
 });
 
 /** Parse one test's document and check the outcome against its type. */
-const run = Effect.fnUntraced(function* (t: XmlconfTest, options: Xml.ParseOptions) {
-  const bytes = yield* Fixtures.readBytes(FIXTURES, t.uri);
+const run = Effect.fnUntraced(function* (target: XmlconfTest, options: Xml.ParseOptions) {
+  const bytes = yield* Fixtures.readBytes(FIXTURES, target.uri);
   const exit = yield* Effect.exit(
-    Xml.parseBytes(bytes, { ...options, ...maybe("namespaces", t.namespaces) }),
+    Xml.parseBytes(bytes, { ...options, ...maybe("namespaces", target.namespaces) }),
   );
   // A defect (thrown, not a typed failure) never counts as a pass.
   if (Exit.isFailure(exit) && !Cause.hasFails(exit.cause))
     return [
       check(
-        t,
+        target,
         Option.none(),
         false,
-        `${t.id} (${t.type}): threw ${String(Cause.squash(exit.cause))}`,
+        `${target.id} (${target.type}): threw ${String(Cause.squash(exit.cause))}`,
       ),
     ];
-  if (t.type === "not-wf")
+  if (target.type === "not-wf")
     return [
       check(
-        t,
+        target,
         Option.some("not-wf"),
         Exit.isFailure(exit),
-        `${t.id} (not-wf): parsed — ${t.description}`,
+        `${target.id} (not-wf): parsed — ${target.description}`,
       ),
     ];
-  const key: Count = t.type === "valid" ? "valid" : "invalid";
+  const key: Count = target.type === "valid" ? "valid" : "invalid";
   if (Exit.isFailure(exit)) {
     const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
     return [
-      check(t, Option.some(key), false, `${t.id} (${t.type}): ${error?.message ?? String(error)}`),
+      check(
+        target,
+        Option.some(key),
+        false,
+        `${target.id} (${target.type}): ${error?.message ?? String(error)}`,
+      ),
     ];
   }
-  if (t.output === undefined) return [check(t, Option.some(key), true, "")];
-  const expected = yield* Fixtures.readText(FIXTURES, t.output);
+  if (target.output === undefined) return [check(target, Option.some(key), true, "")];
+  const expected = yield* Fixtures.readText(FIXTURES, target.output);
+
   const got = canonical(exit.value);
   return [
-    check(t, Option.some(key), true, ""),
+    check(target, Option.some(key), true, ""),
     check(
-      t,
+      target,
       Option.some("output"),
       got === expected,
-      `${t.id} (output): ${quote(got)} ≠ ${quote(expected)}`,
+      `${target.id} (output): ${quote(got)} ≠ ${quote(expected)}`,
     ),
   ];
 });
 
 const tally = (checks: ReadonlyArray<Check>, passing: boolean): Record<Count, number> => {
   const counted = (key: Count) =>
-    checks.filter((c) => Option.contains(c.count, key) && (!passing || c.passed)).length;
+    checks.filter((current) => Option.contains(current.count, key) && (!passing || current.passed))
+      .length;
   return {
     "not-wf": counted("not-wf"),
     valid: counted("valid"),
@@ -141,13 +148,15 @@ layer(Fixtures.layer, { excludeTestServices: true })("W3C XML conformance", (it)
         );
         const checks = yield* readManifest(FIXTURES).pipe(
           Effect.flatMap((tests) =>
-            Effect.forEach(tests, (t) => run(t, options), { concurrency: 8 }),
+            Effect.forEach(tests, (test) => run(test, options), { concurrency: 8 }),
           ),
-          Effect.map(Arr.flatten),
+          Effect.map(Array.flatten),
         );
         const passed = tally(checks, true);
         const totals = tally(checks, false);
-        const failures = checks.filter((c) => !c.passed).map((c) => c.failure);
+        const failures = checks
+          .filter((current) => !current.passed)
+          .map((current) => current.failure);
         if (yield* reportRequested("XMLCONF_REPORT")) yield* Console.log(failures.join("\n"));
         yield* Console.log(
           `xmlconf (${name}): not-wf ${passed["not-wf"]}/${totals["not-wf"]}, valid ${passed.valid}/${totals.valid}, ` +
@@ -156,8 +165,11 @@ layer(Fixtures.layer, { excludeTestServices: true })("W3C XML conformance", (it)
         const problems = KnownFailures.diff(
           known,
           totals,
-          checks.map((c) =>
-            KnownFailures.outcome(c.name, c.passed ? Option.none() : Option.some(c.failure)),
+          checks.map((current) =>
+            KnownFailures.outcome(
+              current.name,
+              current.passed ? Option.none() : Option.some(current.failure),
+            ),
           ),
         );
         expect(problems).toEqual([]);

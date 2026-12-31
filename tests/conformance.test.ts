@@ -13,14 +13,14 @@
 /// <reference types="vite-plus/client" />
 import { describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { Html } from "../src/index.ts";
 import * as Option from "effect/Option";
@@ -48,12 +48,12 @@ interface Fixture {
 }
 
 /** The fixture files in name order. */
-const FILES: ReadonlyArray<Fixture> = Arr.sort(
-  Arr.map(R.toEntries(SOURCES), ([path, content]): Fixture => ({
+const FILES: ReadonlyArray<Fixture> = Array.sort(
+  Array.map(Record.toEntries(SOURCES), ([path, content]): Fixture => ({
     file: path.replace(/^.*\//, "").replace(/\.dat$/, ""),
     content,
   })),
-  Order.mapInput(Order.String, (f: Fixture) => f.file),
+  Order.mapInput(Order.String, (fixture: Fixture) => fixture.file),
 );
 
 // Observed pass count over the runnable (supported-feature) subset.
@@ -69,27 +69,30 @@ const runnableTests = (content: string): ReadonlyArray<Html5libTest> => parseDat
  * script flag runs with scripting off), and render the result in html5lib
  * notation.
  */
-const parseCase = (t: Html5libTest): Effect.Effect<string, SaxError> => {
-  const scripting = t.scriptMode === "on";
-  return Option.match(t.fragmentContext, {
-    onNone: () => Html.parseDocument(t.data, { scripting }).pipe(Effect.map(serializeTree)),
+const parseCase = (html5libTest: Html5libTest): Effect.Effect<string, SaxError> => {
+  const scripting = html5libTest.scriptMode === "on";
+  return Option.match(html5libTest.fragmentContext, {
+    onNone: () =>
+      Html.parseDocument(html5libTest.data, { scripting }).pipe(Effect.map(serializeTree)),
     onSome: (context) =>
-      Html.parseDocumentFragment(t.data, { context, scripting }).pipe(
+      Html.parseDocumentFragment(html5libTest.data, { context, scripting }).pipe(
         Effect.map(serializeFragment),
       ),
   });
 };
 
 /** A case's tree converted with `Html.toXml`, in html5lib notation: the same as {@link parseCase}'s. */
-const parseCaseAsXml = (t: Html5libTest): Effect.Effect<readonly [string, string], SaxError> => {
-  const scripting = t.scriptMode === "on";
-  return Option.match(t.fragmentContext, {
+const parseCaseAsXml = (
+  html5libTest: Html5libTest,
+): Effect.Effect<readonly [string, string], SaxError> => {
+  const scripting = html5libTest.scriptMode === "on";
+  return Option.match(html5libTest.fragmentContext, {
     onNone: () =>
-      Html.parseDocument(t.data, { scripting }).pipe(
+      Html.parseDocument(html5libTest.data, { scripting }).pipe(
         Effect.map((doc) => [serializeTree(doc), serializeXmlTree(Html.toXml(doc))] as const),
       ),
     onSome: (context) =>
-      Html.parseDocumentFragment(t.data, { context, scripting }).pipe(
+      Html.parseDocumentFragment(html5libTest.data, { context, scripting }).pipe(
         Effect.map(
           (nodes) => [serializeFragment(nodes), serializeXmlFragment(Html.toXml(nodes))] as const,
         ),
@@ -98,14 +101,14 @@ const parseCaseAsXml = (t: Html5libTest): Effect.Effect<readonly [string, string
 };
 
 /** Our tree for a case in html5lib notation, or `THREW: <message>` when parsing failed. */
-const render = (t: Html5libTest): Effect.Effect<string> =>
+const render = (html5libTest: Html5libTest): Effect.Effect<string> =>
   Effect.map(
-    Effect.exit(parseCase(t)),
+    Effect.exit(parseCase(html5libTest)),
     Exit.match({
       onSuccess: (tree) => tree,
       onFailure: (cause) => {
         const error = Cause.squash(cause);
-        return "THREW: " + (P.isError(error) ? error.message : String(error));
+        return "THREW: " + (Predicate.isError(error) ? error.message : String(error));
       },
     }),
   );
@@ -119,19 +122,22 @@ describe("html5lib tree-construction conformance", () => {
         ({ file, content }) =>
           Effect.gen(function* () {
             const tests = runnableTests(content);
-            const passed = yield* Effect.filter(tests, (t) =>
-              Effect.map(render(t), (tree) => tree === t.document),
+            const passed = yield* Effect.filter(tests, (html5libTest) =>
+              Effect.map(render(html5libTest), (tree) => tree === html5libTest.document),
             );
+
             return { file, runnable: tests.length, passed: passed.length };
           }),
         { concurrency: 1 },
       );
-      const runnable = Arr.reduce(perFile, 0, (n, f) => n + f.runnable);
-      const passed = Arr.reduce(perFile, 0, (n, f) => n + f.passed);
+      const runnable = Array.reduce(perFile, 0, (total, field) => total + field.runnable);
+      const passed = Array.reduce(perFile, 0, (total, field) => total + field.passed);
 
       yield* Console.log(
         `html5lib: ${passed}/${runnable} passed (${((100 * passed) / runnable).toFixed(1)}%)\n` +
-          Arr.map(perFile, (f) => `${f.file}: ${f.passed}/${f.runnable}`).join("\n"),
+          Array.map(perFile, (field) => `${field.file}: ${field.passed}/${field.runnable}`).join(
+            "\n",
+          ),
       );
 
       expect(runnable).toBe(RUNNABLE);
@@ -142,21 +148,21 @@ describe("html5lib tree-construction conformance", () => {
   it.effect("Html.toXml keeps every case's tree", () =>
     Effect.gen(function* () {
       const differing = yield* Effect.filter(
-        Arr.flatMap(FILES, ({ content }) => runnableTests(content)),
-        (t) => Effect.map(parseCaseAsXml(t), ([html, xml]) => html !== xml),
+        Array.flatMap(FILES, ({ content }) => runnableTests(content)),
+        (html5libTest) => Effect.map(parseCaseAsXml(html5libTest), ([html, xml]) => html !== xml),
       );
-      expect(Arr.map(differing, (t) => t.data)).toEqual([]);
+      expect(Array.map(differing, (html5libTest) => html5libTest.data)).toEqual([]);
     }),
   );
 
   it.effect("never throws on any supported case", () =>
     Effect.gen(function* () {
       const failed = yield* Effect.filter(
-        Arr.flatMap(FILES, ({ content }) => runnableTests(content)),
+        Array.flatMap(FILES, ({ content }) => runnableTests(content)),
         // Should always produce a tree, even for malformed input.
-        (t) => Effect.map(Effect.result(parseCase(t)), Result.isFailure),
+        (html5libTest) => Effect.map(Effect.result(parseCase(html5libTest)), Result.isFailure),
       );
-      expect(Arr.map(failed, (t) => t.data)).toEqual([]);
+      expect(Array.map(failed, (html5libTest) => html5libTest.data)).toEqual([]);
     }),
   );
 });

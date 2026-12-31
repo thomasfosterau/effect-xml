@@ -9,11 +9,11 @@
  * `fn:element-with-id` return) and there are no IDREFs: `fn:idref` checks
  * its arguments and returns the empty sequence.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import { isValidNCName } from "../../../../Name.ts";
 import { AtomicValue } from "../../atomic.ts";
 import { isNode, MapItem, stringValue, type Sequence } from "../../item.ts";
@@ -50,15 +50,15 @@ const parsed =
       return result;
     });
     const value = unwrap(got, call.offset);
-    return P.isString(value) ? [] : value;
+    return Predicate.isString(value) ? [] : value;
   };
 
 /** The tokens of `fn:id`'s first argument: whitespace-separated NCNames (any other token matches nothing). */
-const idTokens = (s: Sequence): HashSet.HashSet<string> =>
+const idTokens = (sequence: Sequence): HashSet.HashSet<string> =>
   HashSet.fromIterable(
-    s
+    sequence
       .flatMap((item) => unwrap(stringValue(item)).split(/[ \t\r\n]+/))
-      .filter((t) => t !== "" && isValidNCName(t)),
+      .filter((target) => target !== "" && isValidNCName(target)),
   );
 
 /** The document node a node is in: `err:FODC0001` when its tree's root is not a document. */
@@ -71,10 +71,10 @@ const documentOf = (node: XdmNode, call: Call): XdmNode => {
 
 const xmlId = (element: XdmNode): string | undefined =>
   element.attributes
-    .find((a) =>
+    .find((attribute) =>
       Option.exists(
-        a.name,
-        (q) => Option.contains(q.namespace, Namespaces.xml) && q.local === "id",
+        attribute.name,
+        (qName) => Option.contains(qName.namespace, Namespaces.xml) && qName.local === "id",
       ),
     )
     ?.stringValue.trim()
@@ -82,14 +82,14 @@ const xmlId = (element: XdmNode): string | undefined =>
 
 /** The elements of a document with one of the IDs, in document order, the first for each ID. */
 const withIds = (ids: HashSet.HashSet<string>, root: XdmNode): Sequence =>
-  Arr.reduce(
-    axisNodes("descendant", root, (n) => n.kind === "element"),
-    { seen: HashSet.empty<string>(), found: Arr.empty<XdmNode>() },
-    (acc, e) => {
-      const id = xmlId(e);
+  Array.reduce(
+    axisNodes("descendant", root, (xdmNode) => xdmNode.kind === "element"),
+    { seen: HashSet.empty<string>(), found: Array.empty<XdmNode>() },
+    (acc, axisNode) => {
+      const id = xmlId(axisNode);
       return id === undefined || !HashSet.has(ids, id) || HashSet.has(acc.seen, id)
         ? acc
-        : { seen: HashSet.add(acc.seen, id), found: Arr.append(acc.found, e) };
+        : { seen: HashSet.add(acc.seen, id), found: Array.append(acc.found, axisNode) };
     },
   ).found;
 
@@ -114,11 +114,11 @@ const byId = (name: string): ReadonlyArray<BuiltinSpec> => [
 ];
 
 /** `fn:serialize`'s parameters: the defaults, an options map, or an `output:serialization-parameters` element. */
-const serializationParams = (s: Sequence, call: Call): Params => {
-  const [p] = s;
-  if (p === undefined) return defaults;
-  if (p instanceof MapItem) return paramsFromMap(p, call.offset);
-  if (isNode(p)) return paramsFromElement(p, call.offset);
+const serializationParams = (sequence: Sequence, call: Call): Params => {
+  const [item] = sequence;
+  if (item === undefined) return defaults;
+  if (item instanceof MapItem) return paramsFromMap(item, call.offset);
+  if (isNode(item)) return paramsFromElement(item, call.offset);
   return raise("XPTY0004", "the serialization parameters are not a map or an element", call.offset);
 };
 
@@ -176,7 +176,7 @@ export const documents: ReadonlyArray<BuiltinSpec> = [
     params: ["xs:string"],
     result: "xs:string?",
     impl: (args, call) => {
-      const value = R.get(call.ctx.dyn.environment, text(arg(args, 0)));
+      const value = Record.get(call.ctx.dyn.environment, text(arg(args, 0)));
       return Option.isSome(value) ? str(value.value) : [];
     },
   },
@@ -184,6 +184,7 @@ export const documents: ReadonlyArray<BuiltinSpec> = [
     name: "fn:available-environment-variables",
     params: [],
     result: "xs:string*",
-    impl: (_, call) => R.keys(call.ctx.dyn.environment).map((name) => AtomicValue.string(name)),
+    impl: (_, call) =>
+      Record.keys(call.ctx.dyn.environment).map((name) => AtomicValue.string(name)),
   },
 ];

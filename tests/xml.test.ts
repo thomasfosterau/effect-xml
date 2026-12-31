@@ -2,7 +2,7 @@ import * as Option from "effect/Option";
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -12,19 +12,19 @@ import { at, some } from "./support/narrow.ts";
 const parse = (input: string, options?: Xml.ParseOptions) => Xml.parse(input, options);
 
 /** An open start tag binding `a` and `b` to one namespace, then `n` attributes `a:k0`… */
-const opening = (n: number) =>
-  `<e xmlns:a="urn:x" xmlns:b="urn:x"${Array.from({ length: n }, (_, i) => ` a:k${i}="v"`).join("")}`;
+const opening = (count: number) =>
+  `<e xmlns:a="urn:x" xmlns:b="urn:x"${Array.from({ length: count }, (_, index) => ` a:k${index}="v"`).join("")}`;
 
 /** The namespaces of `elements` and their descendant elements, in document order. */
 const namespacesOf = (elements: ReadonlyArray<Xml.XmlElement>): Array<Option.Option<string>> =>
-  elements.flatMap((e) => [e.name.namespace, ...namespacesOf(e.elements)]);
+  elements.flatMap((element) => [element.name.namespace, ...namespacesOf(element.elements)]);
 
 describe("Xml.parse — tree", () => {
   it.effect("builds a typed element tree", () =>
     Effect.gen(function* () {
       const doc = yield* parse(`<root><a>1</a><a>2</a></root>`);
       expect(doc.root.name.qualified).toBe("root");
-      expect(doc.root.elements.map((e) => e.textContent)).toEqual(["1", "2"]);
+      expect(doc.root.elements.map((element) => element.textContent)).toEqual(["1", "2"]);
     }),
   );
 
@@ -46,7 +46,7 @@ describe("Xml.parse — tree", () => {
   it.effect("preserves comments, CDATA and PIs in the tree", () =>
     Effect.gen(function* () {
       const doc = yield* parse(`<a><!--c--><![CDATA[x]]><?pi d?></a>`);
-      expect(doc.root.children.map((c) => c._tag)).toEqual([
+      expect(doc.root.children.map((child) => child._tag)).toEqual([
         "XmlComment",
         "XmlCData",
         "XmlProcessingInstruction",
@@ -61,7 +61,7 @@ describe("Xml.parse — tree", () => {
         version: "1.0",
         encoding: Option.some("UTF-8"),
       });
-      expect(Option.map(doc.doctype, (d) => d.name)).toEqual(Option.some("r"));
+      expect(Option.map(doc.doctype, (xmlDoctype) => xmlDoctype.name)).toEqual(Option.some("r"));
     }),
   );
 });
@@ -80,9 +80,9 @@ describe("Xml.parse — namespaces", () => {
   it.effect("default namespace does not apply to attributes", () =>
     Effect.gen(function* () {
       const doc = yield* parse(`<a xmlns="http://d" k="v"/>`);
-      const k = doc.root.attributes.find((a) => a.name.local === "k");
-      assert.isDefined(k);
-      expect(k.name.namespace).toEqual(Option.none());
+      const xmlAttribute = doc.root.attributes.find((attribute) => attribute.name.local === "k");
+      assert.isDefined(xmlAttribute);
+      expect(xmlAttribute.name.namespace).toEqual(Option.none());
     }),
   );
 
@@ -166,9 +166,9 @@ describe("Xml.parse — namespaces", () => {
 
   it.effect.each(violations)("rejects %s", ([_what, input, tag]) =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(Xml.parse(input));
-      assert(Result.isFailure(r), "expected a namespace error");
-      expect(r.failure._tag).toBe(tag);
+      const result = yield* Effect.result(Xml.parse(input));
+      assert(Result.isFailure(result), "expected a namespace error");
+      expect(result.failure._tag).toBe(tag);
     }),
   );
 
@@ -190,17 +190,17 @@ describe("Xml.parse — namespaces", () => {
         // 20,000 prefixed attributes, all distinct, then one that repeats the
         // first through another prefix. The check is a hash set, linear in the
         // attributes; the bound is generous so a loaded machine doesn't flake.
-        const n = 20_000;
-        const attrs = Array.from({ length: n }, (_, i) => ` a:k${i}="v"`).join("");
+        const count = 20_000;
+        const attrs = Array.from({ length: count }, (_, index) => ` a:k${index}="v"`).join("");
         const unlimited = { limits: { maxAttributes: Infinity } } as const;
         const start = performance.now();
         const doc = yield* parse(`<e xmlns:a="urn:x" xmlns:b="urn:x"${attrs}/>`, unlimited);
-        expect(doc.root.attributes).toHaveLength(n + 2);
-        const r = yield* Effect.result(
+        expect(doc.root.attributes).toHaveLength(count + 2);
+        const result = yield* Effect.result(
           Xml.parse(`<e xmlns:a="urn:x" xmlns:b="urn:x"${attrs} b:k0="w"/>`, unlimited),
         );
-        assert(Result.isFailure(r), "expected a duplicate attribute");
-        expect(r.failure._tag).toBe("DuplicateAttribute");
+        assert(Result.isFailure(result), "expected a duplicate attribute");
+        expect(result.failure._tag).toBe("DuplicateAttribute");
         expect(performance.now() - start).toBeLessThan(30_000);
       }),
     60_000,
@@ -209,24 +209,24 @@ describe("Xml.parse — namespaces", () => {
   // Few attributes are scanned for a repeat, many are hashed: both sides of the cut.
   const counts = [1, 6, 7, 8, 9, 12];
 
-  it.effect.each(counts)("distinct names are kept among %i attributes", (n) =>
+  it.effect.each(counts)("distinct names are kept among %i attributes", (count) =>
     Effect.gen(function* () {
-      const doc = yield* parse(`${opening(n)}/>`);
-      expect(doc.root.attributes).toHaveLength(n + 2);
+      const doc = yield* parse(`${opening(count)}/>`);
+      expect(doc.root.attributes).toHaveLength(count + 2);
     }),
   );
 
   it.effect.each(
-    counts.flatMap((n) => [
-      [n, "the same name", ` a:k${n - 1}="w"`] as const,
-      [n, "the same expanded name", ` b:k${n - 1}="w"`] as const,
-      [n, "the same declaration", ` xmlns:a="urn:y"`] as const,
+    counts.flatMap((count) => [
+      [count, "the same name", ` a:k${count - 1}="w"`] as const,
+      [count, "the same expanded name", ` b:k${count - 1}="w"`] as const,
+      [count, "the same declaration", ` xmlns:a="urn:y"`] as const,
     ]),
-  )("a repeat among %i attributes: %s", ([n, _what, repeat]) =>
+  )("a repeat among %i attributes: %s", ([count, _what, repeat]) =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(Xml.parse(`${opening(n)}${repeat}/>`));
-      assert(Result.isFailure(r), "expected a duplicate attribute");
-      expect(r.failure._tag).toBe("DuplicateAttribute");
+      const result = yield* Effect.result(Xml.parse(`${opening(count)}${repeat}/>`));
+      assert(Result.isFailure(result), "expected a duplicate attribute");
+      expect(result.failure._tag).toBe("DuplicateAttribute");
     }),
   );
 
@@ -248,7 +248,7 @@ describe("Xml.parse — namespaces", () => {
         `<r><p:e xmlns:p="urn:a"/><p:e xmlns:p="urn:b"/><p:e xmlns:p="urn:a"/>` +
           `<e/><e xmlns="urn:c"/><e/></r>`,
       );
-      expect(doc.root.elements.map((e) => Option.getOrNull(e.name.namespace))).toEqual([
+      expect(doc.root.elements.map((element) => Option.getOrNull(element.name.namespace))).toEqual([
         "urn:a",
         "urn:b",
         "urn:a",
@@ -256,7 +256,7 @@ describe("Xml.parse — namespaces", () => {
         "urn:c",
         null,
       ]);
-      expect(doc.root.elements.map((e) => e.name.qualified)).toEqual([
+      expect(doc.root.elements.map((element) => element.name.qualified)).toEqual([
         "p:e",
         "p:e",
         "p:e",
@@ -269,22 +269,25 @@ describe("Xml.parse — namespaces", () => {
 
   it.effect("a document with more distinct names than the name cache holds", () =>
     Effect.gen(function* () {
-      const n = 10_000;
-      const children = Array.from({ length: n }, (_, i) => `<p:e${i} xmlns:p="urn:${i % 3}"/>`);
+      const count = 10_000;
+      const children = Array.from(
+        { length: count },
+        (_, index) => `<p:e${index} xmlns:p="urn:${index % 3}"/>`,
+      );
       const doc = yield* parse(`<r>${children.join("")}<p:e0 xmlns:p="urn:9"/></r>`);
       const elements = doc.root.elements;
-      expect(elements).toHaveLength(n + 1);
+      expect(elements).toHaveLength(count + 1);
       expect(at(elements, 4).name.namespace).toEqual(Option.some("urn:1"));
       expect(at(elements, 4).name.local).toBe("e4");
-      expect(at(elements, n).name.namespace).toEqual(Option.some("urn:9"));
+      expect(at(elements, count).name.namespace).toEqual(Option.some("urn:9"));
     }),
   );
 
   it.effect('xmlns="" undeclares the default namespace: no namespace is none', () =>
     Effect.gen(function* () {
       const input = `<a xmlns="urn:x"><p xmlns=""><q/></p><r/></a>`;
-      const x = Option.some("urn:x");
-      const expected = [x, Option.none(), Option.none(), x];
+      const option = Option.some("urn:x");
+      const expected = [option, Option.none(), Option.none(), option];
       expect(namespacesOf([(yield* parse(input)).root])).toEqual(expected);
       expect(namespacesOf([(yield* parse(input, { recover: true })).root])).toEqual(expected);
       const selected = yield* Stream.make(input).pipe(
@@ -304,11 +307,11 @@ describe("Xml.parse — namespaces", () => {
       expect(at(doc.root.elements, 0).name.namespace).toEqual(Option.some("urn:q"));
       // The undeclaring element itself is in no namespace, as is its unprefixed name.
       expect(at(doc.root.elements, 1).name.namespace).toEqual(Option.none());
-      const r = yield* Effect.result(
+      const result = yield* Effect.result(
         Xml.parse(`<?xml version="1.1"?><a xmlns:p="urn:p"><p:b xmlns:p=""/></a>`),
       );
-      assert(Result.isFailure(r), "expected an unbound prefix");
-      expect(r.failure._tag).toBe("UnboundNamespacePrefix");
+      assert(Result.isFailure(result), "expected an unbound prefix");
+      expect(result.failure._tag).toBe("UnboundNamespacePrefix");
     }),
   );
 });
@@ -340,7 +343,7 @@ describe("Xml — Schema integration", () => {
       expect(decoded).toBeInstanceOf(Xml.XmlElement);
       expect(decoded.elements[0]).toBeInstanceOf(Xml.XmlElement);
       expect(Xml.serialize(decoded)).toBe(Xml.serialize(doc.root));
-      expect(Eq.equals(decoded.name, doc.root.name)).toBe(true);
+      expect(Equal.equals(decoded.name, doc.root.name)).toBe(true);
     }),
   );
 

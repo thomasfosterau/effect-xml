@@ -11,7 +11,7 @@
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import type { Arity } from "./builtins.ts";
 import { Namespaces } from "./builtins.ts";
 import type { ItemType } from "./ast.ts";
@@ -132,7 +132,7 @@ const predeclared = (xquery: boolean): ReadonlyArray<readonly [string, string]> 
 ];
 
 const toArities = (ns: ReadonlyArray<number>): ReadonlyArray<Arity> =>
-  ns.map((n) => ({ min: n, max: n }));
+  ns.map((count) => ({ min: count, max: count }));
 
 /** The static context before the prolog: the predeclared namespaces and the host's options. */
 export const initialContext = (xquery: boolean, options: StaticOptions = {}): StaticContext => ({
@@ -140,17 +140,19 @@ export const initialContext = (xquery: boolean, options: StaticOptions = {}): St
   xpath1Compatibility: !xquery && options.xpath1Compatibility === true,
   namespaces: HashMap.fromIterable([
     ...predeclared(xquery),
-    ...R.toEntries(options.namespaces ?? {}).filter(
+    ...Record.toEntries(options.namespaces ?? {}).filter(
       ([prefix]) => prefix !== "xml" && prefix !== "",
     ),
   ]),
   defaultElementNamespace: options.defaultElementNamespace ?? options.namespaces?.[""] ?? "",
   defaultFunctionNamespace: options.defaultFunctionNamespace ?? Namespaces.fn,
   variables: HashSet.fromIterable(
-    (options.variables ?? []).map((v) => (v.startsWith("{") ? v : `{}${v}`)),
+    (options.variables ?? []).map((value) => (value.startsWith("{") ? value : `{}${value}`)),
   ),
   functions: HashMap.fromIterable(
-    R.toEntries(options.functions ?? {}).map(([k, v]) => [k, toArities(v)] as const),
+    Record.toEntries(options.functions ?? {}).map(
+      ([key, value]) => [key, toArities(value)] as const,
+    ),
   ),
   opaqueNamespaces: HashSet.fromIterable(options.opaqueNamespaces ?? []),
   baseUri: Option.fromNullishOr(options.baseUri),
@@ -164,8 +166,8 @@ export const initialContext = (xquery: boolean, options: StaticOptions = {}): St
   contextItemType: Option.none(),
   options: HashMap.empty(),
   decimalFormats: HashMap.fromIterable(
-    R.toEntries(options.decimalFormats ?? {}).map(
-      ([k, v]) => [k === "" || k.startsWith("{") ? k : `{}${k}`, v] as const,
+    Record.toEntries(options.decimalFormats ?? {}).map(
+      ([key, value]) => [key === "" || key.startsWith("{") ? key : `{}${key}`, value] as const,
     ),
   ),
 });

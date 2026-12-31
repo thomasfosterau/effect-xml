@@ -8,11 +8,11 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 
 // The worker count CI pins (`VITEST_MAX_WORKERS`), as a `test` member only
 // when it is set: vitest's own default applies otherwise.
-const workers = R.getSomes({
+const workers = Record.getSomes({
   maxWorkers: Effect.runSync(Config.option(Config.Number("VITEST_MAX_WORKERS"))),
 });
 

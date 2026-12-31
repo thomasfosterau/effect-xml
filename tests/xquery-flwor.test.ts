@@ -17,6 +17,7 @@ const run = (query: string) => Effect.exit(XQuery.evaluate(query));
 const values = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isSuccess(exit), `${query}: ${Exit.isFailure(exit) ? String(exit.cause) : ""}`);
     return exit.value.map((item) =>
       XQuery.isAtomic(item)
@@ -30,6 +31,7 @@ const values = (query: string) =>
 const code = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isFailure(exit), `${query} should fail`);
     return some(Exit.findErrorOption(exit)).code.local;
   });
@@ -127,26 +129,26 @@ describe("group by", () => {
 });
 
 /** The windows `query` binds to `$w`, each joined with commas. */
-const w = (query: string) => joined(`for ${query} return string-join($w, ",")`);
+const callback = (query: string) => joined(`for ${query} return string-join($w, ",")`);
 
 describe("windows", () => {
   it.effect("tumbling windows, with and without an end condition", () =>
     Effect.gen(function* () {
       expect(
-        yield* w(
+        yield* callback(
           `tumbling window $w in 1 to 7 start at $s when true() end at $e when $e - $s eq 2`,
         ),
       ).toBe("1,2,3 4,5,6 7");
       expect(
-        yield* w(
+        yield* callback(
           `tumbling window $w in 1 to 7 start at $s when true() only end at $e when $e - $s eq 2`,
         ),
       ).toBe("1,2,3 4,5,6");
-      expect(yield* w(`tumbling window $w in (1, 2, 10, 3, 11) start $x when $x ge 10`)).toBe(
-        "10,3 11",
-      );
       expect(
-        yield* w(
+        yield* callback(`tumbling window $w in (1, 2, 10, 3, 11) start $x when $x ge 10`),
+      ).toBe("10,3 11");
+      expect(
+        yield* callback(
           `tumbling window $w in (1, 2, 10, 3, 11) start $x when true() end next $n when $n ge 10`,
         ),
       ).toBe("1,2 10,3 11");
@@ -156,12 +158,12 @@ describe("windows", () => {
   it.effect("sliding windows overlap", () =>
     Effect.gen(function* () {
       expect(
-        yield* w(
+        yield* callback(
           `sliding window $w in 1 to 4 start at $s when true() only end at $e when $e - $s eq 1`,
         ),
       ).toBe("1,2 2,3 3,4");
       expect(
-        yield* w(
+        yield* callback(
           `sliding window $w in 1 to 3 start $a previous $p when empty($p) or $a gt $p end $b when $b eq 3`,
         ),
       ).toBe("1,2,3 2,3 3");
@@ -171,18 +173,24 @@ describe("windows", () => {
   it.effect("a window whose end condition never holds runs to the last item", () =>
     Effect.gen(function* () {
       expect(
-        yield* w(`tumbling window $w in 1 to 4 start at $s when true() end at $e when false()`),
+        yield* callback(
+          `tumbling window $w in 1 to 4 start at $s when true() end at $e when false()`,
+        ),
       ).toBe("1,2,3,4");
       expect(
-        yield* w(
+        yield* callback(
           `tumbling window $w in 1 to 4 start at $s when true() only end at $e when false()`,
         ),
       ).toBe("");
       expect(
-        yield* w(`sliding window $w in 1 to 4 start at $s when true() end at $e when false()`),
+        yield* callback(
+          `sliding window $w in 1 to 4 start at $s when true() end at $e when false()`,
+        ),
       ).toBe("1,2,3,4 2,3,4 3,4 4");
       expect(
-        yield* w(`sliding window $w in 1 to 4 start at $s when true() only end at $e when false()`),
+        yield* callback(
+          `sliding window $w in 1 to 4 start at $s when true() only end at $e when false()`,
+        ),
       ).toBe("");
     }),
   );

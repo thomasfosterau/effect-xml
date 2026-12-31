@@ -95,8 +95,12 @@ describe("Html.parseDocumentFragment", () => {
       );
       expect(title.namespace).toBe("svg");
       // An HTML breakout tag leaves foreign content.
-      const p = narrowAt(yield* fragment("<p>x", { context: "math math" }), 0, isHtmlElement);
-      expect(p.namespace).toBe("html");
+      const narrowAtResult = narrowAt(
+        yield* fragment("<p>x", { context: "math math" }),
+        0,
+        isHtmlElement,
+      );
+      expect(narrowAtResult.namespace).toBe("html");
     }),
   );
 
@@ -109,14 +113,21 @@ describe("Html.parseDocumentFragment", () => {
 
   it.effect("a template's contents are its content fragment", () =>
     Effect.gen(function* () {
-      const t = narrowAt(yield* fragment("<template><td>x</td></template>"), 0, isHtmlElement);
-      expect(t.children).toEqual([]);
+      const narrowAtResult = narrowAt(
+        yield* fragment("<template><td>x</td></template>"),
+        0,
+        isHtmlElement,
+      );
+      expect(narrowAtResult.children).toEqual([]);
       expect(
         Html.serializeFragment(
-          Option.match(t.content, { onNone: () => [], onSome: (c) => c.children }),
+          Option.match(narrowAtResult.content, {
+            onNone: () => [],
+            onSome: (htmlTemplateContent) => htmlTemplateContent.children,
+          }),
         ),
       ).toBe("<td>x</td>");
-      expect(Html.serialize(t)).toBe("<template><td>x</td></template>");
+      expect(Html.serialize(narrowAtResult)).toBe("<template><td>x</td></template>");
     }),
   );
 });

@@ -21,8 +21,8 @@ import { NCName as NCNameGrammar, QNameGrammar } from "./internal/names.ts";
 
 const matches =
   (grammar: Parser.Parser<string>) =>
-  (s: string): boolean =>
-    Result.isSuccess(Parser.parse(grammar, s));
+  (text: string): boolean =>
+    Result.isSuccess(Parser.parse(grammar, text));
 
 /**
  * Is `s` a valid XML `Name` (may contain a single colon for a prefix)?
@@ -68,7 +68,7 @@ export type AttrName = string & Brand.Brand<"AttrName">;
  * @category names
  */
 export const TagName = Brand.make<TagName>(
-  (s) => isValidName(s) || `"${s}" is not a valid XML tag name`,
+  (text) => isValidName(text) || `"${text}" is not a valid XML tag name`,
 );
 
 /**
@@ -78,7 +78,7 @@ export const TagName = Brand.make<TagName>(
  * @category names
  */
 export const AttrName = Brand.make<AttrName>(
-  (s) => isValidName(s) || `"${s}" is not a valid XML attribute name`,
+  (text) => isValidName(text) || `"${text}" is not a valid XML attribute name`,
 );
 
 /**

@@ -17,15 +17,15 @@
 import * as Option from "effect/Option";
 import { expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Match from "effect/Match";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { Sax } from "../src/index.ts";
 import type { SaxError } from "../src/Error.ts";
@@ -69,44 +69,49 @@ const TokensJson = Schema.fromJsonString(Schema.Array(Schema.Array(Schema.Json))
 type TokensJson = typeof TokensJson.Type;
 const encodeTokens = Schema.encodeSync(TokensJson);
 
-const unescape = (s: string): string =>
-  s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+const unescape = (text: string): string =>
+  text.replace(/\\u([0-9a-fA-F]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
 
-const isJsonArray = (v: Schema.Json): v is Schema.JsonArray => Arr.isArray(v);
-const isJsonObject = (v: Schema.Json): v is Schema.JsonObject => P.isObject(v);
+const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value);
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
 
-const unescapeJson = (v: Schema.Json): Schema.Json =>
-  P.isString(v)
-    ? unescape(v)
-    : isJsonArray(v)
-      ? v.map(unescapeJson)
-      : isJsonObject(v)
-        ? R.fromEntries(R.toEntries(v).map(([k, x]) => [unescape(k), unescapeJson(x)]))
-        : v;
+const unescapeJson = (value: Schema.Json): Schema.Json =>
+  Predicate.isString(value)
+    ? unescape(value)
+    : isJsonArray(value)
+      ? value.map(unescapeJson)
+      : isJsonObject(value)
+        ? Record.fromEntries(
+            Record.toEntries(value).map(([key, item]) => [unescape(key), unescapeJson(item)]),
+          )
+        : value;
 
 /** A `doubleEscaped` test with its `\uXXXX` escapes decoded. */
-const unescapeTest = (t: TokenizerTest): TokenizerTest => ({
-  ...t,
-  description: unescape(t.description),
-  input: unescape(t.input),
-  output: t.output.map((token) => token.map(unescapeJson)),
+const unescapeTest = (target: TokenizerTest): TokenizerTest => ({
+  ...target,
+  description: unescape(target.description),
+  input: unescape(target.input),
+  output: target.output.map((token) => token.map(unescapeJson)),
 });
 
-const isCharacter = (t?: Token): t is readonly ["Character", string] =>
-  t?.[0] === "Character" && P.isString(t[1]);
+const isCharacter = (token?: Token): token is readonly ["Character", string] =>
+  token?.[0] === "Character" && Predicate.isString(token[1]);
 
 /** Merge adjacent character tokens. */
 const mergeCharacters = (ts: ReadonlyArray<Token>): Array<Token> =>
-  ts.reduce<Array<Token>>((out, t) => {
+  ts.reduce<Array<Token>>((out, token) => {
     const last = out.at(-1);
-    if (isCharacter(t) && isCharacter(last)) out[out.length - 1] = ["Character", last[1] + t[1]];
-    else out.push(t);
+    if (isCharacter(token) && isCharacter(last))
+      out[out.length - 1] = ["Character", last[1] + token[1]];
+    else out.push(token);
     return out;
   }, []);
 
 /** The first value of each attribute name (html5lib drops repeats). */
 const attributesOf = (attributes: ReadonlyArray<Sax.Attribute>): Record<string, string> =>
-  R.fromEntries(attributes.toReversed().map((a) => [a.name, a.value] as const));
+  Record.fromEntries(
+    attributes.toReversed().map((attribute) => [attribute.name, attribute.value] as const),
+  );
 
 /** Our events in html5lib's token format, with adjacent character tokens merged. */
 const tokens = (input: string): Effect.Effect<Array<Token>, SaxError> =>
@@ -148,33 +153,39 @@ const expected = (output: ReadonlyArray<Token>): Array<Token> => mergeCharacters
  * matches the fixture.
  */
 const runnable: ReadonlyArray<readonly [file: string, index: number, test: TokenizerTest]> =
-  Arr.sort(
-    R.toEntries(SOURCES),
+  Array.sort(
+    Record.toEntries(SOURCES),
     Order.mapInput(Order.String, ([path]: readonly [string, string]) => path),
   ).flatMap(([path, content]) => {
     const file = path.slice(path.lastIndexOf("/") + 1);
     const suite: Suite = decodeSuite(content);
     return (suite.tests ?? suite.xmlViolationTests ?? [])
-      .map((t, index) => [file, index, t] as const)
-      .filter(([, , t]) => t.initialStates === undefined || t.initialStates.includes("Data state"))
-      .map(([f, index, t]) => [f, index, t.doubleEscaped === true ? unescapeTest(t) : t] as const);
+      .map((target, index) => [file, index, target] as const)
+      .filter(
+        ([, , target]) =>
+          target.initialStates === undefined || target.initialStates.includes("Data state"),
+      )
+      .map(
+        ([field, index, target]) =>
+          [field, index, target.doubleEscaped === true ? unescapeTest(target) : target] as const,
+      );
   });
 
 /** The test's outcome: its name in the known-failure list, and why it fails, if it does. */
 const failure = (
   file: string,
   index: number,
-  t: TokenizerTest,
+  target: TokenizerTest,
 ): Effect.Effect<KnownFailures.Outcome> =>
-  Effect.map(Effect.exit(tokens(t.input)), (got) => {
-    const name = `${file}#${index}: ${t.description}`;
-    const want = expected(t.output);
+  Effect.map(Effect.exit(tokens(target.input)), (got) => {
+    const name = `${file}#${index}: ${target.description}`;
+    const want = expected(target.output);
     if (Exit.isFailure(got))
       return KnownFailures.outcome(
         Option.some(name),
         Option.some(`${name}: threw ${String(got.cause)}`),
       );
-    return Eq.equals(got.value, want)
+    return Equal.equals(got.value, want)
       ? KnownFailures.outcome(Option.some(name), Option.none())
       : KnownFailures.outcome(
           Option.some(name),
@@ -194,10 +205,10 @@ layer(Fixtures.layer, { excludeTestServices: true })("html5lib tokenizer conform
       );
       const results = yield* Effect.forEach(
         runnable,
-        ([file, index, t]) => failure(file, index, t),
+        ([file, index, target]) => failure(file, index, target),
         { concurrency: 1 },
       );
-      const failures = results.flatMap((r) => Option.toArray(r.failure));
+      const failures = results.flatMap((result) => Option.toArray(result.failure));
       const passed = results.length - failures.length;
       if (yield* reportRequested("HTML5LIB_REPORT")) yield* Console.log(failures.join("\n"));
       yield* Console.log(`html5lib tokenizer: ${passed}/${results.length}`);

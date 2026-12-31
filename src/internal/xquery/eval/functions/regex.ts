@@ -9,10 +9,10 @@
  * `s`, `m`, `x` and `q` are applied by the translation; `i` is the
  * `RegExp`'s own.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import type { XmlNode } from "../../../../Xml/Node.ts";
 import { attribute, element, qname, text as textNode } from "../../../nodes.ts";
@@ -79,7 +79,7 @@ const nonEmpty = (regex: Regex, offset: number): Regex =>
 
 /** Every match in a string, in order. */
 const matchesIn = (regex: Regex, input: string): ReadonlyArray<RegExpExecArray> =>
-  Arr.fromIterable(input.matchAll(regex.global));
+  Array.fromIterable(input.matchAll(regex.global));
 
 /** `fn:matches`. */
 export const matches = (input: string, regex: Regex): boolean => regex.search.test(input);
@@ -93,17 +93,20 @@ const replacementParts = (
   groups: number,
   offset: number,
 ): ReadonlyArray<Part> =>
-  Arr.fromIterable(replacement.matchAll(/\\[\\$]|\$(\d+)|[^\\$]+|[^]/g)).flatMap(
-    (m): ReadonlyArray<Part> => {
-      const token = m[0];
-      const digits = m[1];
+  Array.fromIterable(replacement.matchAll(/\\[\\$]|\$(\d+)|[^\\$]+|[^]/g)).flatMap(
+    (match): ReadonlyArray<Part> => {
+      const token = match[0];
+      const digits = match[1];
       if (digits !== undefined) {
         // The first digit always names a group; later ones while the number stays a group's.
-        const k = Option.getOrElse(
-          Arr.findLast(Arr.range(1, digits.length), (n) => Number(digits.slice(0, n)) <= groups),
+        const orElse = Option.getOrElse(
+          Array.findLast(
+            Array.range(1, digits.length),
+            (count) => Number(digits.slice(0, count)) <= groups,
+          ),
           () => 1,
         );
-        return [Number(digits.slice(0, k)), digits.slice(k)];
+        return [Number(digits.slice(0, orElse)), digits.slice(orElse)];
       }
       if (token === "\\\\" || token === "\\$") return [token.slice(1)];
       if (token === "\\" || token === "$")
@@ -127,12 +130,16 @@ export const replace = (
   const parts = regex.literal
     ? [replacement]
     : replacementParts(replacement, regex.info.groups, offset);
-  const expand = (m: RegExpExecArray): string =>
-    parts.map((p) => (P.isString(p) ? p : p === 0 ? m[0] : (m[p] ?? ""))).join("");
+  const expand = (match: RegExpExecArray): string =>
+    parts
+      .map((part) =>
+        Predicate.isString(part) ? part : part === 0 ? match[0] : (match[part] ?? ""),
+      )
+      .join("");
   const initial: readonly [string, number] = ["", 0];
-  const [out, last] = Arr.reduce(matchesIn(regex, input), initial, ([acc, from], m) => [
-    acc + input.slice(from, m.index) + expand(m),
-    m.index + m[0].length,
+  const [out, last] = Array.reduce(matchesIn(regex, input), initial, ([acc, from], match) => [
+    acc + input.slice(from, match.index) + expand(match),
+    match.index + match[0].length,
   ]);
   return out + input.slice(last);
 };
@@ -142,9 +149,9 @@ export const tokenize = (input: string, regex: Regex, offset: number): ReadonlyA
   nonEmpty(regex, offset);
   if (input === "") return [];
   const initial: readonly [ReadonlyArray<string>, number] = [[], 0];
-  const [tokens, last] = Arr.reduce(matchesIn(regex, input), initial, ([acc, from], m) => [
-    [...acc, input.slice(from, m.index)],
-    m.index + m[0].length,
+  const [tokens, last] = Array.reduce(matchesIn(regex, input), initial, ([acc, from], match) => [
+    [...acc, input.slice(from, match.index)],
+    match.index + match[0].length,
   ]);
   return [...tokens, input.slice(last)];
 };
@@ -154,28 +161,30 @@ const fnName = (local: string) => qname(null, local, Namespaces.fn);
 /** The content of a match or group from `start` to `end`: its text and the groups nested directly in it. */
 const groupContent = (
   input: string,
-  m: RegExpExecArray,
+  match: RegExpExecArray,
   info: XPathRegex,
   parent: number,
   start: number,
   end: number,
 ): ReadonlyArray<XmlNode> => {
-  const spans = Arr.range(1, info.groups).flatMap((g) => {
-    const at = m.indices?.[g];
-    return info.parents[g - 1] === parent && at !== undefined ? [[g, at[0], at[1]] as const] : [];
+  const spans = Array.range(1, info.groups).flatMap((group) => {
+    const at = match.indices?.[group];
+    return info.parents[group - 1] === parent && at !== undefined
+      ? [[group, at[0], at[1]] as const]
+      : [];
   });
   const initial: readonly [ReadonlyArray<XmlNode>, number] = [[], start];
-  const [nodes, last] = Arr.reduce(spans, initial, ([acc, from], [g, s, e]) => [
+  const [nodes, last] = Array.reduce(spans, initial, ([acc, from], [group, value, amount]) => [
     [
       ...acc,
-      ...(s > from ? [textNode(input.slice(from, s))] : []),
+      ...(value > from ? [textNode(input.slice(from, value))] : []),
       element(
         fnName("group"),
-        [attribute(qname(null, "nr", null), String(g))],
-        groupContent(input, m, info, g, s, e),
+        [attribute(qname(null, "nr", null), String(group))],
+        groupContent(input, match, info, group, value, amount),
       ),
     ],
-    e,
+    amount,
   ]);
   return end > last ? [...nodes, textNode(input.slice(last, end))] : nodes;
 };
@@ -183,19 +192,19 @@ const groupContent = (
 /** `fn:analyze-string`: an `fn:analyze-string-result` element of the matches, their groups, and what is between. */
 export const analyzeString = (input: string, regex: Regex, offset: number): XdmNode => {
   nonEmpty(regex, offset);
-  const nonMatch = (s: string): ReadonlyArray<XmlNode> =>
-    s === "" ? [] : [element(fnName("non-match"), [], [textNode(s)])];
+  const nonMatch = (text: string): ReadonlyArray<XmlNode> =>
+    text === "" ? [] : [element(fnName("non-match"), [], [textNode(text)])];
   const initial: readonly [ReadonlyArray<XmlNode>, number] = [[], 0];
-  const [children, last] = Arr.reduce(
+  const [children, last] = Array.reduce(
     input === "" ? [] : matchesIn(regex, input),
     initial,
-    ([acc, from], m) => {
-      const end = m.index + m[0].length;
+    ([acc, from], match) => {
+      const end = match.index + match[0].length;
       return [
         [
           ...acc,
-          ...nonMatch(input.slice(from, m.index)),
-          element(fnName("match"), [], groupContent(input, m, regex.info, 0, m.index, end)),
+          ...nonMatch(input.slice(from, match.index)),
+          element(fnName("match"), [], groupContent(input, match, regex.info, 0, match.index, end)),
         ],
         end,
       ];

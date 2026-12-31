@@ -5,10 +5,10 @@
  * with nothing outside them kept but the open elements' names, attributes
  * and namespace bindings.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { absurd } from "effect/Function";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Stream from "effect/Stream";
 import {
   InvalidDocumentStructure,
@@ -117,7 +117,7 @@ export class Selector<Pr, V> {
 
   constructor(options: SelectorOptions<Pr, V>) {
     this.options = options;
-    this.fresh = options.steps.some((s) => s.positional);
+    this.fresh = options.steps.some((step) => step.positional);
   }
 
   private resolve(
@@ -218,7 +218,7 @@ export class Selector<Pr, V> {
     if (Option.isSome(invalid)) return invalid.value;
     const bindings = inScope(this.levels.at(-1)?.bindings ?? noBindings, ev.attributes);
     const name = this.resolve(ev.name, false, bindings, ev.span);
-    if (P.isTagged(name, "UnboundNamespacePrefix")) return name;
+    if (Predicate.isTagged(name, "UnboundNamespacePrefix")) return name;
     // In document order; the first duplicate or unbound prefix ends the element.
     const attributes = resolveAttributes(ev.name, ev.attributes, (attribute, at) =>
       this.resolve(attribute, true, bindings, at),
@@ -236,7 +236,10 @@ export class Selector<Pr, V> {
       const selected = matchesAll(this.options.steps, level);
       if (parent !== undefined) {
         if (selected)
-          this.nested.push([...this.capture.slice(1).map((f) => f.index), parent.children.length]);
+          this.nested.push([
+            ...this.capture.slice(1).map((indexedFrame) => indexedFrame.index),
+            parent.children.length,
+          ]);
         this.capture.push(frame(name, attributes, parent.children.length));
       } else if (selected) {
         this.captureDepth = this.levels.length - 1;
@@ -256,7 +259,7 @@ export class Selector<Pr, V> {
     const element = Nodes.element(built.name, built.attributes, built.children);
     if (this.levels.length === this.captureDepth) {
       this.captureDepth = -1;
-      const nested = Arr.isArrayNonEmpty(this.nested) ? this.nested : none;
+      const nested = Array.isArrayNonEmpty(this.nested) ? this.nested : none;
       this.nested = [];
       return new Match(element, this.ancestorsOf(), nested);
     }
@@ -290,11 +293,15 @@ interface IndexedFrame extends Frame {
 /** The bindings in scope on an element: its parent's, shared, unless it declares a namespace. */
 const inScope = (parent: Bindings, attributes: ReadonlyArray<Attribute>): Bindings => {
   let own: Map<string, string> | undefined;
-  for (const a of attributes) {
-    if (!a.name.startsWith("xmlns")) continue;
+  for (const attribute of attributes) {
+    if (!attribute.name.startsWith("xmlns")) continue;
     const prefix =
-      a.name === "xmlns" ? "" : a.name.startsWith("xmlns:") ? a.name.slice(6) : undefined;
-    if (prefix !== undefined) (own ??= new Map(parent)).set(prefix, a.value);
+      attribute.name === "xmlns"
+        ? ""
+        : attribute.name.startsWith("xmlns:")
+          ? attribute.name.slice(6)
+          : undefined;
+    if (prefix !== undefined) (own ??= new Map(parent)).set(prefix, attribute.value);
   }
   return own ?? parent;
 };

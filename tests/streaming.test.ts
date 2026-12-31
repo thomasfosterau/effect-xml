@@ -1,15 +1,17 @@
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Stream from "effect/Stream";
 import { Sax, Xml } from "../src/index.ts";
 import { narrowAt } from "./support/narrow.ts";
 import { plain } from "./support/plain.ts";
 
-const splitEvery = (s: string, n: number): ReadonlyArray<string> =>
-  Arr.makeBy(Math.ceil(s.length / n), (i) => s.slice(i * n, i * n + n));
+const splitEvery = (text: string, count: number): ReadonlyArray<string> =>
+  Array.makeBy(Math.ceil(text.length / count), (index) =>
+    text.slice(index * count, index * count + count),
+  );
 
 const tokenizeChunks = (chunks: ReadonlyArray<string>, options?: Sax.SaxOptions) =>
   Stream.fromIterable(chunks).pipe(Sax.tokenize(options), Stream.runCollect);
@@ -38,7 +40,7 @@ describe("Sax — true incremental streaming", () => {
       // Every chunk size from 1 to the full length must produce the same events,
       // including the same spans — this is the core promise the old parser broke.
       yield* Effect.forEach(
-        Arr.range(1, document.length),
+        Array.range(1, document.length),
         (size) =>
           tokenizeChunks(splitEvery(document, size)).pipe(
             Effect.map((chunked) => {
@@ -57,7 +59,9 @@ describe("Sax — true incremental streaming", () => {
       // so chunks split CRLFs and the lexer compacts its buffer.
       const lined =
         `<?xml version="1.0"?>\r\n<root>\r\n` +
-        Arr.makeBy(200, (i) => `  <item n="${i}"\r\n    k='v'>x\ry\r\n</item>\n`).join("") +
+        Array.makeBy(200, (index) => `  <item n="${index}"\r\n    k='v'>x\ry\r\n</item>\n`).join(
+          "",
+        ) +
         `<!-- a\r\ncomment -->\r</root>\r\n`;
       const whole = plain(yield* collectChunks([lined]));
       // Resolved on read, after all the input is in: the same as on the fly.
@@ -72,7 +76,7 @@ describe("Sax — true incremental streaming", () => {
         }),
       );
       yield* Effect.forEach(
-        Arr.range(1, 64),
+        Array.range(1, 64),
         (size) =>
           Effect.zip(
             tokenizeChunks(splitEvery(lined, size)),
@@ -117,7 +121,7 @@ describe("Sax — true incremental streaming", () => {
       const whole = yield* Effect.flip(tokenizeChunks([input]));
       expect(whole.message).toContain("at 1:13");
       yield* Effect.forEach(
-        Arr.range(1, input.length),
+        Array.range(1, input.length),
         (size) =>
           Effect.flip(tokenizeChunks(splitEvery(input, size))).pipe(
             Effect.map((error) => expect(error).toStrictEqual(whole)),
@@ -153,16 +157,19 @@ describe("Sax — true incremental streaming", () => {
           Effect.gen(function* () {
             const whole = yield* Effect.flip(tokenizeChunks([doc]));
             assert(
-              P.isTagged(whole, "UnexpectedCharacter"),
+              Predicate.isTagged(whole, "UnexpectedCharacter"),
               `expected UnexpectedCharacter: ${doc}`,
             );
             expect(whole.position.offset).toBe(offset);
             const viaDom = yield* Effect.flip(Xml.parse(doc));
-            assert(P.isTagged(viaDom, "UnexpectedCharacter"), `Xml.parse: ${doc}`);
+            assert(Predicate.isTagged(viaDom, "UnexpectedCharacter"), `Xml.parse: ${doc}`);
             expect(viaDom.position.offset).toBe(offset);
             // Split in two at every position, and one code unit at a time.
             const chunkings: ReadonlyArray<ReadonlyArray<string>> = [
-              ...Arr.map(Arr.range(1, doc.length - 1), (i) => [doc.slice(0, i), doc.slice(i)]),
+              ...Array.map(Array.range(1, doc.length - 1), (index) => [
+                doc.slice(0, index),
+                doc.slice(index),
+              ]),
               splitEvery(doc, 1),
             ];
             yield* Effect.forEach(
@@ -185,8 +192,11 @@ describe("Sax — true incremental streaming", () => {
       const doc = "<a>\u{1F600}</a>";
       const whole = yield* collectChunks([doc]);
       const chunkings: ReadonlyArray<ReadonlyArray<string>> = [
-        ...Arr.map(Arr.range(1, doc.length), (size) => splitEvery(doc, size)),
-        ...Arr.map(Arr.range(1, doc.length - 1), (i) => [doc.slice(0, i), doc.slice(i)]),
+        ...Array.map(Array.range(1, doc.length), (size) => splitEvery(doc, size)),
+        ...Array.map(Array.range(1, doc.length - 1), (index) => [
+          doc.slice(0, index),
+          doc.slice(index),
+        ]),
         ["<a>\uD83D", "", "\uDE00</a>"],
       ];
       yield* Effect.forEach(

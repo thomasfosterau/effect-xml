@@ -47,22 +47,38 @@ const VOID = tagSet(
 /** Elements whose text children are written without escaping (scripting is off, so not `noscript`). */
 const RAW = tagSet("style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext");
 
-const escapeText = (s: string): string =>
-  s.replace(/[&\u00A0<>]/g, (c) =>
-    c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&nbsp;",
+const escapeText = (text: string): string =>
+  text.replace(/[&\u00A0<>]/g, (character) =>
+    character === "&"
+      ? "&amp;"
+      : character === "<"
+        ? "&lt;"
+        : character === ">"
+          ? "&gt;"
+          : "&nbsp;",
   );
 
-const escapeAttribute = (s: string): string =>
-  s.replace(/[&\u00A0"<>]/g, (c) =>
-    c === "&" ? "&amp;" : c === '"' ? "&quot;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&nbsp;",
+const escapeAttribute = (text: string): string =>
+  text.replace(/[&\u00A0"<>]/g, (character) =>
+    character === "&"
+      ? "&amp;"
+      : character === '"'
+        ? "&quot;"
+        : character === "<"
+          ? "&lt;"
+          : character === ">"
+            ? "&gt;"
+            : "&nbsp;",
   );
 
 /** An attribute's serialized name: the namespaced ones take their prefixed forms. */
-const attributeName = (a: HtmlAttribute): string =>
-  Option.match(a.namespace, {
-    onNone: () => a.name,
+const attributeName = (htmlAttribute: HtmlAttribute): string =>
+  Option.match(htmlAttribute.namespace, {
+    onNone: () => htmlAttribute.name,
     onSome: (namespace) =>
-      namespace === "xmlns" && a.name === "xmlns" ? "xmlns" : `${namespace}:${a.name}`,
+      namespace === "xmlns" && htmlAttribute.name === "xmlns"
+        ? "xmlns"
+        : `${namespace}:${htmlAttribute.name}`,
   });
 
 const isVoid = (el: HtmlElement): boolean => el.namespace === "html" && isIn(VOID, el.name);
@@ -111,14 +127,15 @@ export const serializeFragment = (nodes: ReadonlyArray<HtmlNode>): string => {
 /** A node's own markup: all of a leaf, the start tag of an element. */
 const open = (node: HtmlNode, raw: Array<boolean>): string =>
   Match.valueTags(node, {
-    HtmlText: (t) => (raw.at(-1) === true ? t.data : escapeText(t.data)),
-    HtmlComment: (c) => `<!--${c.data}-->`,
-    HtmlElement: (e) => {
-      if (contentOf(e) !== undefined) raw.push(e.namespace === "html" && isIn(RAW, e.name));
-      const attributes = e.attributes
-        .map((a) => ` ${attributeName(a)}="${escapeAttribute(a.value)}"`)
+    HtmlText: (htmlText) => (raw.at(-1) === true ? htmlText.data : escapeText(htmlText.data)),
+    HtmlComment: (htmlComment) => `<!--${htmlComment.data}-->`,
+    HtmlElement: (htmlElement) => {
+      if (contentOf(htmlElement) !== undefined)
+        raw.push(htmlElement.namespace === "html" && isIn(RAW, htmlElement.name));
+      const attributes = htmlElement.attributes
+        .map((attribute) => ` ${attributeName(attribute)}="${escapeAttribute(attribute.value)}"`)
         .join("");
-      return `<${e.name}${attributes}>`;
+      return `<${htmlElement.name}${attributes}>`;
     },
   });
 

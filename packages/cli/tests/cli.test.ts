@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 import * as Command from "effect/cli/Command";
@@ -36,7 +36,7 @@ const fetchStub: typeof globalThis.fetch = (input) => {
   if (url === SLOW)
     // Never settles: the client gives up on it (and aborts it) when it times out.
     return Promise.withResolvers<Response>().promise;
-  if (url === FLAKY && requests.filter((r) => r === FLAKY).length === 1)
+  if (url === FLAKY && requests.filter((request) => request === FLAKY).length === 1)
     return Promise.resolve(new Response("busy", { status: 503 }));
   return Promise.resolve(
     url === REMOTE || url === FLAKY
@@ -52,11 +52,11 @@ const services = Layer.mergeAll(
 );
 
 /** Run a program with a fresh temporary directory, its path passed in. */
-const inTemp = <A, E, R>(f: (dir: string) => Effect.Effect<A, E, R>) =>
+const inTemp = <A, E, R>(transform: (dir: string) => Effect.Effect<A, E, R>) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      return yield* f(yield* fs.makeTempDirectoryScoped());
+      return yield* transform(yield* fs.makeTempDirectoryScoped());
     }),
   );
 
@@ -88,6 +88,7 @@ layer(services)("generate", (it) => {
           const result = yield* generate({ schema, out: `${dir}/out/order.ts` });
           const model = yield* Xsd.compile(yield* read(schema));
           const generated = yield* Xsd.generate(model, { source: "../order.xsd" });
+
           return [result, yield* read(`${dir}/out/order.ts`), generated] as const;
         }),
       );
@@ -116,6 +117,7 @@ layer(services)("generate", (it) => {
         Effect.gen(function* () {
           const stale = `${dir}/stale.ts`;
           yield* write(stale, "// old\n");
+
           return [
             yield* checkFailure(stale),
             yield* checkFailure(`${dir}/missing.ts`),
@@ -164,6 +166,7 @@ layer(services)("generate", (it) => {
             `<xs:schema ${XS}><xs:include schemaLocation="sub/local.xsd"/><xs:include schemaLocation="${REMOTE}"/>` +
               `<xs:element name="code" type="Code"/></xs:schema>`,
           );
+
           return `${dir}/main.xsd`;
         });
       const [refused, fetched] = yield* inTemp((dir) =>
@@ -171,6 +174,7 @@ layer(services)("generate", (it) => {
           const main = yield* schema(dir);
           const failure = yield* Effect.flip(generate({ schema: main, out: `${dir}/a.ts` }));
           yield* generate({ schema: main, out: `${dir}/b.ts`, remote: true });
+
           return [failure, yield* read(`${dir}/b.ts`)] as const;
         }),
       );
@@ -202,7 +206,7 @@ const driven = <A, E, R>(effect: Effect.Effect<A, E, R>, step: Duration.Input) =
   Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(effect);
     const tick: Effect.Effect<void> = Effect.suspend(() =>
-      P.isUndefined(fiber.pollUnsafe())
+      Predicate.isUndefined(fiber.pollUnsafe())
         ? TestClock.adjust(step).pipe(
             Effect.andThen(TestClock.withLive(Effect.sleep("1 millis"))),
             Effect.andThen(tick),
@@ -227,7 +231,7 @@ layer(services)("generate: remote documents", (it) => {
         "100 millis",
       );
       expect(written).toContain("export const Code = Schema.String;");
-      expect(requests.filter((r) => r === FLAKY)).toHaveLength(2);
+      expect(requests.filter((request) => request === FLAKY)).toHaveLength(2);
     }),
   );
 
@@ -240,7 +244,7 @@ layer(services)("generate: remote documents", (it) => {
         ),
       );
       expect(failure._tag).toBe("HttpClientError");
-      expect(requests.filter((r) => r === missing)).toHaveLength(1);
+      expect(requests.filter((request) => request === missing)).toHaveLength(1);
     }),
   );
 
@@ -256,7 +260,7 @@ layer(services)("generate: remote documents", (it) => {
       );
       assert.instanceOf(failure, RemoteFetchTimedOut);
       expect(failure.message).toContain(SLOW);
-      expect(requests.filter((r) => r === SLOW).length).toBeGreaterThan(1);
+      expect(requests.filter((request) => request === SLOW).length).toBeGreaterThan(1);
     }),
   );
 });

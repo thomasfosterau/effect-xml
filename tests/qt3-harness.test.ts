@@ -5,7 +5,7 @@
  */
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
@@ -63,16 +63,16 @@ const verdict = (assertion: Assertion, outcome: Outcome, engine: Engine = tableE
 
 const value = (...items: ReadonlyArray<XQuery.Item>) => Outcome.Value({ sequence: items });
 const raised = (code: string) => Outcome.Raised({ error: XQuery.xqueryError(code, "boom") });
-const passes = (v: Option.Option<string>) =>
+const passes = (option: Option.Option<string>) =>
   assert.isTrue(
-    Option.isNone(v),
-    Option.getOrElse(v, () => ""),
+    Option.isNone(option),
+    Option.getOrElse(option, () => ""),
   );
-const fails = (v: Option.Option<string>) =>
-  assert.isTrue(Option.isSome(v), "expected the assertion to fail");
+const fails = (option: Option.Option<string>) =>
+  assert.isTrue(Option.isSome(option), "expected the assertion to fail");
 
-const str = (s: string) => XQuery.AtomicValue.string(s);
-const int = (n: number) => XQuery.AtomicValue.integer(BigInt(n));
+const str = (text: string) => XQuery.AtomicValue.string(text);
+const int = (count: number) => XQuery.AtomicValue.integer(BigInt(count));
 
 describe("QT3 harness", () => {
   it("spec dependencies: exact versions and `+` ranges", () => {
@@ -214,7 +214,7 @@ describe("QT3 harness", () => {
       passes(yield* verdict(Assertion.AssertType({ type: "xs:integer" }), value(int(1)), engine));
       const [first] = asked;
       assert.isDefined(first);
-      const bound = Arr.findFirst(first.variables, (v) => v.name === "result");
+      const bound = Array.findFirst(first.variables, (variable) => variable.name === "result");
       assert(Option.isSome(bound));
       expect(bound.value.value).toEqual([int(1)]);
       fails(yield* verdict(Assertion.AssertDeepEq({ expr: "1" }), value(int(1)), engine));

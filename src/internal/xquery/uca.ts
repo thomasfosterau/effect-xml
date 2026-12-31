@@ -31,11 +31,11 @@
  *
  * @internal
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashSet from "effect/HashSet";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 
 /** The URI of the UCA collation family, before its `?` and parameters. */
@@ -54,24 +54,27 @@ export interface UcaCollation {
 type Params = Readonly<Record<string, string>>;
 
 /** The `name=value` pairs of a UCA URI's query, or why they are malformed. */
-const decode = (s: string): string =>
+const decode = (text: string): string =>
   Result.getOrElse(
-    Result.try(() => decodeURIComponent(s)),
-    () => s,
+    Result.try(() => decodeURIComponent(text)),
+    () => text,
   );
 
 const parameters = (uri: string): Result.Result<Params, string> => {
   const query = uri.slice(ucaBase.length + 1).replace(/#.*$/s, "");
   const pairs = query
     .split(";")
-    .filter((p) => p !== "")
-    .map((p): readonly [string, string] => {
-      const at = p.indexOf("=");
-      return at < 0 ? [decode(p), ""] : [decode(p.slice(0, at)), decode(p.slice(at + 1))];
+    .filter((part) => part !== "")
+    .map((part): readonly [string, string] => {
+      const at = part.indexOf("=");
+      return at < 0 ? [decode(part), ""] : [decode(part.slice(0, at)), decode(part.slice(at + 1))];
     });
-  const repeated = Arr.findFirst(pairs, ([name], i) => pairs.findIndex(([n]) => n === name) !== i);
+  const repeated = Array.findFirst(
+    pairs,
+    ([name], index) => pairs.findIndex(([text]) => text === name) !== index,
+  );
   return Option.match(repeated, {
-    onNone: () => Result.succeed(R.fromEntries(pairs)),
+    onNone: () => Result.succeed(Record.fromEntries(pairs)),
     onSome: ([name]) => Result.fail(`the parameter ${name} is repeated`),
   });
 };
@@ -86,14 +89,14 @@ const choice = <const A extends string>(
   allowed: ReadonlyArray<A>,
   otherwise: A,
 ): Read<A> =>
-  Option.match(R.get(params, name), {
+  Option.match(Record.get(params, name), {
     onNone: (): Read<A> => [otherwise, []],
-    onSome: (v): Read<A> =>
+    onSome: (value): Read<A> =>
       Option.match(
-        Arr.findFirst(allowed, (a) => a === v),
+        Array.findFirst(allowed, (innerValue) => innerValue === value),
         {
-          onNone: () => [otherwise, [`${name}=${v} is not one of ${allowed.join(", ")}`]],
-          onSome: (a) => [a, []],
+          onNone: () => [otherwise, [`${name}=${value} is not one of ${allowed.join(", ")}`]],
+          onSome: (innerValue) => [innerValue, []],
         },
       ),
   });
@@ -116,7 +119,7 @@ const known = HashSet.make(
 
 /** The locale `lang` asks for (`en` without it), if the runtime has collation data for it. */
 const locale = (params: Params): Read<string> =>
-  Option.match(R.get(params, "lang"), {
+  Option.match(Record.get(params, "lang"), {
     onNone: (): Read<string> => ["en", []],
     onSome: (lang): Read<string> => {
       if (lang === "") return ["en", []];
@@ -125,7 +128,7 @@ const locale = (params: Params): Read<string> =>
         Option.filter(
           Result.getSuccess(canonical).pipe(Option.flatMap(Option.fromNullishOr)),
           (tag) =>
-            Arr.isReadonlyArrayNonEmpty(
+            Array.isReadonlyArrayNonEmpty(
               Intl.Collator.supportedLocalesOf([tag], { localeMatcher: "lookup" }),
             ),
         ),
@@ -138,12 +141,18 @@ const locale = (params: Params): Read<string> =>
   });
 
 /** Code points of a string's NFD form, the UCA's identical level. */
-const identicalOrder = (a: string, b: string): number => {
-  const x = Array.from(a.normalize("NFD"), (c) => c.codePointAt(0) ?? 0);
-  const y = Array.from(b.normalize("NFD"), (c) => c.codePointAt(0) ?? 0);
-  return Arr.findFirst(x, (c, i) =>
-    c === y[i] ? Option.none() : Option.some(c - (y[i] ?? -1)),
-  ).pipe(Option.getOrElse(() => x.length - y.length));
+const identicalOrder = (left: string, right: string): number => {
+  const xValue = globalThis.Array.from(
+    left.normalize("NFD"),
+    (character) => character.codePointAt(0) ?? 0,
+  );
+  const yValue = globalThis.Array.from(
+    right.normalize("NFD"),
+    (character) => character.codePointAt(0) ?? 0,
+  );
+  return Array.findFirst(xValue, (code, index) =>
+    code === yValue[index] ? Option.none() : Option.some(code - (yValue[index] ?? -1)),
+  ).pipe(Option.getOrElse(() => xValue.length - yValue.length));
 };
 
 /** What a URI's parameters ask for, and the problems found reading them. */
@@ -217,42 +226,43 @@ const settings = (params: Params): Settings => {
  * (variable elements), so `quaternary` is tertiary and `identical` or
  * `quaternary` with `alternate=shifted` fall back to tertiary.
  */
-const effectiveStrength = (s: Settings): string =>
-  s.strength === "quaternary" || (s.strength === "identical" && s.alternate === "shifted")
+const effectiveStrength = (state: Settings): string =>
+  state.strength === "quaternary" ||
+  (state.strength === "identical" && state.alternate === "shifted")
     ? "tertiary"
-    : s.strength;
+    : state.strength;
 
 /** What the parameters ask for that this runtime cannot do. */
-const unsupported = (s: Settings, params: Params): ReadonlyArray<string> => {
-  const effective = effectiveStrength(s);
+const unsupported = (state: Settings, params: Params): ReadonlyArray<string> => {
+  const effective = effectiveStrength(state);
   return [
-    ...(s.backwards === "yes" ? ["backwards=yes"] : []),
-    ...(s.alternate === "shifted" && s.strength === "quaternary"
+    ...(state.backwards === "yes" ? ["backwards=yes"] : []),
+    ...(state.alternate === "shifted" && state.strength === "quaternary"
       ? ["strength=quaternary with alternate=shifted"]
       : []),
-    ...(s.alternate === "shifted" && s.strength === "identical"
+    ...(state.alternate === "shifted" && state.strength === "identical"
       ? ["strength=identical with alternate=shifted"]
       : []),
-    ...(s.caseLevel === "yes" && effective !== "primary"
+    ...(state.caseLevel === "yes" && effective !== "primary"
       ? [`caseLevel=yes with strength=${effective}`]
       : []),
-    ...(s.alternate !== "non-ignorable" && s.maxVariable !== "punct"
-      ? [`maxVariable=${s.maxVariable} with alternate=${s.alternate}`]
+    ...(state.alternate !== "non-ignorable" && state.maxVariable !== "punct"
+      ? [`maxVariable=${state.maxVariable} with alternate=${state.alternate}`]
       : []),
-    ...(Option.exists(R.get(params, "reorder"), (v) => v !== "") ? ["reorder"] : []),
-    ...(R.has(params, "version") ? ["version"] : []),
-    ...R.keys(params)
+    ...(Option.exists(Record.get(params, "reorder"), (value) => value !== "") ? ["reorder"] : []),
+    ...(Record.has(params, "version") ? ["version"] : []),
+    ...Record.keys(params)
       .filter((name) => !HashSet.has(known, name))
       .map((name) => `the parameter ${name}`),
   ].map((what) => `${what} is not supported`);
 };
 
 /** The `Intl.Collator` for settings (a combination it can't do having been dropped). */
-const collatorOf = (s: Settings): Result.Result<UcaCollation, string> => {
-  const effective = effectiveStrength(s);
+const collatorOf = (state: Settings): Result.Result<UcaCollation, string> => {
+  const effective = effectiveStrength(state);
   const sensitivity: Intl.CollatorOptions["sensitivity"] =
     effective === "primary"
-      ? s.caseLevel === "yes"
+      ? state.caseLevel === "yes"
         ? "case"
         : "base"
       : effective === "secondary"
@@ -260,19 +270,21 @@ const collatorOf = (s: Settings): Result.Result<UcaCollation, string> => {
         : "variant";
   return Result.try({
     try: () => {
-      const collator = new Intl.Collator(s.tag, {
+      const collator = new Intl.Collator(state.tag, {
         usage: "sort",
         sensitivity,
-        ignorePunctuation: s.alternate !== "non-ignorable",
-        numeric: s.numeric === "yes",
-        caseFirst: s.caseFirst === "no" ? "false" : s.caseFirst === "upper" ? "upper" : "lower",
+        ignorePunctuation: state.alternate !== "non-ignorable",
+        numeric: state.numeric === "yes",
+        caseFirst:
+          state.caseFirst === "no" ? "false" : state.caseFirst === "upper" ? "upper" : "lower",
       });
       return {
-        numeric: s.numeric === "yes",
+        numeric: state.numeric === "yes",
         compare:
           effective === "identical"
-            ? (a: string, b: string) => collator.compare(a, b) || identicalOrder(a, b)
-            : (a: string, b: string) => collator.compare(a, b),
+            ? (left: string, right: string) =>
+                collator.compare(left, right) || identicalOrder(left, right)
+            : (left: string, right: string) => collator.compare(left, right),
       };
     },
     catch: () => "the runtime rejected the collation options",
@@ -282,11 +294,11 @@ const collatorOf = (s: Settings): Result.Result<UcaCollation, string> => {
 const build = (params: Params): Result.Result<UcaCollation, string> => {
   const [fallback, fallbackProblems] = choice(params, "fallback", ["yes", "no"], "yes");
   // A `fallback` that is not a boolean cannot be told what to fall back to.
-  if (Arr.isReadonlyArrayNonEmpty(fallbackProblems))
+  if (Array.isReadonlyArrayNonEmpty(fallbackProblems))
     return Result.fail(fallbackProblems.join("; "));
   const asked = settings(params);
   const problems = [...asked.problems, ...unsupported(asked, params)];
-  return fallback === "no" && Arr.isReadonlyArrayNonEmpty(problems)
+  return fallback === "no" && Array.isReadonlyArrayNonEmpty(problems)
     ? Result.fail(problems.join("; "))
     : collatorOf(asked);
 };

@@ -12,7 +12,7 @@
  */
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import type { QName } from "../../../Name.ts";
 import { type XQueryError, xqueryError } from "../../../XQuery/Error.ts";
@@ -116,8 +116,8 @@ export const isCallable = (item: Item): item is FunctionItem | MapItem | ArrayIt
   item instanceof FunctionItem || item instanceof MapItem || item instanceof ArrayItem;
 
 /** How many arguments a function item takes (maps and arrays take one). */
-export const arityOf = (f: FunctionItem | MapItem | ArrayItem): number =>
-  f instanceof FunctionItem ? f.arity : 1;
+export const arityOf = (item: FunctionItem | MapItem | ArrayItem): number =>
+  item instanceof FunctionItem ? item.arity : 1;
 
 /** The one atomic value of a sequence, or `err:XPTY0004`. */
 export const singleAtomic = (sequence: Sequence, what: string, offset?: number): AtomicValue => {
@@ -130,33 +130,33 @@ export const singleAtomic = (sequence: Sequence, what: string, offset?: number):
 
 /** An array's member at a 1-based position: `err:FOAY0001` when there is none. */
 export const arrayMember = (array: ArrayItem, position: AtomicValue, offset?: number): Sequence => {
-  const v = position.value;
-  if (!P.isBigInt(v) || !derivesFrom(position.type, AtomicTypes.integer))
+  const value = position.value;
+  if (!Predicate.isBigInt(value) || !derivesFrom(position.type, AtomicTypes.integer))
     return raise(
       "XPTY0004",
       `an array is indexed by an xs:integer, not xs:${position.type.name}`,
       offset,
     );
   return Option.getOrElse(
-    v >= 1n && v <= BigInt(array.size) ? array.get(Number(v)) : Option.none(),
-    () => raise("FOAY0001", `the array has no member ${v} (its size is ${array.size})`, offset),
+    value >= 1n && value <= BigInt(array.size) ? array.get(Number(value)) : Option.none(),
+    () => raise("FOAY0001", `the array has no member ${value} (its size is ${array.size})`, offset),
   );
 };
 
 /** Call a function item with arguments its arity already matched. */
 export const callFunction = (
-  f: FunctionItem | MapItem | ArrayItem,
+  item: FunctionItem | MapItem | ArrayItem,
   args: ReadonlyArray<Sequence>,
   offset?: number,
 ): Sequence => {
-  if (f instanceof Closure) return f.call(args);
-  if (f instanceof FunctionItem) return unwrap(f.invoke(args), offset);
+  if (item instanceof Closure) return item.call(args);
+  if (item instanceof FunctionItem) return unwrap(item.invoke(args), offset);
   const key = singleAtomic(args[0] ?? [], "the key", offset);
-  if (f instanceof MapItem) return Option.getOrElse(f.get(key), () => []);
+  if (item instanceof MapItem) return Option.getOrElse(item.get(key), () => []);
   // An array is a function(xs:integer) as item()*: the function conversion rules
   // cast an untyped argument.
   return arrayMember(
-    f,
+    item,
     key.type === AtomicTypes.untypedAtomic
       ? castAtomic(key, AtomicTypes.integer, undefined, offset)
       : key,

@@ -1,6 +1,6 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import type { HtmlDocumentMode } from "../../Html/Node.ts";
 
 // Public identifier prefixes that put the document into quirks mode
@@ -81,24 +81,26 @@ export const documentModeOf = (
   systemId: Option.Option<string>,
 ): HtmlDocumentMode => {
   if (forceQuirks || name.toLowerCase() !== "html") return "quirks";
-  const p = Option.getOrNull(Option.map(publicId, Str.toLowerCase));
-  const s = Option.getOrNull(Option.map(systemId, Str.toLowerCase));
+  const firstOrNull = Option.getOrNull(Option.map(publicId, String.toLowerCase));
+  const secondOrNull = Option.getOrNull(Option.map(systemId, String.toLowerCase));
   if (
-    p === "-//w3o//dtd w3 html strict 3.0//en//" ||
-    p === "-/w3c/dtd html 4.0 transitional/en" ||
-    p === "html" ||
-    s === "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"
+    firstOrNull === "-//w3o//dtd w3 html strict 3.0//en//" ||
+    firstOrNull === "-/w3c/dtd html 4.0 transitional/en" ||
+    firstOrNull === "html" ||
+    secondOrNull === "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"
   ) {
     return "quirks";
   }
-  if (p === null) return "no-quirks";
-  if (Arr.some(QUIRKY_PUBLIC_PREFIXES, (prefix) => p.startsWith(prefix))) return "quirks";
-  const html401 = p.startsWith(HTML401_FRAMESET) || p.startsWith(HTML401_TRANSITIONAL);
-  if (html401 && s === null) return "quirks";
+  if (firstOrNull === null) return "no-quirks";
+  if (Array.some(QUIRKY_PUBLIC_PREFIXES, (prefix) => firstOrNull.startsWith(prefix)))
+    return "quirks";
+  const html401 =
+    firstOrNull.startsWith(HTML401_FRAMESET) || firstOrNull.startsWith(HTML401_TRANSITIONAL);
+  if (html401 && secondOrNull === null) return "quirks";
   if (
     html401 ||
-    p.startsWith("-//w3c//dtd xhtml 1.0 frameset//") ||
-    p.startsWith("-//w3c//dtd xhtml 1.0 transitional//")
+    firstOrNull.startsWith("-//w3c//dtd xhtml 1.0 frameset//") ||
+    firstOrNull.startsWith("-//w3c//dtd xhtml 1.0 transitional//")
   ) {
     return "limited-quirks";
   }

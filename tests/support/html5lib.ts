@@ -11,7 +11,7 @@
  * converts it to.
  */
 import { Parser, Token } from "@thomasfosterau/effect-parse";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -50,7 +50,7 @@ const headers: ReadonlyArray<string> = [
 const headerLine = Parser.delimited(
   Token.literal("#"),
   Token.takeWhile([Token.range("a", "z"), "-"], { min: 1 }).pipe(
-    Parser.filter((h) => Arr.contains(headers, h)),
+    Parser.filter((h) => Array.contains(headers, h)),
   ),
   Parser.alt(Token.literal("\n"), Parser.eof),
 ).pipe(Parser.expected("section header"));
@@ -68,13 +68,13 @@ const section = Parser.seq(
 
 const test = Parser.seq(
   section.pipe(
-    Parser.filter((s) => s.name === "data"),
+    Parser.filter((state) => state.name === "data"),
     Parser.expected("#data"),
   ),
-  Parser.repeat(section.pipe(Parser.filter((s) => s.name !== "data"))),
+  Parser.repeat(section.pipe(Parser.filter((state) => state.name !== "data"))),
 ).pipe(
   Parser.map(([data, rest]): Html5libTest => {
-    const find = (name: string) => rest.find((s) => s.name === name);
+    const find = (name: string) => rest.find((state) => state.name === name);
     const scriptOn = find("script-on") !== undefined;
     const scriptOff = find("script-off") !== undefined;
     return {
@@ -101,23 +101,26 @@ const htmlNsPrefix = (ns: HtmlNamespace): string =>
 
 // Namespaced (foreign) attributes serialize as "prefix local"; html5lib sorts
 // attributes by that displayed name.
-const htmlAttrName = (a: HtmlAttribute): string =>
-  Option.match(a.prefix, { onNone: () => a.name, onSome: (prefix) => `${prefix} ${a.name}` });
+const htmlAttrName = (htmlAttribute: HtmlAttribute): string =>
+  Option.match(htmlAttribute.prefix, {
+    onNone: () => htmlAttribute.name,
+    onSome: (prefix) => `${prefix} ${htmlAttribute.name}`,
+  });
 
 const byHtmlAttrName: Order.Order<HtmlAttribute> = Order.mapInput(Order.String, htmlAttrName);
 
 const serializeHtmlChildren = (
   children: ReadonlyArray<HtmlNode>,
   depth: number,
-): ReadonlyArray<string> => Arr.flatMap(children, (c) => serializeHtmlNode(c, depth));
+): ReadonlyArray<string> => Array.flatMap(children, (child) => serializeHtmlNode(child, depth));
 
 const serializeHtmlNode = (node: HtmlNode, depth: number): ReadonlyArray<string> =>
   Match.valueTags(node, {
     HtmlElement: (el): ReadonlyArray<string> => [
       `| ${indent(depth)}<${htmlNsPrefix(el.namespace)}${el.name}>`,
-      ...Arr.map(
-        Arr.sort(el.attributes, byHtmlAttrName),
-        (a) => `| ${indent(depth + 1)}${htmlAttrName(a)}="${a.value}"`,
+      ...Array.map(
+        Array.sort(el.attributes, byHtmlAttrName),
+        (attribute) => `| ${indent(depth + 1)}${htmlAttrName(attribute)}="${attribute.value}"`,
       ),
       ...serializeHtmlChildren(el.children, depth + 1),
       // A template's contents are a separate fragment, which html5lib writes
@@ -130,13 +133,15 @@ const serializeHtmlNode = (node: HtmlNode, depth: number): ReadonlyArray<string>
         ],
       }),
     ],
-    HtmlText: (t) => [`| ${indent(depth)}"${t.data}"`],
-    HtmlComment: (c) => [`| ${indent(depth)}<!-- ${c.data} -->`],
+    HtmlText: (htmlText) => [`| ${indent(depth)}"${htmlText.data}"`],
+    HtmlComment: (htmlComment) => [`| ${indent(depth)}<!-- ${htmlComment.data} -->`],
   });
 
-const serializeHtmlDoctype = (d: HtmlDoctype): string =>
-  `| <!DOCTYPE ${d.name}` +
-  (d.publicId !== "" || d.systemId !== "" ? ` "${d.publicId}" "${d.systemId}"` : "") +
+const serializeHtmlDoctype = (htmlDoctype: HtmlDoctype): string =>
+  `| <!DOCTYPE ${htmlDoctype.name}` +
+  (htmlDoctype.publicId !== "" || htmlDoctype.systemId !== ""
+    ? ` "${htmlDoctype.publicId}" "${htmlDoctype.systemId}"`
+    : "") +
   ">";
 
 /** Serialize a parsed fragment (the context element's children) into html5lib's notation. */
@@ -159,10 +164,10 @@ const MATHML_NS = "http://www.w3.org/1998/Math/MathML";
 const nsPrefix = (uri: QName["namespace"]): string =>
   Option.contains(uri, SVG_NS) ? "svg " : Option.contains(uri, MATHML_NS) ? "math " : "";
 
-const attrName = (a: XmlAttribute): string =>
-  Option.match(a.name.prefix, {
-    onNone: () => a.name.local,
-    onSome: (prefix) => `${prefix} ${a.name.local}`,
+const attrName = (xmlAttribute: XmlAttribute): string =>
+  Option.match(xmlAttribute.name.prefix, {
+    onNone: () => xmlAttribute.name.local,
+    onSome: (prefix) => `${prefix} ${xmlAttribute.name.local}`,
   });
 
 const byAttrName: Order.Order<XmlAttribute> = Order.mapInput(Order.String, attrName);
@@ -170,33 +175,33 @@ const byAttrName: Order.Order<XmlAttribute> = Order.mapInput(Order.String, attrN
 const serializeChildren = (
   children: ReadonlyArray<XmlNode>,
   depth: number,
-): ReadonlyArray<string> => Arr.flatMap(children, (c) => serializeNode(c, depth));
+): ReadonlyArray<string> => Array.flatMap(children, (child) => serializeNode(child, depth));
 
 const serializeNode = (node: XmlNode, depth: number): ReadonlyArray<string> =>
   Match.valueTags(node, {
     XmlElement: (el): ReadonlyArray<string> => [
       `| ${indent(depth)}<${nsPrefix(el.name.namespace)}${el.name.local}>`,
-      ...Arr.map(
-        Arr.sort(el.attributes, byAttrName),
-        (a) => `| ${indent(depth + 1)}${attrName(a)}="${a.value}"`,
+      ...Array.map(
+        Array.sort(el.attributes, byAttrName),
+        (attribute) => `| ${indent(depth + 1)}${attrName(attribute)}="${attribute.value}"`,
       ),
       // `Html.toXml` makes a template's contents its children.
       ...(el.name.local === "template" && Option.contains(el.name.namespace, HTML_NS)
         ? [`| ${indent(depth + 1)}content`, ...serializeChildren(el.children, depth + 2)]
         : serializeChildren(el.children, depth + 1)),
     ],
-    XmlText: (t) => [`| ${indent(depth)}"${t.data}"`],
-    XmlCData: (t) => [`| ${indent(depth)}"${t.data}"`],
-    XmlComment: (c) => [`| ${indent(depth)}<!-- ${c.data} -->`],
+    XmlText: (xmlText) => [`| ${indent(depth)}"${xmlText.data}"`],
+    XmlCData: (xmlCData) => [`| ${indent(depth)}"${xmlCData.data}"`],
+    XmlComment: (xmlComment) => [`| ${indent(depth)}<!-- ${xmlComment.data} -->`],
     XmlProcessingInstruction: (pi) => [
       `| ${indent(depth)}<?${pi.target}${pi.data ? " " + pi.data : ""}>`,
     ],
   });
 
-const serializeDoctype = (d: XmlDoctype): string =>
-  `| <!DOCTYPE ${d.name}` +
-  (Option.isSome(d.publicId) || Option.isSome(d.systemId)
-    ? ` "${Option.getOrElse(d.publicId, () => "")}" "${Option.getOrElse(d.systemId, () => "")}"`
+const serializeDoctype = (xmlDoctype: XmlDoctype): string =>
+  `| <!DOCTYPE ${xmlDoctype.name}` +
+  (Option.isSome(xmlDoctype.publicId) || Option.isSome(xmlDoctype.systemId)
+    ? ` "${Option.getOrElse(xmlDoctype.publicId, () => "")}" "${Option.getOrElse(xmlDoctype.systemId, () => "")}"`
     : "") +
   ">";
 

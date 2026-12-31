@@ -5,7 +5,7 @@
  * `recover: true` it repairs a malformed document instead. `Xml.build` runs
  * it over a stream of events, {@link buildChunks} over complete input.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import { absurd } from "effect/Function";
 import * as Option from "effect/Option";
@@ -76,7 +76,7 @@ interface Frame {
 
 const isElement = (node: XmlNode): node is XmlElement => node._tag === "XmlElement";
 const isText = (node: XmlNode): node is XmlText => node._tag === "XmlText";
-const isWhitespace = (s: string): boolean => /^\s*$/.test(s);
+const isWhitespace = (text: string): boolean => /^\s*$/.test(text);
 
 /**
  * Up to this many attributes, a repeated name is found by scanning the names
@@ -91,29 +91,30 @@ const added = (set: Set<string>, key: string): boolean => {
   return true;
 };
 
-/** Whether an attribute before `i` has the raw name of attribute `i`. */
-const repeats = (attributes: ReadonlyArray<Attribute>, i: number): boolean => {
-  const name = attributes[i]?.name;
-  for (let j = 0; j < i; j++) if (attributes[j]?.name === name) return true;
+/** Whether an attribute before `index` has the raw name of attribute `index`. */
+const repeats = (attributes: ReadonlyArray<Attribute>, index: number): boolean => {
+  const name = attributes[index]?.name;
+  for (let innerIndex = 0; innerIndex < index; innerIndex++)
+    if (attributes[innerIndex]?.name === name) return true;
   return false;
 };
 
-/** Whether one of the first `n` attributes resolved has the expanded name of `name`. */
-const expands = (list: ReadonlyArray<XmlAttribute>, n: number, name: QName): boolean => {
-  for (let j = 0; j < n; j++) {
-    const a = list[j];
+/** Whether one of the first `count` attributes resolved has the expanded name of `name`. */
+const expands = (list: ReadonlyArray<XmlAttribute>, count: number, name: QName): boolean => {
+  for (let innerIndex = 0; innerIndex < count; innerIndex++) {
+    const listEntry = list[innerIndex];
     if (
-      a !== undefined &&
-      a.name.local === name.local &&
-      sameNamespace(a.name.namespace, name.namespace)
+      listEntry !== undefined &&
+      listEntry.name.local === name.local &&
+      sameNamespace(listEntry.name.namespace, name.namespace)
     )
       return true;
   }
   return false;
 };
 
-const duplicateAttribute = (element: TagName, a: Attribute): DuplicateAttribute =>
-  new DuplicateAttribute({ element, attribute: a.name, position: a.span.start });
+const duplicateAttribute = (element: TagName, attribute: Attribute): DuplicateAttribute =>
+  new DuplicateAttribute({ element, attribute: attribute.name, position: attribute.span.start });
 
 /**
  * Folds SAX events into a document. Each step runs once per event, so it is
@@ -204,8 +205,8 @@ export class Builder {
     if (prefix === "xmlns") return Namespaces.xmlns;
     const key = prefix ?? "";
     let uri = own.get(key);
-    for (let i = this.scopes.length - 1; uri === undefined && i >= 0; i--) {
-      uri = this.scopes[i]?.get(key);
+    for (let index = this.scopes.length - 1; uri === undefined && index >= 0; index--) {
+      uri = this.scopes[index]?.get(key);
     }
     if (uri === undefined) return null;
     // `xmlns:p=""` undeclares `p` (XML 1.1; an error in 1.0, reported earlier).
@@ -216,7 +217,7 @@ export class Builder {
 
   /** Whether `xmlns:p=""` may undeclare a prefix: an XML 1.1 document (Namespaces in XML 1.1 §5). */
   private get unbinding(): boolean {
-    return Option.exists(this.declaration, (d) => d.version === "1.1");
+    return Option.exists(this.declaration, (xmlDeclaration) => xmlDeclaration.version === "1.1");
   }
 
   /** The name `raw` stands for, or `undefined` with {@link failure} set. */
@@ -240,10 +241,11 @@ export class Builder {
   private collectBindings(attributes: ReadonlyArray<Attribute>): Bindings {
     if (!this.namespaces) return NO_BINDINGS;
     let bindings: Map<string, string> | undefined = undefined;
-    for (const a of attributes) {
-      if (!a.name.startsWith("xmlns")) continue;
-      if (a.name === "xmlns") (bindings ??= new Map()).set("", a.value);
-      else if (a.name.startsWith("xmlns:")) (bindings ??= new Map()).set(a.name.slice(6), a.value);
+    for (const attribute of attributes) {
+      if (!attribute.name.startsWith("xmlns")) continue;
+      if (attribute.name === "xmlns") (bindings ??= new Map()).set("", attribute.value);
+      else if (attribute.name.startsWith("xmlns:"))
+        (bindings ??= new Map()).set(attribute.name.slice(6), attribute.value);
     }
     return bindings ?? NO_BINDINGS;
   }
@@ -373,48 +375,48 @@ export class Builder {
     attributes: ReadonlyArray<Attribute>,
     bindings: Bindings,
   ): ReadonlyArray<XmlAttribute> | undefined {
-    const n = attributes.length;
-    if (n === 0) return NO_NODES;
+    const count = attributes.length;
+    if (count === 0) return NO_NODES;
     // Resolved into a scratch list, then copied out at its exact length
     // (see `exactly`).
     const list = this.resolved;
     // Few attributes: compare with the ones before. Many: a set of the raw
     // names and expanded names (which have a space, as no raw name does).
-    const set = n > SCAN_LIMIT ? new Set<string>() : undefined;
-    for (let i = 0; i < n; i++) {
-      const a = attributes[i];
+    const set = count > SCAN_LIMIT ? new Set<string>() : undefined;
+    for (let index = 0; index < count; index++) {
+      const attribute = attributes[index];
       const resolved =
-        a === undefined
+        attribute === undefined
           ? undefined
-          : this.attribute(element, attributes, i, a, list, set, bindings);
+          : this.attribute(element, attributes, index, attribute, list, set, bindings);
       if (resolved === undefined) return undefined;
-      list[i] = resolved;
+      list[index] = resolved;
     }
-    return exactly(list, 0, n);
+    return exactly(list, 0, count);
   }
 
   /** The attributes {@link attributes} has resolved so far. */
   private readonly resolved: Array<XmlAttribute> = [];
 
   /**
-   * Attribute `i` of a start tag (`a`), resolved, unless it repeats the name
+   * Attribute `index` of a start tag (`attribute`), resolved, unless it repeats the name
    * or the expanded name of one before it (in `list`, or `set` for many).
    * `undefined` with {@link failure} set on a failure.
    */
   private attribute(
     element: TagName,
     attributes: ReadonlyArray<Attribute>,
-    i: number,
-    a: Attribute,
+    index: number,
+    attribute: Attribute,
     list: ReadonlyArray<XmlAttribute>,
     set: Set<string> | undefined,
     bindings: Bindings,
   ): XmlAttribute | undefined {
-    if (set === undefined ? repeats(attributes, i) : !added(set, a.name)) {
-      this.failure = duplicateAttribute(element, a);
+    if (set === undefined ? repeats(attributes, index) : !added(set, attribute.name)) {
+      this.failure = duplicateAttribute(element, attribute);
       return undefined;
     }
-    const name = this.resolve(a.name, true, a.span, bindings);
+    const name = this.resolve(attribute.name, true, attribute.span, bindings);
     if (name === undefined) return undefined;
     // Only a prefixed name can share its expanded name with an earlier one spelt differently.
     const namespace = name.namespace;
@@ -422,13 +424,13 @@ export class Builder {
       Option.isSome(name.prefix) &&
       Option.isSome(namespace) &&
       (set === undefined
-        ? expands(list, i, name)
+        ? expands(list, index, name)
         : !added(set, `${namespace.value} ${name.local}`));
     if (expanded) {
-      this.failure = duplicateAttribute(element, a);
+      this.failure = duplicateAttribute(element, attribute);
       return undefined;
     }
-    return this.attributeNode(name, a.value);
+    return this.attributeNode(name, attribute.value);
   }
 
   /**
@@ -500,7 +502,7 @@ export class Builder {
       return;
     }
     Option.map(
-      Arr.findLastIndex(this.stack, (frame) => frame.rawName === rawName),
+      Array.findLastIndex(this.stack, (frame) => frame.rawName === rawName),
       (index) => {
         if (index === 0) this.rootEnded = true;
         this.closeAbove(Math.max(index, 1));
@@ -536,7 +538,7 @@ export class Builder {
 
   finish(position: Position): Result.Result<XmlDocument, SaxError> {
     if (this.recover) {
-      if (!Arr.isReadonlyArrayNonEmpty(this.stack) && !this.top.some(isElement)) {
+      if (!Array.isReadonlyArrayNonEmpty(this.stack) && !this.top.some(isElement)) {
         this.openRoot(synthesizedRoot());
       }
       this.closeAbove(0);
@@ -574,12 +576,12 @@ const recoverAttributes = (
   attributes: ReadonlyArray<Attribute>,
   resolve: (name: string, at: Span) => QName,
 ): ReadonlyArray<XmlAttribute> => {
-  if (!Arr.isReadonlyArrayNonEmpty(attributes)) return NO_NODES;
+  if (!Array.isReadonlyArrayNonEmpty(attributes)) return NO_NODES;
   const seen = new Set<string>();
   const list: Array<XmlAttribute> = [];
-  for (const a of attributes) {
-    const name = resolve(a.name, a.span);
-    if (seen.has(a.name)) continue;
+  for (const attribute of attributes) {
+    const name = resolve(attribute.name, attribute.span);
+    if (seen.has(attribute.name)) continue;
     // An expanded-name key has a space, which no raw name has, so the two never collide.
     const namespace = name.namespace;
     const expanded = Option.isNone(namespace) ? undefined : `${namespace.value} ${name.local}`;
@@ -587,8 +589,8 @@ const recoverAttributes = (
       if (seen.has(expanded)) continue;
       seen.add(expanded);
     }
-    seen.add(a.name);
-    list.push(Nodes.attribute(name, a.value));
+    seen.add(attribute.name);
+    list.push(Nodes.attribute(name, attribute.value));
   }
   return list;
 };

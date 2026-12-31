@@ -9,11 +9,11 @@
  * the number formatted from them exactly, as an `xs:decimal`: a double or
  * float becomes the shortest decimal that converts back to it.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import type { Sequence } from "../../item.ts";
 import { AtomicTypes, derivesFrom } from "../../types.ts";
 import { raise } from "../raise.ts";
@@ -51,9 +51,13 @@ const formatInteger = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
   if (sequence === undefined)
     return pictureError(`"${token}" is not a valid decimal digit pattern`, call.offset);
   if (value === undefined) return str("");
-  const n = P.isBigInt(value.value) ? value.value : 0n;
-  const formatted = formatInSequence(n < 0n ? -n : n, sequence, modifier.startsWith("o"));
-  return str(n < 0n ? `-${formatted}` : formatted);
+  const valueValue = Predicate.isBigInt(value.value) ? value.value : 0n;
+  const formatted = formatInSequence(
+    valueValue < 0n ? -valueValue : valueValue,
+    sequence,
+    modifier.startsWith("o"),
+  );
+  return str(valueValue < 0n ? `-${formatted}` : formatted);
 };
 
 // -----------------------------------------------------------------------------
@@ -125,31 +129,31 @@ interface SubPicture {
 
 type Kind = "family" | "digit" | "decimal" | "grouping" | "exponent" | "passive";
 
-const kindOf = (c: string, df: DecimalFormat): Kind => {
-  const cp = c.codePointAt(0) ?? 0;
+const kindOf = (character: string, df: DecimalFormat): Kind => {
+  const cp = character.codePointAt(0) ?? 0;
   if (cp >= df.zero && cp <= df.zero + 9) return "family";
-  if (c === df.digit) return "digit";
-  if (c === df.decimal) return "decimal";
-  if (c === df.grouping) return "grouping";
+  if (character === df.digit) return "digit";
+  if (character === df.decimal) return "decimal";
+  if (character === df.grouping) return "grouping";
   return "passive";
 };
 
-const isDigitSign = (k: Kind): boolean => k === "family" || k === "digit";
+const isDigitSign = (kind: Kind): boolean => kind === "family" || kind === "digit";
 
-const count = (kinds: ReadonlyArray<Kind>, p: (k: Kind) => boolean): number =>
-  kinds.filter(p).length;
+const count = (kinds: ReadonlyArray<Kind>, predicate: (k: Kind) => boolean): number =>
+  kinds.filter(predicate).length;
 
 /** The integer part's grouping: the digits to the right of each of its separators. */
 const integerGroupingOf = (integer: ReadonlyArray<Kind>, separator: string): Grouping => {
   const digits = count(integer, isDigitSign);
-  const at = integer.flatMap((k, i) =>
-    k === "grouping" ? [[count(integer.slice(i + 1), isDigitSign), separator] as const] : [],
+  const at = integer.flatMap((kind, index) =>
+    kind === "grouping" ? [[count(integer.slice(index + 1), isDigitSign), separator] as const] : [],
   );
   // A regular grouping repeats as far as the number needs; any other applies where it was written.
   return groupingOf(at, digits);
 };
 
-const isActive = (k: Kind): boolean => k !== "passive";
+const isActive = (kind: Kind): boolean => kind !== "passive";
 
 /** The first rule of a list that is broken: `err:FODF1310` naming it. */
 const checkRules = (rules: ReadonlyArray<readonly [boolean, string]>, offset: number): void => {
@@ -165,11 +169,12 @@ const sizesOf = (
   hasDecimal: boolean,
   hasExponent: boolean,
 ) => {
-  const scaling = count(integer, (k) => k === "family");
+  const scaling = count(integer, (kind) => kind === "family");
   const integerSize = !hasDecimal && !anyFamily ? 1 : scaling;
   const fractionMax = count(fraction, isDigitSign);
   const bothZero = integerSize === 0 && fractionMax === 0;
-  const minimumFraction = bothZero && hasExponent ? 1 : count(fraction, (k) => k === "family");
+  const minimumFraction =
+    bothZero && hasExponent ? 1 : count(fraction, (kind) => kind === "family");
   const maximumFraction = bothZero && hasExponent ? 1 : fractionMax;
   const minimumInteger =
     (bothZero && !hasExponent) || (hasExponent && integerSize === 0 && integer.includes("digit"))
@@ -185,26 +190,28 @@ const sizesOf = (
 
 /** The active part of a sub-picture split at its exponent and decimal separators. */
 const partsOf = (active: ReadonlyArray<Kind>) => {
-  const e = active.indexOf("exponent");
-  const mantissa = e < 0 ? active : active.slice(0, e);
-  const d = mantissa.indexOf("decimal");
+  const firstFound = active.indexOf("exponent");
+  const mantissa = firstFound < 0 ? active : active.slice(0, firstFound);
+  const secondFound = mantissa.indexOf("decimal");
   return {
     mantissa,
-    exponent: e < 0 ? [] : active.slice(e + 1),
-    integer: d < 0 ? mantissa : mantissa.slice(0, d),
-    fraction: d < 0 ? [] : mantissa.slice(d + 1),
-    hasExponent: e >= 0,
-    hasDecimal: d >= 0,
+    exponent: firstFound < 0 ? [] : active.slice(firstFound + 1),
+    integer: secondFound < 0 ? mantissa : mantissa.slice(0, secondFound),
+    fraction: secondFound < 0 ? [] : mantissa.slice(secondFound + 1),
+    hasExponent: firstFound >= 0,
+    hasDecimal: secondFound >= 0,
   };
 };
 
 /** A sub-picture's characters classified; an exponent separator between two active characters is the exponent sign. */
 const classify = (sub: ReadonlyArray<string>, df: DecimalFormat) => {
-  const base = sub.map((c) => kindOf(c, df));
+  const base = sub.map((character) => kindOf(character, df));
   const firstActive = base.findIndex(isActive);
   const lastActive = base.findLastIndex(isActive);
-  const kinds = base.map((k, i): Kind =>
-    k === "passive" && sub[i] === df.exponent && i > firstActive && i < lastActive ? "exponent" : k,
+  const kinds = base.map((kind, index): Kind =>
+    kind === "passive" && sub[index] === df.exponent && index > firstActive && index < lastActive
+      ? "exponent"
+      : kind,
   );
   return { kinds, firstActive, lastActive };
 };
@@ -212,34 +219,38 @@ const classify = (sub: ReadonlyArray<string>, df: DecimalFormat) => {
 /** Check a sub-picture against §4.7.3 and work out its variables (§4.7.4). */
 const analyse = (sub: ReadonlyArray<string>, df: DecimalFormat, offset: number): SubPicture => {
   const { kinds, firstActive, lastActive } = classify(sub, df);
-  const percent = sub.filter((c) => c === df.percent).length;
-  const permille = sub.filter((c) => c === df.permille).length;
+  const percent = sub.filter((character) => character === df.percent).length;
+  const permille = sub.filter((character) => character === df.permille).length;
   const active = kinds.slice(firstActive, lastActive + 1);
   const { mantissa, exponent, integer, fraction, hasExponent, hasDecimal } = partsOf(active);
   checkRules(
     [
       [percent + permille > 1, "more than one percent or per-mille sign"],
-      [count(kinds, (k) => k === "exponent") > 1, "more than one exponent separator"],
+      [count(kinds, (kind) => kind === "exponent") > 1, "more than one exponent separator"],
       [firstActive < 0, "no digit"],
       [active.includes("passive"), "a passive character between active ones"],
       [
-        hasExponent && (percent + permille > 0 || exponent.some((k) => k !== "family")),
+        hasExponent && (percent + permille > 0 || exponent.some((kind) => kind !== "family")),
         "an exponent that is not all digits",
       ],
-      [count(mantissa, (k) => k === "decimal") > 1, "more than one decimal separator"],
+      [count(mantissa, (kind) => kind === "decimal") > 1, "more than one decimal separator"],
       [!mantissa.some(isDigitSign), "no digit in the mantissa"],
       [
         integer.at(-1) === "grouping" ||
           fraction[0] === "grouping" ||
-          mantissa.some((k, i) => k === "grouping" && mantissa[i + 1] === "grouping"),
+          mantissa.some((kind, index) => kind === "grouping" && mantissa[index + 1] === "grouping"),
         "a misplaced grouping separator",
       ],
       [
-        integer.some((k, i) => k === "family" && integer.slice(i + 1).includes("digit")),
+        integer.some(
+          (kind, index) => kind === "family" && integer.slice(index + 1).includes("digit"),
+        ),
         "an optional digit after a mandatory one",
       ],
       [
-        fraction.some((k, i) => k === "digit" && fraction.slice(i + 1).includes("family")),
+        fraction.some(
+          (kind, index) => kind === "digit" && fraction.slice(index + 1).includes("family"),
+        ),
         "a mandatory digit after an optional one",
       ],
     ],
@@ -250,10 +261,10 @@ const analyse = (sub: ReadonlyArray<string>, df: DecimalFormat, offset: number):
     suffix: sub.slice(lastActive + 1).join(""),
     integerGrouping: integerGroupingOf(integer, df.grouping),
     ...sizesOf(integer, fraction, kinds.includes("family"), hasDecimal, hasExponent),
-    fractionGrouping: fraction.flatMap((k, i) =>
-      k === "grouping" ? [count(fraction.slice(0, i), isDigitSign)] : [],
+    fractionGrouping: fraction.flatMap((kind, index) =>
+      kind === "grouping" ? [count(fraction.slice(0, index), isDigitSign)] : [],
     ),
-    minimumExponent: count(exponent, (k) => k === "family"),
+    minimumExponent: count(exponent, (kind) => kind === "family"),
     percent: percent > 0,
     permille: permille > 0,
   };
@@ -265,8 +276,8 @@ const analysePicture = (
   df: DecimalFormat,
   offset: number,
 ): readonly [SubPicture, SubPicture] => {
-  const cs = Arr.fromIterable(picture);
-  const separators = cs.filter((c) => c === df.pattern).length;
+  const cs = Array.fromIterable(picture);
+  const separators = cs.filter((character) => character === df.pattern).length;
   if (separators > 1) return pictureError("more than one pattern separator", offset);
   const at = cs.indexOf(df.pattern);
   const positive = analyse(at < 0 ? cs : cs.slice(0, at), df, offset);
@@ -282,94 +293,106 @@ const analysePicture = (
 // -----------------------------------------------------------------------------
 
 /** The shortest decimal string that reads back as the float `x`. */
-const floatDigits = (x: number): string =>
-  Arr.makeBy(8, (i) => x.toPrecision(i + 1)).find((s) => Math.fround(Number(s)) === x) ??
-  x.toPrecision(9);
+const floatDigits = (xValue: number): string =>
+  Array.makeBy(8, (index) => xValue.toPrecision(index + 1)).find(
+    (state) => Math.fround(Number(state)) === xValue,
+  ) ?? xValue.toPrecision(9);
 
 /** A decimal's digits: its integer part (no leading zeros) and its fraction (no trailing zeros). */
-const plainDigits = (d: BigDecimal.BigDecimal): readonly [string, string] => {
-  const n = BigDecimal.normalize(BigDecimal.abs(d));
-  if (n.value === 0n) return ["", ""];
-  if (n.scale <= 0) return [n.value.toString() + "0".repeat(-n.scale), ""];
-  const s = n.value.toString().padStart(n.scale + 1, "0");
-  const integer = s.slice(0, s.length - n.scale).replace(/^0+/, "");
-  return [integer, s.slice(s.length - n.scale)];
+const plainDigits = (bigDecimal: BigDecimal.BigDecimal): readonly [string, string] => {
+  const normalizeResult = BigDecimal.normalize(BigDecimal.abs(bigDecimal));
+  if (normalizeResult.value === 0n) return ["", ""];
+  if (normalizeResult.scale <= 0)
+    return [normalizeResult.value.toString() + "0".repeat(-normalizeResult.scale), ""];
+  const padStartText = normalizeResult.value.toString().padStart(normalizeResult.scale + 1, "0");
+  const integer = padStartText
+    .slice(0, padStartText.length - normalizeResult.scale)
+    .replace(/^0+/, "");
+  return [integer, padStartText.slice(padStartText.length - normalizeResult.scale)];
 };
 
 /**
- * `x` scaled to a mantissa with `scaling` integer digits and an exponent,
+ * `bigDecimal` scaled to a mantissa with `scaling` integer digits and an exponent,
  * rounded to `fraction` digits. Rounding up may carry into another integer
  * digit (`9.99` to `10.0`); the exponent stays as it was, as other
  * processors do.
  */
 const scientific = (
-  x: BigDecimal.BigDecimal,
+  bigDecimal: BigDecimal.BigDecimal,
   scaling: number,
   fraction: number,
 ): readonly [BigDecimal.BigDecimal, number] => {
-  const n = BigDecimal.normalize(x);
-  if (n.value === 0n) return [n, 0];
-  const exponent = n.value.toString().length - n.scale - scaling;
-  const mantissa = BigDecimal.round(BigDecimal.make(n.value, n.scale + exponent), {
-    scale: fraction,
-    mode: "half-even",
-  });
+  const normalizeResult = BigDecimal.normalize(bigDecimal);
+  if (normalizeResult.value === 0n) return [normalizeResult, 0];
+  const exponent = normalizeResult.value.toString().length - normalizeResult.scale - scaling;
+  const mantissa = BigDecimal.round(
+    BigDecimal.make(normalizeResult.value, normalizeResult.scale + exponent),
+    {
+      scale: fraction,
+      mode: "half-even",
+    },
+  );
   return [mantissa, exponent];
 };
 
 /** The number's digits as the sub-picture lays them out, without prefix or suffix. */
-const layout = (x: BigDecimal.BigDecimal, sub: SubPicture, df: DecimalFormat): string => {
+const layout = (bigDecimal: BigDecimal.BigDecimal, sub: SubPicture, df: DecimalFormat): string => {
   const [mantissa, exponent] =
     sub.minimumExponent > 0
-      ? scientific(x, sub.scaling, sub.maximumFraction)
-      : [BigDecimal.round(x, { scale: sub.maximumFraction, mode: "half-even" }), 0];
+      ? scientific(bigDecimal, sub.scaling, sub.maximumFraction)
+      : [BigDecimal.round(bigDecimal, { scale: sub.maximumFraction, mode: "half-even" }), 0];
   const [integer, fraction] = plainDigits(mantissa);
-  const intDigits = Array.from(integer.padStart(sub.minimumInteger, "0"));
-  const fracDigits = Array.from(fraction.padEnd(sub.minimumFraction, "0"));
+  const intDigits = globalThis.Array.from(integer.padStart(sub.minimumInteger, "0"));
+  const fracDigits = globalThis.Array.from(fraction.padEnd(sub.minimumFraction, "0"));
   const grouped = insertGrouping(
-    intDigits.map((c) => toFamily(c, df.zero)),
+    intDigits.map((intDigit) => toFamily(intDigit, df.zero)),
     sub.integerGrouping,
   );
   const frac = fracDigits
     .map(
-      (c, i) =>
-        (i > 0 && sub.fractionGrouping.includes(i) ? df.grouping : "") + toFamily(c, df.zero),
+      (fracDigit, index) =>
+        (index > 0 && sub.fractionGrouping.includes(index) ? df.grouping : "") +
+        toFamily(fracDigit, df.zero),
     )
     .join("");
   const number = frac === "" ? grouped : `${grouped}${df.decimal}${frac}`;
   if (sub.minimumExponent === 0) return number;
-  const e = toFamily(Math.abs(exponent).toString().padStart(sub.minimumExponent, "0"), df.zero);
-  return `${number}${df.exponent}${exponent < 0 ? df.minus : ""}${e}`;
+  const family = toFamily(
+    Math.abs(exponent).toString().padStart(sub.minimumExponent, "0"),
+    df.zero,
+  );
+  return `${number}${df.exponent}${exponent < 0 ? df.minus : ""}${family}`;
 };
 
 /** A double or float in a sub-picture: NaN, the infinities and negative zero as §4.7.5 says. */
 const formatFloating = (
-  v: number,
+  value: number,
   float: boolean,
   pictures: readonly [SubPicture, SubPicture],
   df: DecimalFormat,
 ): string => {
-  if (Number.isNaN(v)) return df.nan;
-  const sub = v < 0 || Object.is(v, -0) ? pictures[1] : pictures[0];
+  if (Number.isNaN(value)) return df.nan;
+  const sub = value < 0 || Object.is(value, -0) ? pictures[1] : pictures[0];
   const scale = sub.percent ? 100 : sub.permille ? 1000 : 1;
-  const adjusted = float ? Math.fround(v * scale) : v * scale;
+  const adjusted = float ? Math.fround(value * scale) : value * scale;
   if (!Number.isFinite(adjusted)) return sub.prefix + df.infinity + sub.suffix;
   const abs = Math.abs(adjusted);
-  const d = Option.getOrElse(BigDecimal.fromString(float ? floatDigits(abs) : String(abs)), () =>
-    BigDecimal.fromBigInt(0n),
+  const orElse = Option.getOrElse(
+    BigDecimal.fromString(float ? floatDigits(abs) : String(abs)),
+    () => BigDecimal.fromBigInt(0n),
   );
-  return sub.prefix + layout(d, sub, df) + sub.suffix;
+  return sub.prefix + layout(orElse, sub, df) + sub.suffix;
 };
 
 /** An integer or decimal in a sub-picture. */
 const formatExact = (
-  d: BigDecimal.BigDecimal,
+  bigDecimal: BigDecimal.BigDecimal,
   pictures: readonly [SubPicture, SubPicture],
   df: DecimalFormat,
 ): string => {
-  const sub = BigDecimal.isNegative(d) ? pictures[1] : pictures[0];
+  const sub = BigDecimal.isNegative(bigDecimal) ? pictures[1] : pictures[0];
   const scale = sub.percent ? 100n : sub.permille ? 1000n : 1n;
-  const adjusted = BigDecimal.abs(BigDecimal.multiply(d, BigDecimal.fromBigInt(scale)));
+  const adjusted = BigDecimal.abs(BigDecimal.multiply(bigDecimal, BigDecimal.fromBigInt(scale)));
   return sub.prefix + layout(adjusted, sub, df) + sub.suffix;
 };
 
@@ -378,22 +401,22 @@ const formatNumber = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
   const df = decimalFormatNamed(arg(args, 2), call);
   const pictures = analysePicture(text(arg(args, 1)), df, call.offset);
   const value = optionalAtom(arg(args, 0));
-  const v = value?.value ?? Number.NaN;
-  if (P.isNumber(v))
+  const valueValue = value?.value ?? Number.NaN;
+  if (Predicate.isNumber(valueValue))
     return str(
       formatFloating(
-        v,
+        valueValue,
         value !== undefined && derivesFrom(value.type, AtomicTypes.float),
         pictures,
         df,
       ),
     );
-  const d = P.isBigInt(v)
-    ? BigDecimal.fromBigInt(v)
-    : BigDecimal.isBigDecimal(v)
-      ? v
+  const bigInt = Predicate.isBigInt(valueValue)
+    ? BigDecimal.fromBigInt(valueValue)
+    : BigDecimal.isBigDecimal(valueValue)
+      ? valueValue
       : BigDecimal.fromBigInt(0n);
-  return str(formatExact(d, pictures, df));
+  return str(formatExact(bigInt, pictures, df));
 };
 
 /** The formatting functions for numbers. */

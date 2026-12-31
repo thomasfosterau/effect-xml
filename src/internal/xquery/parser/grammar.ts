@@ -25,7 +25,7 @@
  * namespace axis excepted (XPath has it, XQuery doesn't), or FLWOR clauses
  * beyond one `for` or `let`.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { Parser, Token } from "@thomasfosterau/effect-parse";
 import type {
@@ -74,10 +74,10 @@ const isNamespaceTest = ItemType.$is("NamespaceNode");
 /** The default axis of an abbreviated step: attribute and namespace tests select along their own axes. */
 const defaultAxis = (test: NodeTestT): Axis =>
   NodeTest.$match(test, {
-    Kind: ({ test: t }): Axis =>
-      isAttributeTest(t) || isSchemaAttributeTest(t)
+    Kind: ({ test: itemType }): Axis =>
+      isAttributeTest(itemType) || isSchemaAttributeTest(itemType)
         ? "attribute"
-        : isNamespaceTest(t)
+        : isNamespaceTest(itemType)
           ? "namespace"
           : "child",
     Name: (): Axis => "child",
@@ -92,36 +92,38 @@ const anyKind = (): NodeTestT => NodeTest.Kind({ test: ItemType.AnyKind() });
 /** `a, b, …` as a `Sequence`, or the expression itself when there is one. */
 const sequence = ([offset, items]: readonly [number, ReadonlyArray<Expr>]): Expr => {
   const [first, ...rest] = items;
-  return first !== undefined && !Arr.isReadonlyArrayNonEmpty(rest)
+  return first !== undefined && !Array.isReadonlyArrayNonEmpty(rest)
     ? first
     : Expr.Sequence({ items, offset });
 };
 
 const empty = (offset: number): Expr => Expr.Sequence({ items: [], offset });
 
-const orEmpty = ([offset, e]: readonly [number, Option.Option<Expr>]): Expr =>
-  Option.getOrElse(e, () => empty(offset));
+const orEmpty = ([offset, option]: readonly [number, Option.Option<Expr>]): Expr =>
+  Option.getOrElse(option, () => empty(offset));
 
 const binary = ([left, rest]: readonly [Expr, ReadonlyArray<readonly [BinaryOp, Expr]>]): Expr =>
-  Arr.reduce(rest, left, (l, [op, r]) => Expr.Binary({ op, left: l, right: r, offset: l.offset }));
+  Array.reduce(rest, left, (accumulated, [op, result]) =>
+    Expr.Binary({ op, left: accumulated, right: result, offset: accumulated.offset }),
+  );
 
 /** A suffix of a postfix expression: a predicate, an argument list, a lookup or an arrow. */
 type Suffix = (base: Expr) => Expr;
 
 const postfix = ([base, suffixes]: readonly [Expr, ReadonlyArray<Suffix>]): Expr =>
-  Arr.reduce(suffixes, base, (b, s) => s(b));
+  Array.reduce(suffixes, base, (accumulated, suffix) => suffix(accumulated));
 
 const isPath = Expr.$is("Path");
 
 /** A path from the root (`/…`) or from its descendants (`//…`). */
 const rooted =
   (root: "root" | "descendants") =>
-  ([offset, e]: readonly [number, Option.Option<Expr>]): Expr =>
+  ([offset, option]: readonly [number, Option.Option<Expr>]): Expr =>
     Expr.Path({
       root,
-      steps: Option.match(e, {
+      steps: Option.match(option, {
         onNone: () => [],
-        onSome: (x) => (isPath(x) && x.root === "relative" ? x.steps : [x]),
+        onSome: (item) => (isPath(item) && item.root === "relative" ? item.steps : [item]),
       }),
       offset,
     });
@@ -132,13 +134,13 @@ const relative = ([offset, first, rest]: readonly [
   Expr,
   ReadonlyArray<readonly [boolean, number, Expr]>,
 ]): Expr =>
-  Arr.isReadonlyArrayNonEmpty(rest)
+  Array.isReadonlyArrayNonEmpty(rest)
     ? Expr.Path({
         root: "relative",
         steps: [
           first,
-          ...rest.flatMap(([descendants, o, s]) =>
-            descendants ? [step("descendant-or-self", anyKind(), [], o), s] : [s],
+          ...rest.flatMap(([descendants, value, state]) =>
+            descendants ? [step("descendant-or-self", anyKind(), [], value), state] : [state],
           ),
         ],
         offset,
@@ -189,7 +191,7 @@ const leaves = (lex: Lexical) => {
         ),
       ),
     ),
-    ([n, values]) => ({ name: n, values: values ?? [] }),
+    ([eqName, values]) => ({ name: eqName, values: values ?? [] }),
   );
   return { name, literalValue, annotation };
 };
@@ -222,21 +224,24 @@ const steps = (lex: Lexical, kindTest: P<ItemType>, predicate: P<Expr>) => {
       local: none,
     })),
   );
-  const wildcard: P<Wildcard> = Parser.map(Parser.seq(at, parts), ([offset, w]) => ({
-    ...w,
+  const wildcard: P<Wildcard> = Parser.map(Parser.seq(at, parts), ([offset, writer]) => ({
+    ...writer,
     offset,
   }));
   const nameTest: P<NodeTestT> = Parser.alt(
-    Parser.map(lexeme(wildcard), (w) => NodeTest.Wildcard({ wildcard: w })),
-    Parser.map(lexeme(eqname), (n) => NodeTest.Name({ name: n })),
+    Parser.map(lexeme(wildcard), (writer) => NodeTest.Wildcard({ wildcard: writer })),
+    Parser.map(lexeme(eqname), (eqName) => NodeTest.Name({ name: eqName })),
   );
   const nodeTest: P<NodeTestT> = Parser.alt(
-    Parser.map(kindTest, (t) => NodeTest.Kind({ test: t })),
+    Parser.map(kindTest, (itemType) => NodeTest.Kind({ test: itemType })),
     nameTest,
   );
   const predicates: P<ReadonlyArray<Expr>> = Parser.repeat(predicate);
   const axes = [...forwardAxes, ...(lex.xquery ? [] : ["namespace" as const]), ...reverseAxes];
-  const axisName: P<Axis> = Parser.terminated(Parser.alt(...axes.map((a) => kw(a))), tok("::"));
+  const axisName: P<Axis> = Parser.terminated(
+    Parser.alt(...axes.map((axis) => kw(axis))),
+    tok("::"),
+  );
   const axisStep: P<Expr> = Parser.alt(
     Parser.map(Parser.seq(at, tok(".."), predicates), ([offset, , preds]) =>
       step("parent", anyKind(), preds, offset),
@@ -254,8 +259,8 @@ const steps = (lex: Lexical, kindTest: P<ItemType>, predicate: P<Expr>) => {
       Parser.seq(
         at,
         Parser.alt(
-          Parser.map(kindTest, (t) => NodeTest.Kind({ test: t })),
-          Parser.map(lexeme(wildcard), (w) => NodeTest.Wildcard({ wildcard: w })),
+          Parser.map(kindTest, (itemType) => NodeTest.Kind({ test: itemType })),
+          Parser.map(lexeme(wildcard), (writer) => NodeTest.Wildcard({ wildcard: writer })),
         ),
         predicates,
       ),
@@ -267,11 +272,20 @@ const steps = (lex: Lexical, kindTest: P<ItemType>, predicate: P<Expr>) => {
 
 /** The primary expressions, argument lists and postfix suffixes. */
 const primaries = (shared: Shared, literalValue: P<Expr>, name: P<EQName>) => {
-  const { lex, expr, exprSingle, varName, enclosedExpr, annotations, paramList, types: T } = shared;
+  const {
+    lex,
+    expr,
+    exprSingle,
+    varName,
+    enclosedExpr,
+    annotations,
+    paramList,
+    types: target,
+  } = shared;
   const { tok, kw, lexeme, at, ws, ncname, integerLiteral } = lex;
   const literal = Token.literal;
-  const varRef: P<Expr> = Parser.map(Parser.seq(at, varName), ([offset, n]) =>
-    Expr.VarRef({ name: n, offset }),
+  const varRef: P<Expr> = Parser.map(Parser.seq(at, varName), ([offset, eqName]) =>
+    Expr.VarRef({ name: eqName, offset }),
   );
   const parenthesized: P<Expr> = Parser.map(
     Parser.seq(
@@ -297,10 +311,10 @@ const primaries = (shared: Shared, literalValue: P<Expr>, name: P<EQName>) => {
     ),
   );
   const keySpecifier: P<KeySpecifierT> = Parser.alt(
-    Parser.map(lexeme(ncname), (n) => KeySpecifier.Name({ name: n })),
+    Parser.map(lexeme(ncname), (text) => KeySpecifier.Name({ name: text })),
     Parser.map(integerLiteral, (value) => KeySpecifier.Integer({ value })),
     Parser.as(tok("*"), KeySpecifier.Wildcard()),
-    Parser.map(parenthesized, (e) => KeySpecifier.Expr({ expr: e })),
+    Parser.map(parenthesized, (entry) => KeySpecifier.Expr({ expr: entry })),
   );
   const lookupKey: P<KeySpecifierT> = Parser.preceded(tok("?"), Parser.cut(keySpecifier));
   const predicate: P<Expr> = Parser.preceded(
@@ -310,9 +324,9 @@ const primaries = (shared: Shared, literalValue: P<Expr>, name: P<EQName>) => {
   const suffix: P<Suffix> = Parser.alt(
     Parser.map(
       Parser.seq(at, predicate),
-      ([offset, e]): Suffix =>
+      ([offset, entry]): Suffix =>
         (base) =>
-          Expr.Filter({ base, predicate: e, offset }),
+          Expr.Filter({ base, predicate: entry, offset }),
     ),
     Parser.map(
       Parser.seq(at, argumentList),
@@ -337,7 +351,7 @@ const primaries = (shared: Shared, literalValue: P<Expr>, name: P<EQName>) => {
         Parser.cut(
           Parser.seq(
             paramList,
-            Parser.opt(Parser.preceded(kw("as"), T.sequenceType)),
+            Parser.opt(Parser.preceded(kw("as"), target.sequenceType)),
             enclosedExpr,
           ),
         ),
@@ -384,7 +398,7 @@ const primaries = (shared: Shared, literalValue: P<Expr>, name: P<EQName>) => {
   const unaryLookup: P<Expr> = Parser.map(Parser.seq(at, lookupKey), ([offset, key]) =>
     Expr.UnaryLookup({ key, offset }),
   );
-  const C = constructors(lex, expr);
+  const constructorsResult = constructors(lex, expr);
   /** Primary expressions that start with punctuation or a literal. */
   const punctuation: P<Expr> = Parser.alt(
     literalValue,
@@ -393,11 +407,11 @@ const primaries = (shared: Shared, literalValue: P<Expr>, name: P<EQName>) => {
     contextItem,
     squareArray,
     unaryLookup,
-    ...(lex.xquery ? [C.direct, C.string, inlineFunction] : []),
+    ...(lex.xquery ? [constructorsResult.direct, constructorsResult.string, inlineFunction] : []),
   );
   /** Primary expressions that start with a keyword or a name. */
   const named: P<Expr> = Parser.alt(
-    ...(lex.xquery ? [C.computed] : []),
+    ...(lex.xquery ? [constructorsResult.computed] : []),
     mapConstructor,
     curlyArray,
     inlineFunction,
@@ -409,38 +423,39 @@ const primaries = (shared: Shared, literalValue: P<Expr>, name: P<EQName>) => {
   // reference, `name(…)` a call, and anything else a name test.
   type Tail = (offset: number, n: EQName) => Option.Option<Expr>;
   const callable =
-    (build: (offset: number, n: EQName) => Expr, s: ReadonlyArray<Suffix>): Tail =>
-    (offset, n) =>
-      isReserved(n) ? Option.none() : Option.some(postfix([build(offset, n), s]));
+    (build: (offset: number, n: EQName) => Expr, source: ReadonlyArray<Suffix>): Tail =>
+    (offset, eqName) =>
+      isReserved(eqName) ? Option.none() : Option.some(postfix([build(offset, eqName), source]));
   const tail: P<Tail> = Parser.alt(
     Parser.map(
       Parser.seq(Parser.preceded(tok("#"), Parser.cut(integerLiteral)), suffixes),
-      ([arity, s]) =>
+      ([arity, source]) =>
         callable(
-          (offset, n) => Expr.NamedFunctionRef({ name: n, arity: Number(arity), offset }),
-          s,
+          (offset, eqName) => Expr.NamedFunctionRef({ name: eqName, arity: Number(arity), offset }),
+          source,
         ),
     ),
     Parser.map(
       Parser.seq(Parser.preceded(Parser.peek(literal("(")), argumentList), suffixes),
-      ([args, s]) => callable((offset, n) => Expr.FunctionCall({ name: n, args, offset }), s),
+      ([args, source]) =>
+        callable((offset, eqName) => Expr.FunctionCall({ name: eqName, args, offset }), source),
     ),
     Parser.map(
       Parser.repeat(predicate),
       (preds): Tail =>
-        (offset, n) =>
+        (offset, eqName) =>
           Option.some(
             Expr.AxisStep({
               axis: "child",
-              test: NodeTest.Name({ name: n }),
+              test: NodeTest.Name({ name: eqName }),
               predicates: preds,
               offset,
             }),
           ),
     ),
   );
-  const nameLed: P<Expr> = Parser.filterMap(Parser.seq(at, name, tail), ([offset, n, t]) =>
-    t(offset, n),
+  const nameLed: P<Expr> = Parser.filterMap(Parser.seq(at, name, tail), ([offset, eqName, value]) =>
+    value(offset, eqName),
   );
   return {
     punctuation: withPostfix(punctuation),
@@ -470,7 +485,7 @@ const valueExprs = (lex: Lexical, expr: P<Expr>, name: P<EQName>) => {
         ),
       ),
     ),
-    ([n, contents]) => ({ name: n, contents }),
+    ([eqName, contents]) => ({ name: eqName, contents }),
   );
   const extension: P<Expr> = Parser.map(
     Parser.seq(
@@ -482,8 +497,14 @@ const valueExprs = (lex: Lexical, expr: P<Expr>, name: P<EQName>) => {
   );
   const none = { mode: Option.none<"lax" | "strict">(), type: Option.none<EQName>() };
   const validationMode = Parser.alt(
-    Parser.map(Parser.alt(kw("lax"), kw("strict")), (m) => ({ ...none, mode: Option.some(m) })),
-    Parser.map(Parser.preceded(kw("type"), name), (t) => ({ ...none, type: Option.some(t) })),
+    Parser.map(Parser.alt(kw("lax"), kw("strict")), (message) => ({
+      ...none,
+      mode: Option.some(message),
+    })),
+    Parser.map(Parser.preceded(kw("type"), name), (eqName) => ({
+      ...none,
+      type: Option.some(eqName),
+    })),
     Parser.succeed(none),
   );
   const validate: P<Expr> = Parser.map(
@@ -497,7 +518,8 @@ const valueExprs = (lex: Lexical, expr: P<Expr>, name: P<EQName>) => {
   return { validate, extension };
 };
 
-const op = <const O extends BinaryOp>(o: O, p: P<unknown>): P<O> => Parser.as(p, o);
+const op = <const O extends BinaryOp>(value: O, parser: P<unknown>): P<O> =>
+  Parser.as(parser, value);
 
 /** The operand after an operator: certain, and reported as "an expression" when missing. */
 const operandAfter = (operand: P<Expr>): P<Expr> =>
@@ -520,7 +542,7 @@ const nonAssoc = (operand: P<Expr>, operator: P<BinaryOp>): P<Expr> =>
       operand,
       Parser.opt(Parser.seq(Parser.expected(operator, "an operator"), operandAfter(operand))),
     ),
-    ([l, r]) => binary([l, Option.toArray(r)]),
+    ([left, option]) => binary([left, Option.toArray(option)]),
   );
 
 /** `operand (keywords type)?`: `instance of`, `treat as`, `castable as`, `cast as`. */
@@ -535,30 +557,52 @@ const typed = <A>(
       operand,
       Parser.opt(Parser.preceded(Parser.expected(keywords, "an operator"), Parser.cut(type))),
     ),
-    ([e, t]) => Option.match(t, { onNone: () => e, onSome: (x) => build(e, x) }),
+    ([entry, option]) =>
+      Option.match(option, { onNone: () => entry, onSome: (item) => build(entry, item) }),
   );
 
 /** The operator precedence levels from `UnaryExpr` up to `OrExpr`. */
-const operators = (lex: Lexical, T: Types, valueExpr: P<Expr>, arrowSuffix: P<Suffix>): P<Expr> => {
+const operators = (
+  lex: Lexical,
+  target: Types,
+  valueExpr: P<Expr>,
+  arrowSuffix: P<Suffix>,
+): P<Expr> => {
   const { tok, kw, lexeme, at } = lex;
   const literal = Token.literal;
   const unary: P<Expr> = Parser.map(
     Parser.seq(Parser.repeat(Parser.seq(at, Parser.alt(tok("-"), tok("+")))), valueExpr),
     ([ops, operand]) =>
-      Arr.reduceRight(ops, operand, (e, [offset, o]) => Expr.Unary({ op: o, operand: e, offset })),
+      Array.reduceRight(ops, operand, (accumulated, [offset, output]) =>
+        Expr.Unary({ op: output, operand: accumulated, offset }),
+      ),
   );
   const arrow = Parser.map(Parser.seq(unary, Parser.repeat(arrowSuffix)), postfix);
-  const cast = typed(arrow, Parser.seq(kw("cast"), kw("as")), T.singleType, (e, t) =>
-    Expr.CastAs({ expr: e, type: t, offset: e.offset }),
+  const cast = typed(
+    arrow,
+    Parser.seq(kw("cast"), kw("as")),
+    target.singleType,
+    (entry, singleType) => Expr.CastAs({ expr: entry, type: singleType, offset: entry.offset }),
   );
-  const castable = typed(cast, Parser.seq(kw("castable"), kw("as")), T.singleType, (e, t) =>
-    Expr.CastableAs({ expr: e, type: t, offset: e.offset }),
+  const castable = typed(
+    cast,
+    Parser.seq(kw("castable"), kw("as")),
+    target.singleType,
+    (entry, singleType) => Expr.CastableAs({ expr: entry, type: singleType, offset: entry.offset }),
   );
-  const treat = typed(castable, Parser.seq(kw("treat"), kw("as")), T.sequenceType, (e, t) =>
-    Expr.TreatAs({ expr: e, type: t, offset: e.offset }),
+  const treat = typed(
+    castable,
+    Parser.seq(kw("treat"), kw("as")),
+    target.sequenceType,
+    (entry, sequenceType) =>
+      Expr.TreatAs({ expr: entry, type: sequenceType, offset: entry.offset }),
   );
-  const instanceOf = typed(treat, Parser.seq(kw("instance"), kw("of")), T.sequenceType, (e, t) =>
-    Expr.InstanceOf({ expr: e, type: t, offset: e.offset }),
+  const instanceOf = typed(
+    treat,
+    Parser.seq(kw("instance"), kw("of")),
+    target.sequenceType,
+    (entry, sequenceType) =>
+      Expr.InstanceOf({ expr: entry, type: sequenceType, offset: entry.offset }),
   );
   const intersectExcept = leftAssoc(instanceOf, Parser.alt(kw("intersect"), kw("except")));
   const union = leftAssoc(
@@ -610,11 +654,11 @@ export const grammar = (xquery: boolean): Grammar => {
   const annotations: P<ReadonlyArray<Annotation>> = xquery
     ? Parser.repeat(annotation)
     : Parser.succeed([]);
-  const T = types(lex, annotations);
+  const typesResult = types(lex, annotations);
   const varName: P<EQName> = Parser.preceded(tok("$"), Parser.cut(name));
   const param: P<Param> = Parser.map(
-    Parser.seq(varName, Parser.opt(T.typeDeclaration)),
-    ([n, type]) => ({ name: n, type }),
+    Parser.seq(varName, Parser.opt(typesResult.typeDeclaration)),
+    ([eqName, type]) => ({ name: eqName, type }),
   );
   const shared: Shared = {
     lex,
@@ -630,12 +674,12 @@ export const grammar = (xquery: boolean): Grammar => {
     ),
     annotations,
     paramList: Parser.delimited(tok("("), Parser.separated(param, tok(",")), Parser.cut(tok(")"))),
-    types: T,
-    optionalType: xquery ? Parser.opt(T.typeDeclaration) : Parser.succeed(Option.none()),
+    types: typesResult,
+    optionalType: xquery ? Parser.opt(typesResult.typeDeclaration) : Parser.succeed(Option.none()),
   };
 
   const primary = primaries(shared, literalValue, name);
-  const { nameTest, axisStep } = steps(lex, T.kindTest, primary.predicate);
+  const { nameTest, axisStep } = steps(lex, typesResult.kindTest, primary.predicate);
   const stepExpr: P<Expr> = Parser.alt(
     primary.punctuation,
     primary.named,
@@ -701,15 +745,23 @@ export const grammar = (xquery: boolean): Grammar => {
   );
   const orExpr = operators(
     lex,
-    T,
+    typesResult,
     xquery ? Parser.alt(validate, extension, simpleMap) : simpleMap,
     arrowSuffix,
   );
 
-  const K = clauses(shared, nameTest);
+  const clausesResult = clauses(shared, nameTest);
   const exprSingleImpl: P<Expr> = xquery
-    ? Parser.alt(K.flwor, K.quantified, K.switch, K.typeswitch, K.if, K.try, orExpr)
-    : Parser.alt(K.flwor, K.quantified, K.if, orExpr);
+    ? Parser.alt(
+        clausesResult.flwor,
+        clausesResult.quantified,
+        clausesResult.switch,
+        clausesResult.typeswitch,
+        clausesResult.if,
+        clausesResult.try,
+        orExpr,
+      )
+    : Parser.alt(clausesResult.flwor, clausesResult.quantified, clausesResult.if, orExpr);
 
   return {
     xpath: Parser.preceded(ws, Parser.terminated(expr, Parser.eof)),

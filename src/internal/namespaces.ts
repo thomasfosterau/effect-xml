@@ -5,7 +5,7 @@
  * leaves them alone, since with namespace processing off these documents
  * are well-formed.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { InvalidNamespace } from "../Error.ts";
 import { Namespaces } from "../Name.ts";
@@ -26,9 +26,9 @@ const checkElementName = (name: string, at: Span): Option.Option<InvalidNamespac
 };
 
 /** `xmlns="…"`: neither reserved namespace can be the default (§3). */
-const checkDefault = (a: Attribute): Option.Option<InvalidNamespace> =>
-  a.value === Namespaces.xml || a.value === Namespaces.xmlns
-    ? invalid(a.name, `${a.value} can't be the default namespace`, a.span)
+const checkDefault = (attribute: Attribute): Option.Option<InvalidNamespace> =>
+  attribute.value === Namespaces.xml || attribute.value === Namespaces.xmlns
+    ? invalid(attribute.name, `${attribute.value} can't be the default namespace`, attribute.span)
     : Option.none();
 
 /**
@@ -36,19 +36,19 @@ const checkDefault = (a: Attribute): Option.Option<InvalidNamespace> =>
  * 1.0 no undeclaring a prefix (§5: `xmlns:p=""` is XML 1.1's).
  */
 const checkPrefixed = (
-  a: Attribute,
+  attribute: Attribute,
   prefix: string,
   unbinding: boolean,
 ): Option.Option<InvalidNamespace> => {
-  const fail = (reason: string) => invalid(a.name, reason, a.span);
+  const fail = (reason: string) => invalid(attribute.name, reason, attribute.span);
   if (prefix === "xmlns") return fail("the xmlns prefix can't be declared");
   if (prefix === "xml")
-    return a.value === Namespaces.xml
+    return attribute.value === Namespaces.xml
       ? Option.none()
       : fail(`the xml prefix can only be bound to ${Namespaces.xml}`);
-  if (a.value === Namespaces.xml || a.value === Namespaces.xmlns)
-    return fail(`no other prefix can be bound to ${a.value}`);
-  if (a.value === "" && !unbinding) return fail("a prefix can't be undeclared in XML 1.0");
+  if (attribute.value === Namespaces.xml || attribute.value === Namespaces.xmlns)
+    return fail(`no other prefix can be bound to ${attribute.value}`);
+  if (attribute.value === "" && !unbinding) return fail("a prefix can't be undeclared in XML 1.0");
   return Option.none();
 };
 
@@ -56,12 +56,22 @@ const checkPrefixed = (
  * An attribute's name is a `QName`, and if it declares a namespace, the
  * declaration is allowed.
  */
-const checkAttribute = (a: Attribute, unbinding: boolean): Option.Option<InvalidNamespace> => {
+const checkAttribute = (
+  attribute: Attribute,
+  unbinding: boolean,
+): Option.Option<InvalidNamespace> => {
   // The common case, an unprefixed name other than xmlns, has nothing to check.
-  if (!a.name.includes(":")) return a.name === "xmlns" ? checkDefault(a) : Option.none();
-  if (!isQName(a.name))
-    return invalid(a.name, "a colon may only separate a prefix from a local name", a.span);
-  return a.name.startsWith("xmlns:") ? checkPrefixed(a, a.name.slice(6), unbinding) : Option.none();
+  if (!attribute.name.includes(":"))
+    return attribute.name === "xmlns" ? checkDefault(attribute) : Option.none();
+  if (!isQName(attribute.name))
+    return invalid(
+      attribute.name,
+      "a colon may only separate a prefix from a local name",
+      attribute.span,
+    );
+  return attribute.name.startsWith("xmlns:")
+    ? checkPrefixed(attribute, attribute.name.slice(6), unbinding)
+    : Option.none();
 };
 
 /**
@@ -78,8 +88,8 @@ export const checkStartTag = (
   const element = checkElementName(name, at);
   if (Option.isSome(element)) return element;
   // Once per start tag: a loop, without a closure per call.
-  for (const a of attributes) {
-    const attribute = checkAttribute(a, unbinding);
+  for (const value of attributes) {
+    const attribute = checkAttribute(value, unbinding);
     if (Option.isSome(attribute)) return attribute;
   }
   return Option.none();
@@ -99,7 +109,7 @@ export const checkNoColon = (
  */
 export const checkSubset = (subset: string, at: Span): Option.Option<InvalidNamespace> =>
   subset.includes(":")
-    ? Arr.findFirst(declaredNames(subset), (name) =>
+    ? Array.findFirst(declaredNames(subset), (name) =>
         checkNoColon(name, "an entity or notation name", at),
       )
     : Option.none();

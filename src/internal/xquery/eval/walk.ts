@@ -7,8 +7,8 @@
  * of the AST to keep in step. The tree is bounded by the query, so the
  * recursion is too.
  */
-import * as Arr from "effect/Array";
-import * as P from "effect/Predicate";
+import * as Array from "effect/Array";
+import * as Predicate from "effect/Predicate";
 import { Expr, ItemType, NodeTest } from "../parser/ast.ts";
 
 /** The functions whose value depends on the position or size of the focus, or may (`function-lookup`). */
@@ -19,27 +19,33 @@ const focusFunctions: ReadonlyArray<string> = ["position", "last", "function-loo
  * read the focus position or size, by local name in any namespace: a cautious
  * test.
  */
-const isFocusCall = (x: unknown): boolean => {
-  if (!(P.isTagged(x, "FunctionCall") || P.isTagged(x, "NamedFunctionRef"))) return false;
-  if (!P.hasProperty(x, "name") || !P.hasProperty(x.name, "local")) return false;
-  const local = x.name.local;
-  return focusFunctions.some((f) => f === local);
+const isFocusCall = (item: unknown): boolean => {
+  if (!(Predicate.isTagged(item, "FunctionCall") || Predicate.isTagged(item, "NamedFunctionRef")))
+    return false;
+  if (!Predicate.hasProperty(item, "name") || !Predicate.hasProperty(item.name, "local"))
+    return false;
+  const local = item.name.local;
+  return focusFunctions.some((focusFunction) => focusFunction === local);
 };
 
 /** Whether some part of an AST value passes `test`. */
 const someNode = (value: unknown, test: (x: unknown) => boolean): boolean => {
   if (test(value)) return true;
-  if (Array.isArray(value)) return value.some((v) => someNode(v, test));
-  return P.isObject(value) && Object.values(value).some((v) => someNode(v, test));
+  if (globalThis.Array.isArray(value))
+    return value.some((innerValue) => someNode(innerValue, test));
+  return (
+    Predicate.isObject(value) &&
+    Object.values(value).some((innerValue) => someNode(innerValue, test))
+  );
 };
 
 /** Whether an expression calls `position()` or `last()` anywhere within it. */
-export const callsFocusFunction = (e: Expr): boolean => someNode(e, isFocusCall);
+export const callsFocusFunction = (entry: Expr): boolean => someNode(entry, isFocusCall);
 
 /** Whether a step is `descendant-or-self::node()` without predicates: the step `//` stands for. */
-export const isDescendantOrSelfNode = (e: Expr): boolean =>
-  Expr.$is("AxisStep")(e) &&
-  e.axis === "descendant-or-self" &&
-  Arr.isReadonlyArrayEmpty(e.predicates) &&
-  NodeTest.$is("Kind")(e.test) &&
-  ItemType.$is("AnyKind")(e.test.test);
+export const isDescendantOrSelfNode = (entry: Expr): boolean =>
+  Expr.$is("AxisStep")(entry) &&
+  entry.axis === "descendant-or-self" &&
+  Array.isReadonlyArrayEmpty(entry.predicates) &&
+  NodeTest.$is("Kind")(entry.test) &&
+  ItemType.$is("AnyKind")(entry.test.test);

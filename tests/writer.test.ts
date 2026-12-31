@@ -1,34 +1,34 @@
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import { Html, Xml } from "../src/index.ts";
 import { QName } from "../src/Name.ts";
 import { concatBytes } from "./support/chunks.ts";
 import { at, failure } from "./support/narrow.ts";
 
 const { Writer, C14n } = Xml;
-const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const firstText = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const secondText = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 const ok = (node: Xml.XmlNode | Xml.XmlDocument, options?: Xml.Writer.WriterOptions) =>
   Writer.serialize(node, options);
 
 const err = (node: Xml.XmlNode | Xml.XmlDocument, options?: Xml.Writer.WriterOptions) => {
-  const r = Writer.serializeSync(node, options);
-  return failure(r, `expected an error, got ${Result.getOrElse(r, () => "")}`);
+  const result = Writer.serializeSync(node, options);
+  return failure(result, `expected an error, got ${Result.getOrElse(result, () => "")}`);
 };
 
 /** A name; `""` for no namespace or no prefix. */
-const q = (namespace: string, local: string, prefix = "") =>
+const callback = (namespace: string, local: string, prefix = "") =>
   new QName({
-    prefix: Option.liftPredicate(prefix, Str.isNonEmpty),
+    prefix: Option.liftPredicate(prefix, String.isNonEmpty),
     local,
-    namespace: Option.liftPredicate(namespace, Str.isNonEmpty),
+    namespace: Option.liftPredicate(namespace, String.isNonEmpty),
   });
 const el = (
   name: QName | string,
@@ -36,7 +36,7 @@ const el = (
   children: ReadonlyArray<Xml.XmlNode> = [],
 ) => Xml.element(name, attrs, children);
 
-const parse = (s: string) => Xml.parse(s);
+const parse = (text: string) => Xml.parse(text);
 
 /** OOXML's `_xHHHH_` escape for a code point. */
 const ooxml = (cp: number) => Option.some(`_x${cp.toString(16).toUpperCase().padStart(4, "0")}_`);
@@ -54,9 +54,9 @@ const c14n = (input: string) =>
   });
 
 /** Parse an HTML document and serialize it back. */
-const html = (s: string) =>
+const html = (text: string) =>
   Effect.gen(function* () {
-    return Html.serialize(yield* Html.parseDocument(s));
+    return Html.serialize(yield* Html.parseDocument(text));
   });
 
 describe("escaping and well-formedness", () => {
@@ -140,37 +140,44 @@ describe("namespace management", () => {
   it.effect("a namespace without a declaration gets one, where first needed", () =>
     Effect.gen(function* () {
       const body = el(
-        q(W, "body", "w"),
+        callback(firstText, "body", "w"),
         [],
-        [el(q(W, "p", "w"), [Xml.attr(q(W, "val", "w"), "1")])],
+        [el(callback(firstText, "p", "w"), [Xml.attr(callback(firstText, "val", "w"), "1")])],
       );
       expect(Xml.serialize(body)).toBe(`<w:body><w:p w:val="1"/></w:body>`); // as written: binding lost
       const out = yield* ok(body);
-      expect(out).toBe(`<w:body xmlns:w="${W}"><w:p w:val="1"/></w:body>`);
+      expect(out).toBe(`<w:body xmlns:w="${firstText}"><w:p w:val="1"/></w:body>`);
       const reparsed = yield* parse(out);
-      expect(reparsed.root.name.namespace).toEqual(Option.some(W));
+      expect(reparsed.root.name.namespace).toEqual(Option.some(firstText));
       expect(at(at(reparsed.root.elements, 0).attributes, 0).name.namespace).toEqual(
-        Option.some(W),
+        Option.some(firstText),
       );
     }),
   );
 
   it.effect("unprefixed names use the default namespace, and undeclare it when needed", () =>
     Effect.gen(function* () {
-      const tree = el(q("urn:d", "a"), [], [el(q("", "b")), el(q("urn:d", "c"))]);
+      const tree = el(
+        callback("urn:d", "a"),
+        [],
+        [el(callback("", "b")), el(callback("urn:d", "c"))],
+      );
       expect(yield* ok(tree)).toBe(`<a xmlns="urn:d"><b xmlns=""/><c/></a>`);
     }),
   );
 
   it.effect("namespaced attributes always get a prefix", () =>
     Effect.gen(function* () {
-      const tree = el(q("urn:d", "a"), [Xml.attr(q("urn:d", "x"), "1"), Xml.attr(q(R, "id"), "2")]);
+      const tree = el(callback("urn:d", "a"), [
+        Xml.attr(callback("urn:d", "x"), "1"),
+        Xml.attr(callback(secondText, "id"), "2"),
+      ]);
       expect(yield* ok(tree)).toBe(
-        `<a xmlns="urn:d" xmlns:ns0="urn:d" xmlns:ns1="${R}" ns0:x="1" ns1:id="2"/>`,
+        `<a xmlns="urn:d" xmlns:ns0="urn:d" xmlns:ns1="${secondText}" ns0:x="1" ns1:id="2"/>`,
       );
       // A preferred prefix in scope is reused for the element too.
-      expect(yield* ok(tree, { prefixes: { r: R, d: "urn:d" } })).toBe(
-        `<d:a xmlns:d="urn:d" xmlns:r="${R}" d:x="1" r:id="2"/>`,
+      expect(yield* ok(tree, { prefixes: { r: secondText, d: "urn:d" } })).toBe(
+        `<d:a xmlns:d="urn:d" xmlns:r="${secondText}" d:x="1" r:id="2"/>`,
       );
     }),
   );
@@ -178,12 +185,18 @@ describe("namespace management", () => {
   it.effect("preferred prefixes are declared once, on the root, in a fixed order", () =>
     Effect.gen(function* () {
       const tree = el(
-        q(W, "document"),
+        callback(firstText, "document"),
         [],
-        [el(q(W, "body"), [], [el(q(R, "x"), [Xml.attr(q(R, "id"), "1")])])],
+        [
+          el(
+            callback(firstText, "body"),
+            [],
+            [el(callback(secondText, "x"), [Xml.attr(callback(secondText, "id"), "1")])],
+          ),
+        ],
       );
-      expect(yield* ok(tree, { prefixes: { w: W, r: R } })).toBe(
-        `<w:document xmlns:r="${R}" xmlns:w="${W}"><w:body><r:x r:id="1"/></w:body></w:document>`,
+      expect(yield* ok(tree, { prefixes: { w: firstText, r: secondText } })).toBe(
+        `<w:document xmlns:r="${secondText}" xmlns:w="${firstText}"><w:body><r:x r:id="1"/></w:body></w:document>`,
       );
     }),
   );
@@ -191,9 +204,9 @@ describe("namespace management", () => {
   it.effect("a DOM's prefixes are declared on its root", () =>
     Effect.gen(function* () {
       const tree = el(
-        q("urn:a", "root"),
+        callback("urn:a", "root"),
         [],
-        [el(q("urn:b", "x", "b"), [Xml.attr(q("urn:c", "y", "c"), "1")])],
+        [el(callback("urn:b", "x", "b"), [Xml.attr(callback("urn:c", "y", "c"), "1")])],
       );
       expect(yield* ok(tree)).toBe(
         `<root xmlns="urn:a" xmlns:b="urn:b" xmlns:c="urn:c"><b:x c:y="1"/></root>`,
@@ -203,30 +216,30 @@ describe("namespace management", () => {
 
   it.effect("a parsed document round-trips without redundant declarations", () =>
     Effect.gen(function* () {
-      const src = `<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body r:id="1"><w:p/></w:body></w:document>`;
+      const src = `<w:document xmlns:w="${firstText}" xmlns:r="${secondText}"><w:body r:id="1"><w:p/></w:body></w:document>`;
       const out = yield* ok(yield* parse(src));
       expect(out).toBe(
-        `<w:document xmlns:r="${R}" xmlns:w="${W}"><w:body r:id="1"><w:p/></w:body></w:document>`,
+        `<w:document xmlns:r="${secondText}" xmlns:w="${firstText}"><w:body r:id="1"><w:p/></w:body></w:document>`,
       );
     }),
   );
 
   it.effect("a prefix bound to another namespace is not reused", () =>
     Effect.gen(function* () {
-      const tree = el(q("urn:a", "x", "p"), [Xml.attr(q("urn:b", "y", "p"), "1")]);
+      const tree = el(callback("urn:a", "x", "p"), [Xml.attr(callback("urn:b", "y", "p"), "1")]);
       const out = yield* ok(tree);
       const doc = yield* parse(out);
       expect(doc.root.name.namespace).toEqual(Option.some("urn:a"));
-      expect(doc.root.attributes.find((a) => a.name.local === "y")?.name.namespace).toEqual(
-        Option.some("urn:b"),
-      );
+      expect(
+        doc.root.attributes.find((attribute) => attribute.name.local === "y")?.name.namespace,
+      ).toEqual(Option.some("urn:b"));
     }),
   );
 
   it("two attributes with the same expanded name", () => {
     const tree = el("a", [
-      Xml.attr(q("urn:x", "v", "p"), "1"),
-      Xml.attr(q("urn:x", "v", "q"), "2"),
+      Xml.attr(callback("urn:x", "v", "p"), "1"),
+      Xml.attr(callback("urn:x", "v", "q"), "2"),
     ]);
     expect(err(tree).reason).toContain("two");
   });
@@ -235,11 +248,11 @@ describe("namespace management", () => {
     Effect.gen(function* () {
       const tree = el("a", [
         Xml.attr("z", "1"),
-        Xml.attr(q(R, "id", "r"), "2"),
+        Xml.attr(callback(secondText, "id", "r"), "2"),
         Xml.attr("b", "3"),
       ]);
       expect(yield* ok(tree, { sortAttributes: true })).toBe(
-        `<a xmlns:r="${R}" b="3" z="1" r:id="2"/>`,
+        `<a xmlns:r="${secondText}" b="3" z="1" r:id="2"/>`,
       );
     }),
   );
@@ -272,7 +285,9 @@ describe("options", () => {
     Effect.gen(function* () {
       const tree = el("a", [], [el("b"), el("c")]);
       expect(yield* ok(tree, { selfClose: false })).toBe("<a><b></b><c></c></a>");
-      expect(yield* ok(tree, { selfClose: (n) => n.local === "b" })).toBe("<a><b/><c></c></a>");
+      expect(yield* ok(tree, { selfClose: (qName) => qName.local === "b" })).toBe(
+        "<a><b/><c></c></a>",
+      );
     }),
   );
 
@@ -298,9 +313,12 @@ describe("options", () => {
 });
 
 /** The reason of a failed write, failing the test when it wrote a string. */
-const reasonOf = (r: string | Xml.Writer.SerializationError): string => {
-  assert(!P.isString(r), `expected a SerializationError, got ${String(r)}`);
-  return r.reason;
+const reasonOf = (result: string | Xml.Writer.SerializationError): string => {
+  assert(
+    !Predicate.isString(result),
+    `expected a SerializationError, got ${globalThis.String(result)}`,
+  );
+  return result.reason;
 };
 
 describe("names", () => {
@@ -323,10 +341,10 @@ describe("names", () => {
       expect(yield* ok(yield* parse(yield* ok(doc)))).toBe(src);
 
       // HTML tag and attribute names can carry quotes; toXml + serialize rejects them.
-      const h = yield* Html.parseDocument(`<p a"b='1'>`);
-      const r = Writer.serializeSync(Html.toXml(h));
-      expect(Result.isFailure(r)).toBe(true);
-      expect(failure(r)._tag).toBe("SerializationError");
+      const document = yield* Html.parseDocument(`<p a"b='1'>`);
+      const result = Writer.serializeSync(Html.toXml(document));
+      expect(Result.isFailure(result)).toBe(true);
+      expect(failure(result)._tag).toBe("SerializationError");
     }),
   );
 
@@ -373,20 +391,20 @@ describe("names", () => {
 
 describe("streaming", () => {
   const SML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-  const x = (local: string) => q(SML, local);
+  const item = (local: string) => callback(SML, local);
 
   const sheet = (rows: number) =>
     Stream.concat(
-      Stream.make(Writer.start(x("worksheet")), Writer.start(x("sheetData"))),
+      Stream.make(Writer.start(item("worksheet")), Writer.start(item("sheetData"))),
       Stream.concat(
         Stream.range(1, rows).pipe(
-          Stream.flatMap((i) =>
+          Stream.flatMap((index) =>
             Stream.fromIterable(
               Writer.events(
                 el(
-                  x("row"),
-                  [Xml.attr("r", String(i))],
-                  [el(x("c"), [], [el(x("v"), [], [Xml.text(String(i))])])],
+                  item("row"),
+                  [Xml.attr("r", globalThis.String(index))],
+                  [el(item("c"), [], [el(item("v"), [], [Xml.text(globalThis.String(index))])])],
                 ),
               ),
             ),
@@ -404,7 +422,9 @@ describe("streaming", () => {
       );
       expect(Array.from(chunks).join("")).toBe(
         `<?xml version="1.0" encoding="UTF-8"?><x:worksheet xmlns:x="${SML}"><x:sheetData>` +
-          [1, 2, 3].map((i) => `<x:row r="${i}"><x:c><x:v>${i}</x:v></x:c></x:row>`).join("") +
+          [1, 2, 3]
+            .map((index) => `<x:row r="${index}"><x:c><x:v>${index}</x:v></x:c></x:row>`)
+            .join("") +
           `</x:sheetData></x:worksheet>`,
       );
     }),
@@ -417,10 +437,10 @@ describe("streaming", () => {
       let text = "";
       yield* sheet(rows).pipe(
         Writer.write(),
-        Stream.runForEach((s) =>
+        Stream.runForEach((state) =>
           Effect.sync(() => {
-            length += s.length;
-            if (text.length < 200) text += s;
+            length += state.length;
+            if (text.length < 200) text += state;
           }),
         ),
       );
@@ -434,7 +454,7 @@ describe("streaming", () => {
       const bytes = yield* sheet(2).pipe(
         Writer.writeBytes({ declaration: true, encoding: "utf-16" }),
         Stream.runCollect,
-        Effect.map((c) => concatBytes(Array.from(c))),
+        Effect.map((byteses) => concatBytes(Array.from(byteses))),
       );
       expect([bytes[0], bytes[1]]).toEqual([0xff, 0xfe]);
       const doc = yield* Xml.parseBytes(bytes);

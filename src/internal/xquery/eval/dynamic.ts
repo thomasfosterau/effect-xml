@@ -7,7 +7,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import { CurrentLimits } from "../../../Limits.ts";
 import type { Item, Sequence } from "../item.ts";
 import { AtomicTypes } from "../types.ts";
@@ -31,7 +31,7 @@ export const defaultMaxCallDepth = 1000;
 
 const clarkKey = (name: string): string => (name.startsWith("{") ? name : `{}${name}`);
 
-const isSequence = (v: Sequence | Item): v is Sequence => Array.isArray(v);
+const isSequence = (value: Sequence | Item): value is Sequence => Array.isArray(value);
 
 /** The current dateTime in the implicit timezone, as a lexical `xs:dateTimeStamp`. */
 const nowIn = (millis: number, tz: number): string =>
@@ -55,10 +55,12 @@ export const dynamicContext = (
       const tz = options.implicitTimezone ?? 0;
       return {
         externals: HashMap.fromIterable(
-          R.toEntries(options.variables ?? {}).map(([k, v]): readonly [string, Sequence] => [
-            clarkKey(k),
-            isSequence(v) ? v : [v],
-          ]),
+          Record.toEntries(options.variables ?? {}).map(
+            ([key, value]): readonly [string, Sequence] => [
+              clarkKey(key),
+              isSequence(value) ? value : [value],
+            ],
+          ),
         ),
         initialContext,
         resources: new Resources(canFetch, xmlParser(limits, options.dtd ?? "ignore")),

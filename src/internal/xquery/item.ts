@@ -3,11 +3,11 @@
  * function items; and the operations every expression builds on: atomization,
  * the effective boolean value and the string value.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { QName } from "../../Name.ts";
@@ -89,7 +89,9 @@ export class MapItem {
   /** A map of these entries; a later entry replaces an earlier one with the same key. */
   static fromEntries(entries: Iterable<readonly [AtomicValue, Sequence]>): MapItem {
     return new MapItem(
-      HashMap.fromIterable(Arr.map(Arr.fromIterable(entries), (e) => [sameKey(e[0]), e])),
+      HashMap.fromIterable(
+        Array.map(Array.fromIterable(entries), (entry) => [sameKey(entry[0]), entry]),
+      ),
     );
   }
 
@@ -120,12 +122,12 @@ export class MapItem {
 
   /** The keys, in an order that is stable for this map but otherwise arbitrary. */
   keys(): ReadonlyArray<AtomicValue> {
-    return Arr.map(Arr.fromIterable(HashMap.values(this.entries)), ([key]) => key);
+    return Array.map(Array.fromIterable(HashMap.values(this.entries)), ([key]) => key);
   }
 
   /** The entries, in the order of {@link MapItem.keys}. */
   toEntries(): ReadonlyArray<readonly [AtomicValue, Sequence]> {
-    return Arr.fromIterable(HashMap.values(this.entries));
+    return Array.fromIterable(HashMap.values(this.entries));
   }
 }
 
@@ -152,7 +154,7 @@ export class ArrayItem {
 
   /** The member at a 1-based position, as `$array($position)` reads it. */
   get(position: number): Option.Option<Sequence> {
-    return Arr.get(this.members, position - 1);
+    return Array.get(this.members, position - 1);
   }
 }
 
@@ -178,7 +180,7 @@ export type Sequence = ReadonlyArray<Item>;
  * @since 0.1.0
  * @category guards
  */
-export const isNode = (item: Item): item is XdmNode => P.isTagged(item, "XdmNode");
+export const isNode = (item: Item): item is XdmNode => Predicate.isTagged(item, "XdmNode");
 
 /**
  * Whether an item is an atomic value.
@@ -186,7 +188,8 @@ export const isNode = (item: Item): item is XdmNode => P.isTagged(item, "XdmNode
  * @since 0.1.0
  * @category guards
  */
-export const isAtomic = (item: Item): item is AtomicValue => P.isTagged(item, "AtomicValue");
+export const isAtomic = (item: Item): item is AtomicValue =>
+  Predicate.isTagged(item, "AtomicValue");
 
 /**
  * Whether an item is a function item, as `instance of function(*)` tests it: maps and arrays are functions too.
@@ -195,7 +198,9 @@ export const isAtomic = (item: Item): item is AtomicValue => P.isTagged(item, "A
  * @category guards
  */
 export const isFunction = (item: Item): item is FunctionItem | MapItem | ArrayItem =>
-  P.isTagged(item, "FunctionItem") || P.isTagged(item, "MapItem") || P.isTagged(item, "ArrayItem");
+  Predicate.isTagged(item, "FunctionItem") ||
+  Predicate.isTagged(item, "MapItem") ||
+  Predicate.isTagged(item, "ArrayItem");
 
 const isQName = /*#__PURE__*/ Schema.is(QName);
 
@@ -204,17 +209,17 @@ const isQName = /*#__PURE__*/ Schema.is(QName);
 // -----------------------------------------------------------------------------
 
 /** The exact decimal expansion of a finite double. */
-const exactDecimalString = (n: number): string =>
-  atomicString(AtomicValue.decimal(exactDecimal(n)));
+const exactDecimalString = (count: number): string =>
+  atomicString(AtomicValue.decimal(exactDecimal(count)));
 
 /** The key a numeric value is stored under: its exact value, so `1`, `1.0` and `1e0` are one key. */
 const numericKey = (atomic: AtomicValue): string => {
-  const v = atomic.value;
-  if (P.isNumber(v)) {
-    if (Number.isNaN(v)) return "n:NaN";
-    if (!Number.isFinite(v)) return v > 0 ? "n:INF" : "n:-INF";
+  const value = atomic.value;
+  if (Predicate.isNumber(value)) {
+    if (Number.isNaN(value)) return "n:NaN";
+    if (!Number.isFinite(value)) return value > 0 ? "n:INF" : "n:-INF";
     // Negative zero is the same key as zero.
-    return `n:${exactDecimalString(v === 0 ? 0 : v)}`;
+    return `n:${exactDecimalString(value === 0 ? 0 : value)}`;
   }
   return `n:${atomicString(atomic)}`;
 };
@@ -237,14 +242,14 @@ const numericKey = (atomic: AtomicValue): string => {
 export const sameKey = (atomic: AtomicValue): string => {
   const type = atomic.type;
   if (isNumericType(type)) return numericKey(atomic);
-  const v = atomic.value;
+  const value = atomic.value;
   if (
     type === AtomicTypes.untypedAtomic ||
     derivesFrom(type, AtomicTypes.string) ||
     derivesFrom(type, AtomicTypes.anyURI)
   )
     return `s:${atomicString(atomic)}`;
-  if (isQName(v)) return `q:{${Option.getOrElse(v.namespace, () => "")}}${v.local}`;
+  if (isQName(value)) return `q:{${Option.getOrElse(value.namespace, () => "")}}${value.local}`;
   // Dates and times by the instant they denote (24:00:00 is the next day's
   // midnight): with a timezone on the timeline, without one as local time.
   const parts = partsOf(atomic);
@@ -254,7 +259,7 @@ export const sameKey = (atomic: AtomicValue): string => {
   // other type by its canonical form, each within its primitive type.
   const canonical =
     type.primitive === "base64Binary" ? AtomicTypes.hexBinary : AtomicTypes[type.primitive];
-  return `${type.primitive}:${atomicString(new AtomicValue(canonical, v))}`;
+  return `${type.primitive}:${atomicString(new AtomicValue(canonical, value))}`;
 };
 
 // -----------------------------------------------------------------------------
@@ -280,12 +285,12 @@ const atomizeItem = (item: Item, out: Array<AtomicValue>): Option.Option<XQueryE
     out.push(typedValue(item));
     return Option.none();
   }
-  if (P.isTagged(item, "ArrayItem"))
-    return Arr.findFirst(Arr.flatten(item.members), (member) => atomizeItem(member, out));
+  if (Predicate.isTagged(item, "ArrayItem"))
+    return Array.findFirst(Array.flatten(item.members), (member) => atomizeItem(member, out));
   return Option.some(
     xqueryError(
       "FOTY0013",
-      `a ${P.isTagged(item, "MapItem") ? "map" : "function"} cannot be atomized`,
+      `a ${Predicate.isTagged(item, "MapItem") ? "map" : "function"} cannot be atomized`,
     ),
   );
 };
@@ -314,7 +319,7 @@ export const atomize = (
 ): Result.Result<ReadonlyArray<AtomicValue>, XQueryError> => {
   const out: Array<AtomicValue> = [];
   return Option.match(
-    Arr.findFirst(sequence, (item) => atomizeItem(item, out)),
+    Array.findFirst(sequence, (item) => atomizeItem(item, out)),
     { onNone: () => Result.succeed(out), onSome: Result.fail },
   );
 };
@@ -362,15 +367,15 @@ export const effectiveBooleanValue = (sequence: Sequence): Result.Result<boolean
     return noEbv("a sequence of two or more items starting with an atomic value");
   if (!isAtomic(first)) return noEbv("a function item");
   const { type, value } = first;
-  if (P.isBoolean(value)) return Result.succeed(value);
+  if (Predicate.isBoolean(value)) return Result.succeed(value);
   if (
     type === AtomicTypes.untypedAtomic ||
     derivesFrom(type, AtomicTypes.string) ||
     derivesFrom(type, AtomicTypes.anyURI)
   )
     return Result.succeed(atomicString(first) !== "");
-  if (P.isNumber(value)) return Result.succeed(value !== 0 && !Number.isNaN(value));
-  if (P.isBigInt(value)) return Result.succeed(value !== 0n);
+  if (Predicate.isNumber(value)) return Result.succeed(value !== 0 && !Number.isNaN(value));
+  if (Predicate.isBigInt(value)) return Result.succeed(value !== 0n);
   if (BigDecimal.isBigDecimal(value)) return Result.succeed(!BigDecimal.isZero(value));
   return noEbv(`an xs:${type.name}`);
 };

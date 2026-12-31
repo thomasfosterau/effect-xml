@@ -39,19 +39,24 @@ const stringOf = (value: Sequence, offset?: number): Sequence => {
 };
 
 /** Whether a parameter takes `xs:string` (or `xs:string?`), the type `fn:string` converts to. */
-const takesString = (t: SeqType): boolean =>
-  t.max === 1 && t.item?.kind === "atomic" && t.item.type === AtomicTypes.string;
+const takesString = (seqType: SeqType): boolean =>
+  seqType.max === 1 && seqType.item?.kind === "atomic" && seqType.item.type === AtomicTypes.string;
 
 /** Whether a parameter takes one number (`xs:double`, `xs:numeric`, optional or not), which `fn:number` converts to. */
-const takesNumber = (t: SeqType): boolean =>
-  t.max === 1 &&
-  (t.item?.kind === "numeric" || (t.item?.kind === "atomic" && t.item.type === AtomicTypes.double));
+const takesNumber = (seqType: SeqType): boolean =>
+  seqType.max === 1 &&
+  (seqType.item?.kind === "numeric" ||
+    (seqType.item?.kind === "atomic" && seqType.item.type === AtomicTypes.double));
 
 /** An argument of a static function call, converted as XPath 1.0 compatibility mode does before the usual coercion. */
-export const compatibleArgument = (t: SeqType, value: Sequence, offset?: number): Sequence => {
-  if (sequenceMatches(t, value)) return value;
-  const one = t.max === 1 && value.length > 1 ? value.slice(0, 1) : value;
-  if (takesString(t)) return stringOf(one, offset);
-  if (takesNumber(t)) return numericOperand(one, offset);
+export const compatibleArgument = (
+  seqType: SeqType,
+  value: Sequence,
+  offset?: number,
+): Sequence => {
+  if (sequenceMatches(seqType, value)) return value;
+  const one = seqType.max === 1 && value.length > 1 ? value.slice(0, 1) : value;
+  if (takesString(seqType)) return stringOf(one, offset);
+  if (takesNumber(seqType)) return numericOperand(one, offset);
   return one;
 };

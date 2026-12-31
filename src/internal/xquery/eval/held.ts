@@ -3,7 +3,7 @@
  * can be far longer than any array (`1 to 10000000000`), and most of what is
  * asked of one needs only its ends.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
 import { AtomicValue } from "../atomic.ts";
@@ -42,11 +42,11 @@ export class IntRange {
 }
 
 /** The integer at a 0-based index within a range. */
-const integerAt = (r: IntRange, index: bigint): AtomicValue =>
-  AtomicValue.integer(r.first + r.step * index);
+const integerAt = (intRange: IntRange, index: bigint): AtomicValue =>
+  AtomicValue.integer(intRange.first + intRange.step * index);
 
 /** The sum of a range's integers: the count times the mean of the ends. */
-const sumOf = (r: IntRange): bigint => ((r.min + r.max) * r.count) / 2n;
+const sumOf = (intRange: IntRange): bigint => ((intRange.min + intRange.max) * intRange.count) / 2n;
 
 /** One part of a lazily held sequence: a range, or items. */
 type Part = IntRange | Sequence;
@@ -60,24 +60,28 @@ const CHUNK = 4096;
 
 /** `count` integers from `first` by `step`, built. */
 const integers = (first: bigint, count: number, step: bigint): Array<AtomicValue> => {
-  let v = first;
-  return Arr.makeBy(count, () => {
-    const item = AtomicValue.integer(v);
-    v += step;
+  let currentFirst = first;
+  return Array.makeBy(count, () => {
+    const item = AtomicValue.integer(currentFirst);
+    currentFirst += step;
     return item;
   });
 };
 
 /** The integers of a range from a 0-based index, at most {@link CHUNK} of them. */
-const chunkOf = (r: IntRange, start: bigint): ReadonlyArray<AtomicValue> => {
-  const left = r.count - start;
-  return integers(r.first + r.step * start, left < BigInt(CHUNK) ? Number(left) : CHUNK, r.step);
+const chunkOf = (intRange: IntRange, start: bigint): ReadonlyArray<AtomicValue> => {
+  const left = intRange.count - start;
+  return integers(
+    intRange.first + intRange.step * start,
+    left < BigInt(CHUNK) ? Number(left) : CHUNK,
+    intRange.step,
+  );
 };
 
 /** A range's integers in chunks, each built as it is read. */
-const rangeChunks = (r: IntRange): Iterable<ReadonlyArray<AtomicValue>> =>
-  Iterable.makeBy((i) => chunkOf(r, BigInt(i) * BigInt(CHUNK)), {
-    length: Number((r.count + BigInt(CHUNK) - 1n) / BigInt(CHUNK)),
+const rangeChunks = (intRange: IntRange): Iterable<ReadonlyArray<AtomicValue>> =>
+  Iterable.makeBy((index) => chunkOf(intRange, BigInt(index) * BigInt(CHUNK)), {
+    length: Number((intRange.count + BigInt(CHUNK) - 1n) / BigInt(CHUNK)),
   });
 
 /**
@@ -108,7 +112,7 @@ const slicePart = (part: Part, lo: bigint, hi: bigint): Part =>
 const reversePart = (part: Part): Part =>
   isRange(part)
     ? new IntRange(part.first + part.step * (part.count - 1n), part.count, -part.step)
-    : Arr.reverse(part);
+    : Array.reverse(part);
 
 /**
  * A sequence with a range in it, held as parts in order: ranges by their
@@ -123,7 +127,7 @@ class Lazy {
 
   constructor(parts: ReadonlyArray<Part>) {
     this.parts = parts;
-    this.size = parts.reduce((n, p) => n + sizeOf(p), 0n);
+    this.size = parts.reduce((total, part) => total + sizeOf(part), 0n);
   }
 }
 
@@ -136,16 +140,16 @@ class Lazy {
 export type Held = Sequence | Lazy;
 
 /** Whether a sequence has a range in it, held by its bounds. */
-export const isLazy = (s: Held): s is Lazy => !Array.isArray(s);
+export const isLazy = (held: Held): held is Lazy => !globalThis.Array.isArray(held);
 
 /** The parts of a sequence, in order. */
-export const partsOf = (s: Held): ReadonlyArray<Part> => (isLazy(s) ? s.parts : [s]);
+export const partsOf = (held: Held): ReadonlyArray<Part> => (isLazy(held) ? held.parts : [held]);
 
 /** The sequence of these parts, in order. */
 const heldOf = (parts: ReadonlyArray<Part>): Held => {
   const items = parts.filter(isItems);
   if (items.length === parts.length) return items.length === 1 ? (items[0] ?? []) : items.flat();
-  return new Lazy(parts.filter((p) => sizeOf(p) > 0n));
+  return new Lazy(parts.filter((part) => sizeOf(part) > 0n));
 };
 
 /** The sequence of these sequences' items, in order. */
@@ -156,47 +160,54 @@ export const rangeOf = (from: bigint, to: bigint): Held =>
   from > to ? [] : new Lazy([new IntRange(from, to - from + 1n, 1n)]);
 
 /** How many items a sequence has. */
-export const heldSize = (s: Held): bigint => (isLazy(s) ? s.size : BigInt(s.length));
+export const heldSize = (held: Held): bigint => (isLazy(held) ? held.size : BigInt(held.length));
 
 /** The item at a 0-based index. */
-export const itemAt = (s: Held, index: bigint): Option.Option<Item> => {
+export const itemAt = (held: Held, index: bigint): Option.Option<Item> => {
   if (index < 0n) return Option.none();
-  if (!isLazy(s)) return Option.fromUndefinedOr(s[Number(index)]);
-  let i = index;
-  return Arr.findFirst(s.parts, (part) => {
-    const n = sizeOf(part);
-    if (i < n) return Option.fromUndefinedOr(isRange(part) ? integerAt(part, i) : part[Number(i)]);
-    i -= n;
+  if (!isLazy(held)) return Option.fromUndefinedOr(held[Number(index)]);
+  let currentIndex = index;
+  return Array.findFirst(held.parts, (part) => {
+    const count = sizeOf(part);
+    if (currentIndex < count)
+      return Option.fromUndefinedOr(
+        isRange(part) ? integerAt(part, currentIndex) : part[Number(currentIndex)],
+      );
+    currentIndex -= count;
     return Option.none();
   });
 };
 
 /** The items from `lo` (inclusive) to `hi` (exclusive), each clamped to the sequence. */
-export const sliceOf = (s: Held, lo: bigint, hi: bigint): Held => {
-  if (!isLazy(s)) return s.slice(Number(lo), Number(hi));
+export const sliceOf = (held: Held, lo: bigint, hi: bigint): Held => {
+  if (!isLazy(held)) return held.slice(Number(lo), Number(hi));
   let start = 0n;
   return heldOf(
-    s.parts.flatMap((part) => {
-      const n = sizeOf(part);
-      const a = lo > start ? lo - start : 0n;
-      const b = hi - start < n ? hi - start : n;
-      start += n;
-      if (a >= b) return [];
-      return [a === 0n && b === n ? part : slicePart(part, a, b)];
+    held.parts.flatMap((part) => {
+      const count = sizeOf(part);
+      const firstDifference = lo > start ? lo - start : 0n;
+      const secondDifference = hi - start < count ? hi - start : count;
+      start += count;
+      if (firstDifference >= secondDifference) return [];
+      return [
+        firstDifference === 0n && secondDifference === count
+          ? part
+          : slicePart(part, firstDifference, secondDifference),
+      ];
     }),
   );
 };
 
 /** The items in reverse order. */
-export const reversedOf = (s: Held): Held =>
-  isLazy(s) ? heldOf(Arr.reverse(s.parts.map(reversePart))) : Arr.reverse(s);
+export const reversedOf = (held: Held): Held =>
+  isLazy(held) ? heldOf(Array.reverse(held.parts.map(reversePart))) : Array.reverse(held);
 
 /** The sum of a sequence of ranges, in closed form; `None` for one with other items. */
-export const rangeSum = (s: Held): Option.Option<bigint> => {
-  if (!isLazy(s)) return Option.none();
-  const ranges = s.parts.filter(isRange);
-  return ranges.length === s.parts.length
-    ? Option.some(ranges.reduce((n, r) => n + sumOf(r), 0n))
+export const rangeSum = (held: Held): Option.Option<bigint> => {
+  if (!isLazy(held)) return Option.none();
+  const ranges = held.parts.filter(isRange);
+  return ranges.length === held.parts.length
+    ? Option.some(ranges.reduce((total, range) => total + sumOf(range), 0n))
     : Option.none();
 };
 
@@ -204,25 +215,25 @@ export const rangeSum = (s: Held): Option.Option<bigint> => {
  * Visit the items in order with their 0-based indices, building one at a
  * time, until `f` returns false; whether every item was visited.
  */
-export const iterate = (s: Held, f: (item: Item, index: number) => boolean): boolean => {
-  if (!isLazy(s)) return s.every(f);
+export const iterate = (held: Held, transform: (item: Item, index: number) => boolean): boolean => {
+  if (!isLazy(held)) return held.every(transform);
   let index = 0;
-  const stop = (item: Item): boolean => !f(item, index++);
-  return !s.parts.some((part) =>
+  const stop = (item: Item): boolean => !transform(item, index++);
+  return !held.parts.some((part) =>
     isRange(part) ? Iterable.some(rangeChunks(part), (chunk) => chunk.some(stop)) : part.some(stop),
   );
 };
 
 /** The items as an array: `err:XPDY0130` at `offset` past {@link MAX_ITEMS}. */
-export const toArray = (s: Held, offset?: number): Sequence => {
-  if (!isLazy(s)) return s;
-  if (s.size > BigInt(MAX_ITEMS)) return tooLarge(s.size, offset);
-  s.built ??= s.parts.flatMap((part) =>
+export const toArray = (held: Held, offset?: number): Sequence => {
+  if (!isLazy(held)) return held;
+  if (held.size > BigInt(MAX_ITEMS)) return tooLarge(held.size, offset);
+  held.built ??= held.parts.flatMap((part) =>
     isRange(part) ? integers(part.first, Number(part.count), part.step) : part,
   );
-  return s.built;
+  return held.built;
 };
 
 /** One item of each kind a sequence has: all of an array's, and the first of each range, whose items are alike in type. */
-export const samples = (s: Lazy): Sequence =>
-  s.parts.flatMap((part) => (isRange(part) ? [integerAt(part, 0n)] : part));
+export const samples = (lazy: Lazy): Sequence =>
+  lazy.parts.flatMap((part) => (isRange(part) ? [integerAt(part, 0n)] : part));

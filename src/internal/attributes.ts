@@ -2,9 +2,9 @@
  * Resolving a start tag's attributes into DOM attributes, shared by the XML
  * tree builder and streaming selection.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { DuplicateAttribute, type SaxError, type UnboundNamespacePrefix } from "../Error.ts";
 import type { QName, TagName } from "../Name.ts";
 import type { Span } from "../Position.ts";
@@ -21,7 +21,7 @@ const SCAN_LIMIT = 8;
 
 /** Record `key` among the names `seen`; whether it is new. */
 const added = (seen: Array<string> | Set<string>, key: string): boolean => {
-  if (Arr.isArray(seen)) {
+  if (Array.isArray(seen)) {
     if (seen.includes(key)) return false;
     seen.push(key);
     return true;
@@ -31,8 +31,8 @@ const added = (seen: Array<string> | Set<string>, key: string): boolean => {
   return true;
 };
 
-const duplicate = (element: TagName, a: Attribute): DuplicateAttribute =>
-  new DuplicateAttribute({ element, attribute: a.name, position: a.span.start });
+const duplicate = (element: TagName, attribute: Attribute): DuplicateAttribute =>
+  new DuplicateAttribute({ element, attribute: attribute.name, position: attribute.span.start });
 
 const noAttributes: ReadonlyArray<XmlAttribute> = [];
 
@@ -50,13 +50,13 @@ export const resolveAttributes = (
   attributes: ReadonlyArray<Attribute>,
   resolve: (name: string, at: Span) => QName | UnboundNamespacePrefix,
 ): ReadonlyArray<XmlAttribute> | DuplicateAttribute | UnboundNamespacePrefix => {
-  if (Arr.isReadonlyArrayEmpty(attributes)) return noAttributes;
+  if (Array.isReadonlyArrayEmpty(attributes)) return noAttributes;
   const list: Array<XmlAttribute> = [];
   const seen: Array<string> | Set<string> = attributes.length > SCAN_LIMIT ? new Set() : [];
-  for (const a of attributes) {
-    if (!added(seen, a.name)) return duplicate(element, a);
-    const name = resolve(a.name, a.span);
-    if (P.isTagged(name, "UnboundNamespacePrefix")) return name;
+  for (const attribute of attributes) {
+    if (!added(seen, attribute.name)) return duplicate(element, attribute);
+    const name = resolve(attribute.name, attribute.span);
+    if (Predicate.isTagged(name, "UnboundNamespacePrefix")) return name;
     // Only a prefixed name can share its expanded name with an earlier one
     // spelt differently. Its key goes with the raw names: it has a space,
     // which no name has, so the two never collide.
@@ -66,8 +66,8 @@ export const resolveAttributes = (
       Option.isSome(namespace) &&
       !added(seen, `${namespace.value} ${name.local}`)
     )
-      return duplicate(element, a);
-    list.push(Nodes.attribute(name, a.value));
+      return duplicate(element, attribute);
+    list.push(Nodes.attribute(name, attribute.value));
   }
   return list;
 };
@@ -75,4 +75,4 @@ export const resolveAttributes = (
 /** Whether {@link resolveAttributes} resolved the attributes (rather than failing). */
 export const isResolved = (
   result: ReadonlyArray<XmlAttribute> | SaxError,
-): result is ReadonlyArray<XmlAttribute> => Arr.isArray(result);
+): result is ReadonlyArray<XmlAttribute> => Array.isArray(result);

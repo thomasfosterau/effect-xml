@@ -14,7 +14,7 @@ import type { Span } from "../Position.ts";
 import type { ResolvedOptions, SaxEvent } from "../Sax.ts";
 import type { LexEvent } from "./lexer.ts";
 
-const isWhitespaceOnly = (s: string): boolean => /^\s*$/.test(s);
+const isWhitespaceOnly = (text: string): boolean => /^\s*$/.test(text);
 
 /** A lexer's DOCTYPE as its SAX event, its absent identifiers as `Option.none()`. */
 export const doctypeEvent = (ev: {

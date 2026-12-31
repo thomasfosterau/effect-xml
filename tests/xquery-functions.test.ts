@@ -24,6 +24,7 @@ const run = (query: string, options?: XQuery.EvaluateOptions) =>
 const values = (query: string, options?: XQuery.EvaluateOptions) =>
   Effect.gen(function* () {
     const exit = yield* run(query, options);
+
     assert(Exit.isSuccess(exit), `${query}: ${Exit.isFailure(exit) ? String(exit.cause) : ""}`);
     return exit.value.map(show);
   });
@@ -38,6 +39,7 @@ const value = (query: string, options?: XQuery.EvaluateOptions) =>
 const error = (query: string, options?: XQuery.EvaluateOptions) =>
   Effect.gen(function* () {
     const exit = yield* run(query, options);
+
     assert(Exit.isFailure(exit), `${query} should fail`);
     return some(Exit.findErrorOption(exit)).code.local;
   });
@@ -46,6 +48,7 @@ const error = (query: string, options?: XQuery.EvaluateOptions) =>
 const code = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isFailure(exit), `${query} should fail`);
     return some(Exit.findErrorOption(exit)).code.local;
   });
@@ -254,16 +257,18 @@ describe("numbers", () => {
 
   it.effect("random-number-generator: a deterministic generator per seed", () =>
     Effect.gen(function* () {
-      const g = "random-number-generator(42)";
-      expect(yield* value(`${g}?number = ${g}?number`)).toBe("true");
-      expect(yield* value(`${g}?number ne ${g}?next()?number`)).toBe("true");
-      expect(yield* value(`${g}?number ge 0 and ${g}?number lt 1`)).toBe("true");
+      const text = "random-number-generator(42)";
+      expect(yield* value(`${text}?number = ${text}?number`)).toBe("true");
+      expect(yield* value(`${text}?number ne ${text}?next()?number`)).toBe("true");
+      expect(yield* value(`${text}?number ge 0 and ${text}?number lt 1`)).toBe("true");
       expect(
         yield* value(
-          `let $p := ${g}?permute(1 to 20) return count($p) = 20 and (every $i in 1 to 20 satisfies $i = $p)`,
+          `let $p := ${text}?permute(1 to 20) return count($p) = 20 and (every $i in 1 to 20 satisfies $i = $p)`,
         ),
       ).toBe("true");
-      expect(yield* value(`deep-equal(${g}?permute(1 to 20), ${g}?permute(1 to 20))`)).toBe("true");
+      expect(yield* value(`deep-equal(${text}?permute(1 to 20), ${text}?permute(1 to 20))`)).toBe(
+        "true",
+      );
     }),
   );
 });
@@ -273,6 +278,7 @@ const docFx = Xml.parse(
 );
 const inDocFx = Effect.fn("inDocFx")(function* () {
   const doc = yield* docFx;
+
   return { context: doc };
 });
 
@@ -731,13 +737,15 @@ describe("formatting", () => {
 
   it.effect("format-date, format-time and format-dateTime", () =>
     Effect.gen(function* () {
-      const d = "xs:date('2002-12-31')";
-      expect(yield* value(`format-date(${d}, '[Y0001]-[M01]-[D01]')`)).toBe("2002-12-31");
-      expect(yield* value(`format-date(${d}, '[D1o] [MNn], [Y]')`)).toBe("31st December, 2002");
-      expect(yield* value(`format-date(${d}, '[FNn,3-3] [D] [MN,*-3] [Y,2-2]')`)).toBe(
+      const digits = "xs:date('2002-12-31')";
+      expect(yield* value(`format-date(${digits}, '[Y0001]-[M01]-[D01]')`)).toBe("2002-12-31");
+      expect(yield* value(`format-date(${digits}, '[D1o] [MNn], [Y]')`)).toBe(
+        "31st December, 2002",
+      );
+      expect(yield* value(`format-date(${digits}, '[FNn,3-3] [D] [MN,*-3] [Y,2-2]')`)).toBe(
         "Tue 31 DEC 02",
       );
-      expect(yield* value(`format-date(${d}, '[W] [d] [F1]', (), 'ISO', ())`)).toBe("1 365 2");
+      expect(yield* value(`format-date(${digits}, '[W] [d] [F1]', (), 'ISO', ())`)).toBe("1 365 2");
       expect(
         yield* value("format-time(xs:time('15:58:45.762+02:00'), '[h]:[m01] [PN] [f001] [z]')"),
       ).toBe("3:58 PM 762 GMT+02:00");
@@ -749,13 +757,15 @@ describe("formatting", () => {
           "format-dateTime(xs:dateTime('2015-08-15T12:00:00Z'), '[H01]:[m01] [ZN]', 'en', (), 'Europe/Paris')",
         ),
       ).toBe("14:00 CEST");
-      expect(yield* value(`format-date(${d}, '[MNn]', 'de', (), ())`)).toBe(
+      expect(yield* value(`format-date(${digits}, '[MNn]', 'de', (), ())`)).toBe(
         "[Language: en]December",
       );
-      expect(yield* value(`format-date(${d}, '[Y]', (), 'AH', ())`)).toBe("[Calendar: AD]2002");
-      expect(yield* code(`format-date(${d}, '[H]')`)).toBe("FOFD1350");
-      expect(yield* code(`format-date(${d}, '[Y,0]')`)).toBe("FOFD1340");
-      expect(yield* code(`format-date(${d}, '[Y]', (), 'ZODIAC', ())`)).toBe("FOFD1340");
+      expect(yield* value(`format-date(${digits}, '[Y]', (), 'AH', ())`)).toBe(
+        "[Calendar: AD]2002",
+      );
+      expect(yield* code(`format-date(${digits}, '[H]')`)).toBe("FOFD1350");
+      expect(yield* code(`format-date(${digits}, '[Y,0]')`)).toBe("FOFD1340");
+      expect(yield* code(`format-date(${digits}, '[Y]', (), 'ZODIAC', ())`)).toBe("FOFD1340");
     }),
   );
 });

@@ -7,7 +7,7 @@
  * `(:` is text, until an enclosed expression `{ … }` switches back to the
  * expression grammar.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { Parser, Token } from "@thomasfosterau/effect-parse";
@@ -38,30 +38,37 @@ interface Text {
 /** A piece of element or attribute content: text, or an enclosed expression or nested constructor. */
 type Piece = Text | Expr;
 
-const isText = (p: Piece): p is Text => !("_tag" in p);
+const isText = (piece: Piece): piece is Text => !("_tag" in piece);
 
-const isWhitespace = (s: string): boolean => /^[ \t\r\n]*$/.test(s);
+const isWhitespace = (text: string): boolean => /^[ \t\r\n]*$/.test(text);
 
-const textNode = (t: Text): Expr =>
-  Expr.DirText({ value: t.value, boundary: t.literal && isWhitespace(t.value), offset: t.offset });
+const textNode = (text: Text): Expr =>
+  Expr.DirText({
+    value: text.value,
+    boundary: text.literal && isWhitespace(text.value),
+    offset: text.offset,
+  });
 
-const mergeText = (a: Text, b: Text): Text => ({
-  value: a.value + b.value,
-  literal: a.literal && b.literal,
-  offset: a.offset,
+const mergeText = (left: Text, right: Text): Text => ({
+  value: left.value + right.value,
+  literal: left.literal && right.literal,
+  offset: left.offset,
 });
 
 /** Merge adjacent text pieces into `DirText` nodes, keeping expressions between them. */
 const mergeContent = (pieces: ReadonlyArray<Piece>): ReadonlyArray<Expr> => {
-  const { done, text } = Arr.reduce(
+  const { done, text } = Array.reduce(
     pieces,
-    { done: Arr.empty<Expr>(), text: Option.none<Text>() },
+    { done: Array.empty<Expr>(), text: Option.none<Text>() },
     (acc, piece) =>
       isText(piece)
         ? {
             done: acc.done,
             text: Option.some(
-              Option.match(acc.text, { onNone: () => piece, onSome: (t) => mergeText(t, piece) }),
+              Option.match(acc.text, {
+                onNone: () => piece,
+                onSome: (target) => mergeText(target, piece),
+              }),
             ),
           }
         : {
@@ -72,25 +79,29 @@ const mergeContent = (pieces: ReadonlyArray<Piece>): ReadonlyArray<Expr> => {
   return [...done, ...Option.toArray(Option.map(text, textNode))];
 };
 
-const sameName = (a: EQName, b: EQName): boolean =>
-  Option.getOrUndefined(a.prefix) === Option.getOrUndefined(b.prefix) && a.local === b.local;
+const sameName = (left: EQName, right: EQName): boolean =>
+  Option.getOrUndefined(left.prefix) === Option.getOrUndefined(right.prefix) &&
+  left.local === right.local;
 
-const show = (n: EQName): string =>
-  Option.match(n.prefix, { onNone: () => n.local, onSome: (p) => `${p}:${n.local}` });
+const show = (eqName: EQName): string =>
+  Option.match(eqName.prefix, {
+    onNone: () => eqName.local,
+    onSome: (path) => `${path}:${eqName.local}`,
+  });
 
 /** `xmlns` and `xmlns:p` are namespace declaration attributes. */
-const isNamespaceDecl = (a: DirAttribute): boolean =>
-  Option.match(a.name.prefix, {
-    onNone: () => a.name.local === "xmlns",
-    onSome: (p) => p === "xmlns",
+const isNamespaceDecl = (dirAttribute: DirAttribute): boolean =>
+  Option.match(dirAttribute.name.prefix, {
+    onNone: () => dirAttribute.name.local === "xmlns",
+    onSome: (path) => path === "xmlns",
   });
 
 const isDirText = Expr.$is("DirText");
 
 /** A namespace declaration attribute's URI: its literal text, or `None` if it encloses an expression. */
-const literalValue = (a: DirAttribute): Option.Option<string> =>
-  Arr.every(a.value, isDirText)
-    ? Option.some(a.value.map((part) => (isDirText(part) ? part.value : "")).join(""))
+const literalValue = (dirAttribute: DirAttribute): Option.Option<string> =>
+  Array.every(dirAttribute.value, isDirText)
+    ? Option.some(dirAttribute.value.map((part) => (isDirText(part) ? part.value : "")).join(""))
     : Option.none();
 
 interface Element {
@@ -100,25 +111,25 @@ interface Element {
   readonly end: Option.Option<readonly [ReadonlyArray<Piece>, EQName]>;
 }
 
-const namespaceOf = (a: DirAttribute): DirNamespace => ({
-  prefix: Option.map(a.name.prefix, () => a.name.local),
-  uri: Option.getOrElse(literalValue(a), () => ""),
-  offset: a.offset,
+const namespaceOf = (dirAttribute: DirAttribute): DirNamespace => ({
+  prefix: Option.map(dirAttribute.name.prefix, () => dirAttribute.name.local),
+  uri: Option.getOrElse(literalValue(dirAttribute), () => ""),
+  offset: dirAttribute.offset,
 });
 
 /** Check a parsed direct element (end tag, namespace declarations) and build its node. */
-const directElement = (e: Element): Result.Result<Expr, Issue> => {
+const directElement = (element: Element): Result.Result<Expr, Issue> => {
   const mismatch = Option.filter(
-    Option.map(e.end, ([, n]) => n),
-    (n) => !sameName(e.name, n),
+    Option.map(element.end, ([, eqName]) => eqName),
+    (eqName) => !sameName(element.name, eqName),
   );
   if (Option.isSome(mismatch))
     return Result.fail({
       code: "XQST0118",
-      description: `the end tag </${show(mismatch.value)}> does not match <${show(e.name)}>`,
+      description: `the end tag </${show(mismatch.value)}> does not match <${show(element.name)}>`,
     });
-  const declarations = e.attributes.filter(isNamespaceDecl);
-  const computed = declarations.find((a) => Option.isNone(literalValue(a)));
+  const declarations = element.attributes.filter(isNamespaceDecl);
+  const computed = declarations.find((declaration) => Option.isNone(literalValue(declaration)));
   if (computed !== undefined)
     return Result.fail({
       code: "XQST0022",
@@ -126,11 +137,13 @@ const directElement = (e: Element): Result.Result<Expr, Issue> => {
     });
   return Result.succeed(
     Expr.DirElement({
-      name: e.name,
-      attributes: e.attributes.filter((a) => !isNamespaceDecl(a)),
+      name: element.name,
+      attributes: element.attributes.filter((attribute) => !isNamespaceDecl(attribute)),
       namespaces: declarations.map(namespaceOf),
-      content: mergeContent(Option.match(e.end, { onNone: () => [], onSome: ([c]) => c })),
-      offset: e.offset,
+      content: mergeContent(
+        Option.match(element.end, { onNone: () => [], onSome: ([pieces]) => pieces }),
+      ),
+      offset: element.offset,
     }),
   );
 };
@@ -145,14 +158,14 @@ const textOf = (literalText: boolean) =>
     offset,
   }));
 
-const qnameOrExpr = (n: Option.Option<EQName>, e: Expr): ComputedName =>
-  Option.match(n, {
-    onNone: () => ComputedName.Dynamic({ expr: e }),
+const qnameOrExpr = (option: Option.Option<EQName>, entry: Expr): ComputedName =>
+  Option.match(option, {
+    onNone: () => ComputedName.Dynamic({ expr: entry }),
     onSome: (name) => ComputedName.Static({ name }),
   });
-const ncnameOrExpr = (n: Option.Option<string>, e: Expr): ComputedNCName =>
-  Option.match(n, {
-    onNone: () => ComputedNCName.Dynamic({ expr: e }),
+const ncnameOrExpr = (option: Option.Option<string>, entry: Expr): ComputedNCName =>
+  Option.match(option, {
+    onNone: () => ComputedNCName.Dynamic({ expr: entry }),
     onSome: (name) => ComputedNCName.Static({ name }),
   });
 
@@ -171,7 +184,7 @@ const computedParser = (lex: Lexical, block: P<Expr>): P<Expr> => {
           Parser.preceded(kw(keyword), Parser.terminated(lexeme(nameP), Parser.peek(literal("{")))),
           Parser.cut(block),
         ),
-        ([offset, n, body]) => build(offset, Option.some(n), body, body),
+        ([offset, node, body]) => build(offset, Option.some(node), body, body),
       ),
       Parser.map(
         Parser.seq(
@@ -193,11 +206,11 @@ const computedParser = (lex: Lexical, block: P<Expr>): P<Expr> => {
       ([offset, body]) => build(offset, body),
     );
   return Parser.alt(
-    named("element", eqname, (offset, n, nameExpr, body) =>
-      Expr.CompElement({ name: qnameOrExpr(n, nameExpr), body, offset }),
+    named("element", eqname, (offset, option, nameExpr, body) =>
+      Expr.CompElement({ name: qnameOrExpr(option, nameExpr), body, offset }),
     ),
-    named("attribute", eqname, (offset, n, nameExpr, body) =>
-      Expr.CompAttribute({ name: qnameOrExpr(n, nameExpr), body, offset }),
+    named("attribute", eqname, (offset, option, nameExpr, body) =>
+      Expr.CompAttribute({ name: qnameOrExpr(option, nameExpr), body, offset }),
     ),
     named("namespace", ncname, (offset, prefix, prefixExpr, uri) =>
       Expr.CompNamespace({ prefix: ncnameOrExpr(prefix, prefixExpr), uri, offset }),
@@ -224,7 +237,7 @@ const stringParser = (lex: Lexical, expr: P<Expr>): P<Expr> => {
         Parser.cut(Parser.terminated(Parser.optional(expr), literal("}`"))),
       ),
     ),
-    ([offset, e]) => e ?? empty(offset),
+    ([offset, entry]) => entry ?? empty(offset),
   );
   const chars: P<Expr> = Parser.map(
     Parser.seq(
@@ -260,8 +273,8 @@ const stringParser = (lex: Lexical, expr: P<Expr>): P<Expr> => {
 
 /** Builds the constructor parsers; `expr` is the expression grammar's `Expr`. */
 export const constructors = (lex: Lexical, expr: P<Expr>): Constructors => {
-  const { lexeme, at, ws, s, qname, ncname, reference } = lex;
-  const optionalS = Parser.optional(s);
+  const { lexeme, at, ws, s: parser, qname, ncname, reference } = lex;
+  const optionalS = Parser.optional(parser);
   const ref = Parser.preceded(literal("&"), reference);
   const closeBrace = syntax('a "}" in content must be written "}}"');
   const escapes = Parser.alt(Parser.as(literal("{{"), "{"), Parser.as(literal("}}"), "}"));
@@ -273,23 +286,23 @@ export const constructors = (lex: Lexical, expr: P<Expr>): Constructors => {
       Parser.preceded(Parser.seq(literal("{"), ws), Parser.optional(expr)),
       Parser.cut(literal("}")),
     ),
-    ([offset, e]) => e ?? empty(offset),
+    ([offset, entry]) => entry ?? empty(offset),
   );
 
-  const attributeValue = (q: '"' | "'"): P<ReadonlyArray<Expr>> => {
+  const attributeValue = (query: '"' | "'"): P<ReadonlyArray<Expr>> => {
     const text: P<Text> = Parser.alt(
       Parser.seq(
         at,
-        Parser.map(Token.takeTill(`${q}{}<&`, { min: 1 }), (t) =>
-          normalizeNewlines(t).replace(/[\t\n]/g, " "),
+        Parser.map(Token.takeTill(`${query}{}<&`, { min: 1 }), (target) =>
+          normalizeNewlines(target).replace(/[\t\n]/g, " "),
         ),
       ).pipe(textOf(true)),
-      Parser.seq(at, Parser.alt(Parser.as(literal(`${q}${q}`), q), escapes, ref)).pipe(
+      Parser.seq(at, Parser.alt(Parser.as(literal(`${query}${query}`), query), escapes, ref)).pipe(
         textOf(false),
       ),
     );
     return Parser.delimited(
-      literal(q),
+      literal(query),
       Parser.map(
         Parser.repeat(
           Parser.alt(
@@ -301,7 +314,7 @@ export const constructors = (lex: Lexical, expr: P<Expr>): Constructors => {
         ),
         mergeContent,
       ),
-      Parser.cut(literal(q)),
+      Parser.cut(literal(query)),
     );
   };
   const attribute: P<DirAttribute> = Parser.map(
@@ -313,7 +326,7 @@ export const constructors = (lex: Lexical, expr: P<Expr>): Constructors => {
         Parser.cut(Parser.alt(attributeValue('"'), attributeValue("'"))),
       ),
     ),
-    ([offset, n, value]) => ({ name: n, value, offset }),
+    ([offset, eqName, value]) => ({ name: eqName, value, offset }),
   );
 
   const dirComment: P<Expr> = Parser.map(
@@ -342,10 +355,10 @@ export const constructors = (lex: Lexical, expr: P<Expr>): Constructors => {
         literal("<?"),
         Parser.cut(
           Parser.seq(
-            Parser.filter(ncname, (t) => t.toLowerCase() !== "xml"),
+            Parser.filter(ncname, (text) => text.toLowerCase() !== "xml"),
             Parser.alt(
               Parser.as(literal("?>"), ""),
-              Parser.delimited(s, Token.takeUntil("?>"), literal("?>")),
+              Parser.delimited(parser, Token.takeUntil("?>"), literal("?>")),
             ),
           ),
         ),
@@ -381,7 +394,7 @@ export const constructors = (lex: Lexical, expr: P<Expr>): Constructors => {
     Parser.seq(
       at,
       Parser.preceded(literal("<"), qname),
-      Parser.repeat(Parser.preceded(s, attribute)),
+      Parser.repeat(Parser.preceded(parser, attribute)),
       Parser.preceded(
         optionalS,
         Parser.cut(
@@ -395,7 +408,7 @@ export const constructors = (lex: Lexical, expr: P<Expr>): Constructors => {
         ),
       ),
     ),
-    ([offset, n, attributes, end]) => directElement({ offset, name: n, attributes, end }),
+    ([offset, eqName, attributes, end]) => directElement({ offset, name: eqName, attributes, end }),
   );
   const nested: P<Expr> = Parser.alt(
     Parser.preceded(Parser.peek(Parser.seq(literal("<"), lex.ncNameStart)), Parser.cut(dirElement)),

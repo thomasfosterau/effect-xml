@@ -24,7 +24,7 @@
  * them into line/column {@link Position}s.
  */
 import { Ascii, Compiler, Input, Parser, Token } from "@thomasfosterau/effect-parse";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import { identity } from "effect/Function";
 import * as Result from "effect/Result";
@@ -138,18 +138,18 @@ const unexpected = (context: string): P<never> =>
 const none: Step = [];
 
 /**
- * What `p` matched and where, as one object: a `Parser.withSpan` would build
+ * What `parser` matched and where, as one object: a `Parser.withSpan` would build
  * a pair and a span for every token.
  */
-const located = <A, E>(p: Parser.Parser<A, E>) =>
-  Parser.struct({ start: Parser.location, value: p, end: Parser.location });
+const located = <A, E>(parser: Parser.Parser<A, E>) =>
+  Parser.struct({ start: Parser.location, value: parser, end: Parser.location });
 
 /** A token built from what `p` matched and where. */
 const spanned = <A, E>(
-  p: Parser.Parser<A, E>,
-  f: (a: A, start: number, end: number) => Tok,
+  parser: Parser.Parser<A, E>,
+  transform: (a: A, start: number, end: number) => Tok,
 ): Parser.Parser<Step, E> =>
-  Parser.map(located(p), ({ start, value, end }) => [f(value, start, end)]);
+  Parser.map(located(parser), ({ start, value, end }) => [transform(value, start, end)]);
 
 // -----------------------------------------------------------------------------
 // Character references
@@ -208,8 +208,8 @@ const decoded = (cfg: EntityConfig, inAttribute: boolean) => {
   };
   // (Where the text starts is all the check needs: `zipWith` hands it over
   // without a pair and a span per run.)
-  return (p: Parser.Parser<string>): P<string> =>
-    Parser.zipWith(Parser.location, p, check).pipe(Parser.tryMap(identity), Parser.cut);
+  return (parser: Parser.Parser<string>): P<string> =>
+    Parser.zipWith(Parser.location, parser, check).pipe(Parser.tryMap(identity), Parser.cut);
 };
 
 // -----------------------------------------------------------------------------
@@ -340,7 +340,7 @@ const validNames = (
   const { attributes } = tag;
   const named = validElementName(tag);
   if (Result.isFailure(named)) return named;
-  const attribute = attributes.find((a) => invalidNameAt(a.name) !== -1);
+  const attribute = attributes.find((tokAttribute) => invalidNameAt(tokAttribute.name) !== -1);
   return attribute === undefined
     ? Result.succeed([tag])
     : Result.fail(
@@ -434,7 +434,10 @@ const htmlAttributeName = Parser.taken(
  * duplicate-attribute rule.
  */
 const uniqueAttributes = (attributes: ReadonlyArray<TokAttribute>): ReadonlyArray<TokAttribute> =>
-  Arr.dedupeWith(attributes, (a, b) => a.name.toLowerCase() === b.name.toLowerCase());
+  Array.dedupeWith(
+    attributes,
+    (left, right) => left.name.toLowerCase() === right.name.toLowerCase(),
+  );
 
 /** `<name attr=value … >` or `/>`, as HTML reads it. */
 const startTag = (cfg: EntityConfig): P<Step> => {
@@ -464,7 +467,7 @@ const startTag = (cfg: EntityConfig): P<Step> => {
     Parser.seq(
       startTagName,
       Parser.map(Parser.repeat(Parser.preceded(S0, Parser.alt(attribute, slash))), (attributes) =>
-        uniqueAttributes(attributes.filter((a) => a !== null)),
+        uniqueAttributes(attributes.filter((tokAttribute) => tokAttribute !== null)),
       ),
       close,
     ),
@@ -562,9 +565,9 @@ const recoverText = (cfg: EntityConfig): P<Step> => {
  * (`<a "b">`, `<p class=x &>`) are dropped, and so is {@link noAttribute}.
  */
 const namedAttributes = (attributes: ReadonlyArray<TokAttribute>): ReadonlyArray<TokAttribute> =>
-  attributes.every((a) => invalidNameAt(a.name) === -1)
+  attributes.every((attribute) => invalidNameAt(attribute.name) === -1)
     ? attributes
-    : attributes.filter((a) => invalidNameAt(a.name) === -1);
+    : attributes.filter((attribute) => invalidNameAt(attribute.name) === -1);
 
 /** What a stray `/` in a recovering start tag reads as: no `Name`, so dropped. */
 const noAttribute: TokAttribute = { name: "", value: "", start: 0, end: 0 };
@@ -714,9 +717,11 @@ const bogusComment = (open: string): Parser.Parser<Step> =>
 const markupKeywords = ["--", "[CDATA[", "DOCTYPE"];
 /** Read characters while `seen` plus them still starts a keyword; fail at the first that does not. */
 const markupKeywordPrefix = (seen: string): P<never> =>
-  Parser.flatMap(nextChar, (c) =>
-    markupKeywords.some((k) => k.startsWith((seen + c).toUpperCase()))
-      ? Parser.preceded(anyChar, markupKeywordPrefix(seen + c))
+  Parser.flatMap(nextChar, (character) =>
+    markupKeywords.some((markupKeyword) =>
+      markupKeyword.startsWith((seen + character).toUpperCase()),
+    )
+      ? Parser.preceded(anyChar, markupKeywordPrefix(seen + character))
       : unexpected("reading a markup declaration"),
   );
 const badMarkupDeclaration: P<never> = Parser.preceded(
@@ -798,12 +803,12 @@ const bogusDoctype = Parser.preceded(Token.takeTill(">"), doctypeEnd);
  * An identifier in quotes, and whether its closing quote ended it. A `>`
  * ends it (and the DOCTYPE) early; so does EOF.
  */
-const doctypeId = (q: string): Parser.Parser<readonly [string, boolean]> =>
+const doctypeId = (query: string): Parser.Parser<readonly [string, boolean]> =>
   Parser.preceded(
     anyChar,
     Parser.seq(
-      Token.takeTill(q + ">"),
-      Parser.alt(Parser.as(Token.literal(q), true), Parser.as(gtOrEof, false)),
+      Token.takeTill(query + ">"),
+      Parser.alt(Parser.as(Token.literal(query), true), Parser.as(gtOrEof, false)),
     ),
   );
 const doctypeIds = { '"': doctypeId('"'), "'": doctypeId("'") };
@@ -827,12 +832,12 @@ const doctypeNextId = (missing: boolean): Parser.Parser<DoctypeIdStep> => {
   const quirks = doctypeIdEnd(true);
   return Parser.preceded(
     S0,
-    Parser.dispatch(doctypePeek, (c) =>
-      c === '"' || c === "'"
-        ? Parser.map(doctypeIds[c], ([id, closed]): DoctypeIdStep => [id, closed, !closed])
-        : c === ">"
+    Parser.dispatch(doctypePeek, (character) =>
+      character === '"' || character === "'"
+        ? Parser.map(doctypeIds[character], ([id, closed]): DoctypeIdStep => [id, closed, !closed])
+        : character === ">"
           ? Parser.as(gt, atGt)
-          : c === ""
+          : character === ""
             ? Parser.as(eof, quirks)
             : Parser.as(bogusDoctype, quirks),
     ),
@@ -892,6 +897,7 @@ const doctypeFields: Parser.Parser<DoctypeFields> = Parser.gen(function* () {
   }
   // Anything else after the name is a bogus DOCTYPE, with force-quirks set.
   yield* bogusDoctype;
+
   return [name, null, null, true] as const;
 });
 
@@ -1059,8 +1065,8 @@ const makeGrammars = (cfg: EntityConfig): Grammars => {
   if (cfg.strict) {
     // Once a construct's opening delimiter has matched, it must parse: a
     // failure inside it (EOF included) is an error, not a cue to try another.
-    const committed = <A>(open: Parser.Parser<unknown>, p: P<A>): P<A> =>
-      Parser.preceded(Parser.peek(open), Parser.cut(p));
+    const committed = <A>(open: Parser.Parser<unknown>, parser: P<A>): P<A> =>
+      Parser.preceded(Parser.peek(open), Parser.cut(parser));
     // Recovering, a comment reads as in HTML (`--` in it, the input ending
     // in it), and so do a CDATA section the input ends in and a DOCTYPE XML
     // can't read; any other `<!` is a bogus comment (XML5).
@@ -1126,7 +1132,7 @@ const makeGrammars = (cfg: EntityConfig): Grammars => {
   const raw = (name: string, kind: RawKind): P<Step> => {
     const key = `${kind}:${name}`;
     return Option.getOrElse(MutableHashMap.get(raws, key), () => {
-      const g = Compiler.jit(
+      const parser = Compiler.jit(
         rawText(
           name,
           kind === "script"
@@ -1136,8 +1142,8 @@ const makeGrammars = (cfg: EntityConfig): Grammars => {
               : plainBody(name),
         ),
       );
-      MutableHashMap.set(raws, key, g);
-      return g;
+      MutableHashMap.set(raws, key, parser);
+      return parser;
     });
   };
   const rcdataToEnd: P<Step> = Parser.map(

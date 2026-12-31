@@ -8,12 +8,12 @@
  * `xs:int` gives an `xs:integer`). Rounding a float or double to a precision
  * rounds its shortest decimal form, so `round(1.005e0, 2)` is `1.01e0`.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { AtomicValue, atomicString } from "../../atomic.ts";
 import { MapItem, type Item, type Sequence } from "../../item.ts";
 import { AtomicTypes, derivesFrom, isNumericType, type AtomicType } from "../../types.ts";
@@ -32,72 +32,82 @@ import { arg, atomOf, atomsOf, optionalAtom } from "./values.ts";
 
 type Mode = "ceil" | "floor" | "half-ceil" | "half-even";
 
-const decimalOf = (n: number): BigDecimal.BigDecimal =>
-  Option.getOrElse(BigDecimal.fromString(String(n)), () => BigDecimal.fromBigInt(0n));
+const decimalOf = (count: number): BigDecimal.BigDecimal =>
+  Option.getOrElse(BigDecimal.fromString(String(count)), () => BigDecimal.fromBigInt(0n));
 
-const bigintOf = (d: BigDecimal.BigDecimal): bigint =>
-  d.scale >= 0 ? d.value / 10n ** BigInt(d.scale) : d.value * 10n ** BigInt(-d.scale);
+const bigintOf = (bigDecimal: BigDecimal.BigDecimal): bigint =>
+  bigDecimal.scale >= 0
+    ? bigDecimal.value / 10n ** BigInt(bigDecimal.scale)
+    : bigDecimal.value * 10n ** BigInt(-bigDecimal.scale);
 
 /** A floating-point value rounded to `precision` fractional digits; zeros keep their sign. */
-const roundFloating = (n: number, mode: Mode, precision: number): number => {
-  if (!Number.isFinite(n) || n === 0) return n;
-  const r = BigDecimal.toNumberUnsafe(BigDecimal.round(decimalOf(n), { scale: precision, mode }));
-  return r === 0 && n < 0 ? -0 : r;
+const roundFloating = (count: number, mode: Mode, precision: number): number => {
+  if (!Number.isFinite(count) || count === 0) return count;
+  const radius = BigDecimal.toNumberUnsafe(
+    BigDecimal.round(decimalOf(count), { scale: precision, mode }),
+  );
+  return radius === 0 && count < 0 ? -0 : radius;
 };
 
 /** A number rounded with a mode to a precision, keeping its primitive numeric type. */
-const roundNumber = (a: AtomicValue, mode: Mode, precision: number): AtomicValue => {
-  const v = a.value;
-  if (P.isBigInt(v))
+const roundNumber = (atomicValue: AtomicValue, mode: Mode, precision: number): AtomicValue => {
+  const value = atomicValue.value;
+  if (Predicate.isBigInt(value))
     return AtomicValue.integer(
       precision >= 0
-        ? v
-        : bigintOf(BigDecimal.round(BigDecimal.fromBigInt(v), { scale: precision, mode })),
+        ? value
+        : bigintOf(BigDecimal.round(BigDecimal.fromBigInt(value), { scale: precision, mode })),
     );
-  if (BigDecimal.isBigDecimal(v))
+  if (BigDecimal.isBigDecimal(value))
     return AtomicValue.decimal(
-      BigDecimal.normalize(BigDecimal.round(v, { scale: precision, mode })),
+      BigDecimal.normalize(BigDecimal.round(value, { scale: precision, mode })),
     );
-  const n = toNumber(a);
-  const r =
+  const count = toNumber(atomicValue);
+  const ceiling =
     mode === "ceil"
-      ? Math.ceil(n)
+      ? Math.ceil(count)
       : mode === "floor"
-        ? Math.floor(n)
-        : roundFloating(n, mode, precision);
-  return a.type.primitive === "float" ? AtomicValue.float(r) : AtomicValue.double(r);
+        ? Math.floor(count)
+        : roundFloating(count, mode, precision);
+  return atomicValue.type.primitive === "float"
+    ? AtomicValue.float(ceiling)
+    : AtomicValue.double(ceiling);
 };
 
-const absolute = (a: AtomicValue): AtomicValue => {
-  const v = a.value;
-  if (P.isBigInt(v)) return AtomicValue.integer(v < 0n ? -v : v);
-  if (BigDecimal.isBigDecimal(v)) return AtomicValue.decimal(BigDecimal.abs(v));
-  const n = Math.abs(toNumber(a));
-  return a.type.primitive === "float" ? AtomicValue.float(n) : AtomicValue.double(n);
+const absolute = (atomicValue: AtomicValue): AtomicValue => {
+  const value = atomicValue.value;
+  if (Predicate.isBigInt(value)) return AtomicValue.integer(value < 0n ? -value : value);
+  if (BigDecimal.isBigDecimal(value)) return AtomicValue.decimal(BigDecimal.abs(value));
+  const magnitude = Math.abs(toNumber(atomicValue));
+  return atomicValue.type.primitive === "float"
+    ? AtomicValue.float(magnitude)
+    : AtomicValue.double(magnitude);
 };
 
 /** A function of one optional number. */
-const ofNumber = (name: string, f: (a: AtomicValue) => AtomicValue): BuiltinSpec => ({
+const ofNumber = (name: string, transform: (a: AtomicValue) => AtomicValue): BuiltinSpec => ({
   name,
   params: ["xs:numeric?"],
   result: "xs:numeric?",
   impl: (args) => {
-    const a = optionalAtom(arg(args, 0));
-    return a === undefined ? [] : [f(a)];
+    const atomicValue = optionalAtom(arg(args, 0));
+    return atomicValue === undefined ? [] : [transform(atomicValue)];
   },
 });
 
 /** `round` or `round-half-to-even`, at both arities. */
 const rounding = (name: string, mode: Mode): ReadonlyArray<BuiltinSpec> => [
-  ofNumber(name, (a) => roundNumber(a, mode, 0)),
+  ofNumber(name, (atomicValue) => roundNumber(atomicValue, mode, 0)),
   {
     name,
     params: ["xs:numeric?", "xs:integer"],
     result: "xs:numeric?",
     impl: (args) => {
-      const a = optionalAtom(arg(args, 0));
-      const p = Number(atomOf(arg(args, 1)).value);
-      return a === undefined ? [] : [roundNumber(a, mode, Math.max(-10_000, Math.min(10_000, p)))];
+      const atomicValue = optionalAtom(arg(args, 0));
+      const numberValue = Number(atomOf(arg(args, 1)).value);
+      return atomicValue === undefined
+        ? []
+        : [roundNumber(atomicValue, mode, Math.max(-10_000, Math.min(10_000, numberValue)))];
     },
   },
 ];
@@ -108,43 +118,45 @@ const rounding = (name: string, mode: Mode): ReadonlyArray<BuiltinSpec> => [
 
 /** The values an aggregate works on: `xs:untypedAtomic` cast to `xs:double`. */
 const aggregated = (args: ReadonlyArray<Sequence>): ReadonlyArray<AtomicValue> =>
-  atomsOf(arg(args, 0)).map((a) =>
-    a.type === AtomicTypes.untypedAtomic ? castAtomic(a, AtomicTypes.double) : a,
+  atomsOf(arg(args, 0)).map((atomicValue) =>
+    atomicValue.type === AtomicTypes.untypedAtomic
+      ? castAtomic(atomicValue, AtomicTypes.double)
+      : atomicValue,
   );
 
 /** Which values `sum` and `avg` can add together: numbers, or durations of one of the two ordered kinds. */
-const sumKind = (t: AtomicType): string | undefined =>
-  isNumericType(t)
+const sumKind = (atomicType: AtomicType): string | undefined =>
+  isNumericType(atomicType)
     ? "numeric"
-    : derivesFrom(t, AtomicTypes.yearMonthDuration)
+    : derivesFrom(atomicType, AtomicTypes.yearMonthDuration)
       ? "yearMonthDuration"
-      : derivesFrom(t, AtomicTypes.dayTimeDuration)
+      : derivesFrom(atomicType, AtomicTypes.dayTimeDuration)
         ? "dayTimeDuration"
         : undefined;
 
 /** `err:FORG0006` unless `sum` and `avg` can add these values: all numbers, or all durations of one ordered kind. */
 const summable = (values: ReadonlyArray<AtomicValue>, name: string, offset: number): void => {
   const [first] = values;
-  const k = first === undefined ? "numeric" : sumKind(first.type);
-  if (k === undefined || values.some((v) => sumKind(v.type) !== k))
+  const sumKindText = first === undefined ? "numeric" : sumKind(first.type);
+  if (sumKindText === undefined || values.some((value) => sumKind(value.type) !== sumKindText))
     raise(
       "FORG0006",
-      `${name} needs numbers or durations of one kind, not ${values.map((v) => `xs:${v.type.name}`).join(", ")}`,
+      `${name} needs numbers or durations of one kind, not ${values.map((value) => `xs:${value.type.name}`).join(", ")}`,
       offset,
     );
 };
 
 const total = (values: ReadonlyArray<AtomicValue>, call: Call): Sequence => {
   const first: Sequence = values.slice(0, 1);
-  return Arr.reduce(values.slice(1), first, (acc, v) =>
-    arithmetic("+", acc, [v], call.ctx.dyn.implicitTimezone, call.offset),
+  return Array.reduce(values.slice(1), first, (acc, value) =>
+    arithmetic("+", acc, [value], call.ctx.dyn.implicitTimezone, call.offset),
   );
 };
 
 const sum = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
   const values = aggregated(args);
   summable(values, "fn:sum", call.offset);
-  if (Arr.isReadonlyArrayEmpty(values))
+  if (Array.isReadonlyArrayEmpty(values))
     return args.length > 1 ? arg(args, 1) : [AtomicValue.integer(0n)];
   return total(values, call);
 };
@@ -152,7 +164,7 @@ const sum = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
 const average = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
   const values = aggregated(args);
   summable(values, "fn:avg", call.offset);
-  if (Arr.isReadonlyArrayEmpty(values)) return [];
+  if (Array.isReadonlyArrayEmpty(values)) return [];
   return arithmetic(
     "div",
     total(values, call),
@@ -173,18 +185,18 @@ const orderedPrimitives: HashSet.HashSet<string> = /*#__PURE__*/ HashSet.make(
 );
 
 /** The class of values `min` and `max` can compare with each other; `undefined` for a type with no order. */
-const orderClass = (t: AtomicType): string | undefined => {
-  if (isNumericType(t)) return "numeric";
-  if (isStringLike(t) || derivesFrom(t, AtomicTypes.anyURI)) return "string";
-  if (derivesFrom(t, AtomicTypes.yearMonthDuration)) return "yearMonthDuration";
-  if (derivesFrom(t, AtomicTypes.dayTimeDuration)) return "dayTimeDuration";
-  return HashSet.has(orderedPrimitives, t.primitive) ? t.primitive : undefined;
+const orderClass = (atomicType: AtomicType): string | undefined => {
+  if (isNumericType(atomicType)) return "numeric";
+  if (isStringLike(atomicType) || derivesFrom(atomicType, AtomicTypes.anyURI)) return "string";
+  if (derivesFrom(atomicType, AtomicTypes.yearMonthDuration)) return "yearMonthDuration";
+  if (derivesFrom(atomicType, AtomicTypes.dayTimeDuration)) return "dayTimeDuration";
+  return HashSet.has(orderedPrimitives, atomicType.primitive) ? atomicType.primitive : undefined;
 };
 
 /** The numeric type numbers of these types are promoted to: the widest of decimal, float and double, or `undefined` when they need none. */
 const promotion = (values: ReadonlyArray<AtomicValue>): AtomicType | undefined => {
-  if (values.some((v) => v.type.primitive === "double")) return AtomicTypes.double;
-  if (values.some((v) => v.type.primitive === "float")) return AtomicTypes.float;
+  if (values.some((value) => value.type.primitive === "double")) return AtomicTypes.double;
+  if (values.some((value) => value.type.primitive === "float")) return AtomicTypes.float;
   return undefined;
 };
 
@@ -198,28 +210,29 @@ const extreme = (
   const [first] = raw;
   if (first === undefined) return [];
   const cls = orderClass(first.type);
-  if (cls === undefined || raw.some((v) => orderClass(v.type) !== cls))
+  if (cls === undefined || raw.some((atomicValue) => orderClass(atomicValue.type) !== cls))
     return raise(
       "FORG0006",
-      `${name} cannot compare ${Arr.dedupe(raw.map((v) => `xs:${v.type.name}`)).join(" and ")} values`,
+      `${name} cannot compare ${Array.dedupe(raw.map((atomicValue) => `xs:${atomicValue.type.name}`)).join(" and ")} values`,
       call.offset,
     );
   const target = cls === "numeric" ? promotion(raw) : undefined;
   const mixedStrings =
-    cls === "string" && raw.some((v) => !derivesFrom(v.type, AtomicTypes.anyURI));
-  const values = raw.map((v) =>
-    target !== undefined && v.type.primitive !== target.primitive
-      ? castAtomic(v, target)
-      : mixedStrings && derivesFrom(v.type, AtomicTypes.anyURI)
-        ? AtomicValue.string(atomicString(v))
-        : v,
+    cls === "string" &&
+    raw.some((atomicValue) => !derivesFrom(atomicValue.type, AtomicTypes.anyURI));
+  const values = raw.map((atomicValue) =>
+    target !== undefined && atomicValue.type.primitive !== target.primitive
+      ? castAtomic(atomicValue, target)
+      : mixedStrings && derivesFrom(atomicValue.type, AtomicTypes.anyURI)
+        ? AtomicValue.string(atomicString(atomicValue))
+        : atomicValue,
   );
-  const nan = values.find((v) => P.isNumber(v.value) && Number.isNaN(v.value));
+  const nan = values.find((value) => Predicate.isNumber(value.value) && Number.isNaN(value.value));
   if (nan !== undefined) return [nan];
   const collation = collationArg(args, 1, call);
-  const best = Arr.reduce(values.slice(1), values[0] ?? first, (acc, v) =>
-    better(orderAtomic(v, acc, call.ctx.dyn.implicitTimezone, collation.compare, call.offset))
-      ? v
+  const best = Array.reduce(values.slice(1), values[0] ?? first, (acc, value) =>
+    better(orderAtomic(value, acc, call.ctx.dyn.implicitTimezone, collation.compare, call.offset))
+      ? value
       : acc,
   );
   return [best];
@@ -235,7 +248,7 @@ const aggregates: ReadonlyArray<BuiltinSpec> = [
   },
   { name: "fn:avg", params: ["xs:anyAtomicType*"], result: "xs:anyAtomicType?", impl: average },
   ...(["fn:min", "fn:max"] as const).flatMap((name): ReadonlyArray<BuiltinSpec> => {
-    const better = name === "fn:min" ? (c: number) => c < 0 : (c: number) => c > 0;
+    const better = name === "fn:min" ? (code: number) => code < 0 : (code: number) => code > 0;
     const impl: BuiltinSpec["impl"] = (args, call) => extreme(args, call, name, better);
     return [
       { name, params: ["xs:anyAtomicType*"], result: "xs:anyAtomicType?", impl },
@@ -248,19 +261,21 @@ const aggregates: ReadonlyArray<BuiltinSpec> = [
 // math:
 // -----------------------------------------------------------------------------
 
-const ofDouble = (name: string, f: (x: number) => number): BuiltinSpec => ({
+const ofDouble = (name: string, transform: (x: number) => number): BuiltinSpec => ({
   name,
   params: ["xs:double?"],
   result: "xs:double?",
   impl: (args) => {
-    const a = optionalAtom(arg(args, 0));
-    return a === undefined ? [] : [AtomicValue.double(f(toNumber(a)))];
+    const atomicValue = optionalAtom(arg(args, 0));
+    return atomicValue === undefined ? [] : [AtomicValue.double(transform(toNumber(atomicValue)))];
   },
 });
 
 /** `math:pow`, with IEEE 754-2008's `pow` where JavaScript differs: `1` to any power, and `-1` to an infinite one, is 1. */
-const power = (x: number, y: number): number =>
-  x === 1 || (x === -1 && (y === Infinity || y === -Infinity)) ? 1 : Math.pow(x, y);
+const power = (left: number, right: number): number =>
+  left === 1 || (left === -1 && (right === Infinity || right === -Infinity))
+    ? 1
+    : Math.pow(left, right);
 
 const math: ReadonlyArray<BuiltinSpec> = [
   {
@@ -270,7 +285,7 @@ const math: ReadonlyArray<BuiltinSpec> = [
     impl: () => [AtomicValue.double(Math.PI)],
   },
   ofDouble("math:exp", Math.exp),
-  ofDouble("math:exp10", (x) => Math.pow(10, x)),
+  ofDouble("math:exp10", (xValue) => Math.pow(10, xValue)),
   ofDouble("math:log", Math.log),
   ofDouble("math:log10", Math.log10),
   ofDouble("math:sqrt", Math.sqrt),
@@ -285,10 +300,10 @@ const math: ReadonlyArray<BuiltinSpec> = [
     params: ["xs:double?", "xs:numeric"],
     result: "xs:double?",
     impl: (args) => {
-      const x = optionalAtom(arg(args, 0));
-      return x === undefined
+      const atomicValue = optionalAtom(arg(args, 0));
+      return atomicValue === undefined
         ? []
-        : [AtomicValue.double(power(toNumber(x), toNumber(atomOf(arg(args, 1)))))];
+        : [AtomicValue.double(power(toNumber(atomicValue), toNumber(atomOf(arg(args, 1)))))];
     },
   },
   {
@@ -320,9 +335,9 @@ const mapType: SeqType = {
 };
 
 /** A 32-bit hash of a string (FNV-1a). */
-const hash = (s: string): number =>
-  Arr.reduce(Arr.fromIterable(s), 0x811c9dc5, (h, c) =>
-    Math.imul(h ^ (c.codePointAt(0) ?? 0), 0x01000193),
+const hash = (text: string): number =>
+  Array.reduce(Array.fromIterable(text), 0x811c9dc5, (h, character) =>
+    Math.imul(h ^ (character.codePointAt(0) ?? 0), 0x01000193),
   ) >>> 0;
 
 /** The next state of a 32-bit generator (mulberry32), and the number in [0, 1) it gives. */
@@ -335,11 +350,11 @@ const step = (state: number): readonly [number, number] => {
 
 /** A permutation of `items` drawn from the generator at `state`: the items sorted by a random key each. */
 const permute = (items: Sequence, state: number): Sequence => {
-  const [, keyed] = Arr.mapAccum(items, state, (s, item) => {
-    const [next, key] = step(s);
+  const [, keyed] = Array.mapAccum(items, state, (result, item) => {
+    const [next, key] = step(result);
     return [next, [key, item] as const];
   });
-  return Arr.sort(
+  return Array.sort(
     keyed,
     Order.mapInput(Order.Number, ([key]: readonly [number, Item]) => key),
   ).map(([, item]) => item);
@@ -383,8 +398,8 @@ const random: ReadonlyArray<BuiltinSpec> = [
 /** The numeric, aggregate and `math:` functions. */
 export const numerics: ReadonlyArray<BuiltinSpec> = [
   ofNumber("fn:abs", absolute),
-  ofNumber("fn:ceiling", (a) => roundNumber(a, "ceil", 0)),
-  ofNumber("fn:floor", (a) => roundNumber(a, "floor", 0)),
+  ofNumber("fn:ceiling", (atomicValue) => roundNumber(atomicValue, "ceil", 0)),
+  ofNumber("fn:floor", (atomicValue) => roundNumber(atomicValue, "floor", 0)),
   ...rounding("fn:round", "half-ceil"),
   ...rounding("fn:round-half-to-even", "half-even"),
   ...aggregates,

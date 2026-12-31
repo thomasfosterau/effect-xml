@@ -125,14 +125,14 @@ export class Program {
   }
 
   /** Declare a global variable, replacing an earlier one of the same name (a prolog declaration of an external variable). */
-  declareGlobal(g: GlobalVar): void {
-    const existing = this.globalIndex(g.clark);
+  declareGlobal(globalVar: GlobalVar): void {
+    const existing = this.globalIndex(globalVar.clark);
     if (existing !== undefined) {
-      this.globals[existing] = g;
+      this.globals[existing] = globalVar;
       return;
     }
-    this.indices = HashMap.set(this.indices, g.clark, this.globals.length);
-    this.globals.push(g);
+    this.indices = HashMap.set(this.indices, globalVar.clark, this.globals.length);
+    this.globals.push(globalVar);
   }
 
   /** The declared function with this Clark name and arity. */
@@ -140,8 +140,12 @@ export class Program {
     return Option.getOrUndefined(HashMap.get(this.declared, `${clark}#${arity}`));
   }
 
-  declareFunction(clark: string, f: UserFunction): void {
-    this.declared = HashMap.set(this.declared, `${clark}#${f.slots.length}`, f);
+  declareFunction(clark: string, userFunction: UserFunction): void {
+    this.declared = HashMap.set(
+      this.declared,
+      `${clark}#${userFunction.slots.length}`,
+      userFunction,
+    );
   }
 }
 
@@ -156,12 +160,13 @@ export interface Scope {
 /** Resolve a name as written, failing with its static error. */
 export const resolve = (scope: Scope, name: EQName, kind: NameKind): ExpandedName =>
   Result.match(resolveName(scope.statics, name, kind), {
-    onSuccess: (n) => n,
-    onFailure: (e) => raise(e.code, e.description, e.offset),
+    onSuccess: (expandedName) => expandedName,
+    onFailure: (error) => raise(error.code, error.description, error.offset),
   });
 
 /** A Clark name, `{uri}local`. */
-export const clark = (n: ExpandedName): string => `{${n.uri}}${n.local}`;
+export const clark = (expandedName: ExpandedName): string =>
+  `{${expandedName.uri}}${expandedName.local}`;
 
 /** `scope` with a new local variable bound in the current layout. */
 export const bindLocal = (scope: Scope, name: EQName): readonly [scope: Scope, slot: number] => {

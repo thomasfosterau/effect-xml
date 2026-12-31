@@ -1,8 +1,8 @@
 /** `Equal` and `Hash` on the DOMs' elements and documents. */
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as Hash from "effect/Hash";
 import * as Option from "effect/Option";
 import { describe, expect } from "vite-plus/test";
@@ -13,8 +13,8 @@ import { QName } from "../src/Name.ts";
 const DEPTH = 20_000;
 
 const deepXml = (text: string) =>
-  Arr.reduce(
-    Arr.range(1, DEPTH),
+  Array.reduce(
+    Array.range(1, DEPTH),
     new Xml.XmlElement({
       name: QName.simple("a"),
       attributes: [],
@@ -24,8 +24,8 @@ const deepXml = (text: string) =>
   );
 
 const deepHtml = (text: string) =>
-  Arr.reduce(
-    Arr.range(1, DEPTH),
+  Array.reduce(
+    Array.range(1, DEPTH),
     new Html.HtmlElement({
       namespace: "html",
       name: "div",
@@ -48,8 +48,8 @@ describe("deeply nested elements compare by value", () => {
     ["XML", deepXml],
     ["HTML", deepHtml],
   ] as const)("%s", (_, deep) => {
-    expect(Eq.equals(deep("x"), deep("x"))).toBe(true);
-    expect(Eq.equals(deep("x"), deep("y"))).toBe(false);
+    expect(Equal.equals(deep("x"), deep("x"))).toBe(true);
+    expect(Equal.equals(deep("x"), deep("y"))).toBe(false);
     expect(Hash.hash(deep("x"))).toBe(Hash.hash(deep("x")));
     expect(Hash.hash(deep("x"))).not.toBe(Hash.hash(deep("y")));
   });
@@ -75,15 +75,15 @@ describe("documents differ by", () => {
   it.effect.each(XML)("%s in XML", ([, left, right]) =>
     Effect.gen(function* () {
       const document = yield* Xml.parse(left);
-      expect(Eq.equals(yield* Xml.parse(left), document)).toBe(true);
-      expect(Eq.equals(yield* Xml.parse(right), document)).toBe(false);
+      expect(Equal.equals(yield* Xml.parse(left), document)).toBe(true);
+      expect(Equal.equals(yield* Xml.parse(right), document)).toBe(false);
     }),
   );
   it.effect.each(HTML)("%s in HTML", ([, left, right]) =>
     Effect.gen(function* () {
       const document = yield* Html.parseDocument(left);
-      expect(Eq.equals(yield* Html.parseDocument(left), document)).toBe(true);
-      expect(Eq.equals(yield* Html.parseDocument(right), document)).toBe(false);
+      expect(Equal.equals(yield* Html.parseDocument(left), document)).toBe(true);
+      expect(Equal.equals(yield* Html.parseDocument(right), document)).toBe(false);
     }),
   );
 });
@@ -95,7 +95,7 @@ const emptyHtml = () =>
 
 describe("documents without a root element", () => {
   it("compare instead of throwing", () => {
-    expect(Eq.equals(emptyXml(), emptyXml())).toBe(true);
-    expect(Eq.equals(emptyHtml(), emptyHtml())).toBe(true);
+    expect(Equal.equals(emptyXml(), emptyXml())).toBe(true);
+    expect(Equal.equals(emptyHtml(), emptyHtml())).toBe(true);
   });
 });

@@ -1,8 +1,8 @@
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { Encoding, Html, Sax, Xml } from "../src/index.ts";
@@ -10,40 +10,44 @@ import * as Option from "effect/Option";
 import { concatBytes, splitBytes } from "./support/chunks.ts";
 import { failure as failed, success } from "./support/narrow.ts";
 
-const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
+const utf8 = (state: string): Uint8Array => new TextEncoder().encode(state);
 
-const utf16 = (s: string, little: boolean, bom: boolean): Uint8Array => {
+const utf16 = (state: string, little: boolean, bom: boolean): Uint8Array => {
   // By UTF-16 code unit (iterating the string would give code points).
-  const units = Array.from({ length: s.length }, (_, k) => s.charCodeAt(k));
+  const units = globalThis.Array.from({ length: state.length }, (_, index) =>
+    state.charCodeAt(index),
+  );
   const all = bom ? [0xfeff, ...units] : units;
   const out = new Uint8Array(all.length * 2);
   const view = new DataView(out.buffer);
-  all.forEach((unit, i) => view.setUint16(i * 2, unit, little));
+  all.forEach((unit, index) => view.setUint16(index * 2, unit, little));
   return out;
 };
 
-const utf32 = (s: string, little: boolean, bom: boolean): Uint8Array => {
+const utf32 = (state: string, little: boolean, bom: boolean): Uint8Array => {
   // Never `undefined`: each item of a string's iterator is one whole code point.
-  const cps = Array.from(s, (c) => c.codePointAt(0) ?? 0);
+  const cps = globalThis.Array.from(state, (character) => character.codePointAt(0) ?? 0);
   if (bom) cps.unshift(0xfeff);
   const out = new Uint8Array(cps.length * 4);
   const view = new DataView(out.buffer);
-  cps.forEach((cp, i) => view.setUint32(i * 4, cp, little));
+  cps.forEach((cp, index) => view.setUint32(index * 4, cp, little));
   return out;
 };
 
-const latin1 = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0));
+const latin1 = (state: string): Uint8Array =>
+  Uint8Array.from(state, (character) => character.charCodeAt(0));
 
 const concat = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => concatBytes(parts);
 
 const rootText = (bytes: Uint8Array, options?: Xml.ParseBytesOptions) =>
-  Xml.parseBytes(bytes, options).pipe(Effect.map((d) => d.root.textContent));
+  Xml.parseBytes(bytes, options).pipe(Effect.map((xmlDocument) => xmlDocument.root.textContent));
 
 const failure = <E>(effect: Effect.Effect<unknown, E>) =>
   Effect.gen(function* () {
-    const r = yield* Effect.result(effect);
-    assert(Result.isFailure(r), "expected failure");
-    return r.failure;
+    const result = yield* Effect.result(effect);
+
+    assert(Result.isFailure(result), "expected failure");
+    return result.failure;
   });
 
 /** Split bytes into chunks of `size`, to exercise chunk boundaries inside sequences. */
@@ -56,7 +60,7 @@ const tokenizeParts = (parts: ReadonlyArray<Uint8Array>) =>
   Stream.fromIterable(parts).pipe(
     Sax.tokenizeBytes(),
     Stream.runCollect,
-    Effect.map((c) => Arr.fromIterable(c)),
+    Effect.map((coefficients) => Array.fromIterable(coefficients)),
   );
 
 /** An HTML page with `charset` in its head and `café` in its body, as source text. */
@@ -66,7 +70,7 @@ const htmlPage = (charset: string) =>
 /** Parse an HTML document from bytes and serialize its document element. */
 const para = (bytes: Uint8Array, options?: Html.HtmlBytesOptions) =>
   Html.parseDocumentBytes(bytes, options).pipe(
-    Effect.map((d) => Html.serialize(d.documentElement)),
+    Effect.map((htmlDocument) => Html.serialize(htmlDocument.documentElement)),
   );
 
 /** What a sniffer detected; `undefined` while it needs more input. */
@@ -142,29 +146,29 @@ describe("XML encoding detection (Appendix F)", () => {
 
   it.effect("invalid UTF-8 is a typed failure, not U+FFFD", () =>
     Effect.gen(function* () {
-      const e = yield* failure(
+      const saxError = yield* failure(
         Xml.parseBytes(concat(utf8("<a>"), new Uint8Array([0xc3, 0x28]), utf8("</a>"))),
       );
-      expect(e._tag).toBe("InvalidByteSequence");
+      expect(saxError._tag).toBe("InvalidByteSequence");
     }),
   );
 
   it.effect("bytes outside US-ASCII are a typed failure when ASCII is declared", () =>
     Effect.gen(function* () {
-      const e = yield* failure(
+      const saxError = yield* failure(
         Xml.parseBytes(latin1(`<?xml version="1.0" encoding="US-ASCII"?><a>\xe9</a>`)),
       );
-      assert(P.isTagged(e, "InvalidByteSequence"), "expected InvalidByteSequence");
-      expect(e.offset).toBe(44);
+      assert(Predicate.isTagged(saxError, "InvalidByteSequence"), "expected InvalidByteSequence");
+      expect(saxError.offset).toBe(44);
     }),
   );
 
   it.effect("an unknown encoding is UnsupportedEncoding", () =>
     Effect.gen(function* () {
-      const e = yield* failure(
+      const saxError = yield* failure(
         Xml.parseBytes(utf8(`<?xml version="1.0" encoding="x-no-such"?><a/>`)),
       );
-      expect(e._tag).toBe("UnsupportedEncoding");
+      expect(saxError._tag).toBe("UnsupportedEncoding");
     }),
   );
 
@@ -288,11 +292,11 @@ describe("streaming byte input", () => {
       const whole = yield* tokenizeParts([bytes]);
       expect(whole).toContainEqual(expect.objectContaining({ _tag: "Text", data: text }));
       const chunked = yield* Effect.forEach(
-        Arr.range(1, 9),
+        Array.range(1, 9),
         (size) => tokenizeParts(chunks(bytes, size)),
         { concurrency: 1 },
       );
-      expect(chunked).toStrictEqual(Arr.replicate(whole, 9));
+      expect(chunked).toStrictEqual(Array.replicate(whole, 9));
     }),
   );
 
@@ -375,7 +379,7 @@ describe("HTML encoding sniffing (WHATWG)", () => {
       const doc = utf8(`<!doctype html><meta charset="utf-8"><p>${"x".repeat(2000)}café</p>`);
       const out = yield* Stream.fromIterable(chunks(doc, 7)).pipe(
         Html.parseDocumentBytesStream(),
-        Effect.map((d) => d.documentElement.textContent),
+        Effect.map((htmlDocument) => htmlDocument.documentElement.textContent),
       );
       expect(out.endsWith("café")).toBe(true);
     }),

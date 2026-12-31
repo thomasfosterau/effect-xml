@@ -18,9 +18,10 @@ const traced = <A, E>(effect: Effect.Effect<A, E>) =>
       },
     });
     yield* Effect.exit(Effect.withTracer(effect, tracer));
+
     return spans;
   });
-const namesOf = (spans: ReadonlyArray<Tracer.NativeSpan>) => spans.map((s) => s.name);
+const namesOf = (spans: ReadonlyArray<Tracer.NativeSpan>) => spans.map((span) => span.name);
 
 const xsd = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="a" type="xs:string"/></xs:schema>`;
 const bytes = new TextEncoder().encode("<a>x</a>");
@@ -79,7 +80,7 @@ describe("tracing spans", () => {
   it.effect("a failure ends its span with the failure", () =>
     Effect.gen(function* () {
       const spans = yield* traced(Xml.parse("<a>"));
-      const span = spans.find((s) => s.name === "Xml.parse");
+      const span = spans.find((nativeSpan) => nativeSpan.name === "Xml.parse");
       expect(span?.status._tag).toBe("Ended");
       if (span?.status._tag !== "Ended") return;
       expect(Exit.isFailure(span.status.exit)).toBe(true);

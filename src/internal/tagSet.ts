@@ -6,20 +6,22 @@
  * made `Html.parseDocument` measurably slower than a property lookup, so the
  * internal tables are `Record`s keyed by tag name.
  */
-import * as Arr from "effect/Array";
-import * as R from "effect/Record";
+import * as Array from "effect/Array";
+import * as Record from "effect/Record";
 
 /** A set of tag names. */
-export type TagSet = R.ReadonlyRecord<string, true>;
+export type TagSet = Record.ReadonlyRecord<string, true>;
 
 /** A tag set from its members. */
 export const tagSet = (...tags: ReadonlyArray<string>): TagSet =>
-  R.fromEntries(Arr.map(tags, (tag) => [tag, true] as const));
+  Record.fromEntries(Array.map(tags, (tag) => [tag, true] as const));
 
 /** A tag set holding the members of every given set. */
 export const union = (...sets: ReadonlyArray<TagSet | Iterable<string>>): TagSet =>
   tagSet(
-    ...Arr.flatMap(sets, (set) => (Symbol.iterator in set ? Arr.fromIterable(set) : R.keys(set))),
+    ...Array.flatMap(sets, (set) =>
+      Symbol.iterator in set ? Array.fromIterable(set) : Record.keys(set),
+    ),
   );
 
 /** Is `tag` in `set`? */
@@ -41,12 +43,15 @@ export const tagFlags = (
   categories: ReadonlyArray<readonly [bit: number, members: TagSet]>,
 ): TagFlags =>
   new Map(
-    Arr.map(Arr.dedupe(Arr.flatMap(categories, ([, members]) => R.keys(members))), (tag) => [
-      tag,
-      Arr.reduce(categories, 0, (flags, [bit, members]) =>
-        isIn(members, tag) ? flags | bit : flags,
-      ),
-    ]),
+    Array.map(
+      Array.dedupe(Array.flatMap(categories, ([, members]) => Record.keys(members))),
+      (tag) => [
+        tag,
+        Array.reduce(categories, 0, (flags, [bit, members]) =>
+          isIn(members, tag) ? flags | bit : flags,
+        ),
+      ],
+    ),
   );
 
 /** The flags of `tag` in `table`: the bits of the categories it belongs to (none if unknown). */

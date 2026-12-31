@@ -2,7 +2,7 @@
  * The adoption agency algorithm, which closes misnested formatting elements:
  * `<b>1<i>2</b>3</i>` becomes `<b>1<i>2</i></b><i>3</i>`.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { lastFormatting, removeFromAfe } from "./formatting.ts";
 import { fosterOrAppend } from "./insert.ts";
@@ -133,7 +133,10 @@ const adoptionPass = (state: TreeState, subject: string): boolean => {
   // element outside an open select is not adopted across it).
   if (!hasInScope(state, formattingElement.name, AAA_SCOPE)) return false;
   // Step 4.7: furthest block
-  const furthest = Arr.findFirst(state.open, (el, i) => i > feOpenIdx && isSpecialElement(el));
+  const furthest = Array.findFirst(
+    state.open,
+    (el, index) => index > feOpenIdx && isSpecialElement(el),
+  );
   // Step 4.8
   if (Option.isNone(furthest)) {
     truncateOpen(state, feOpenIdx);

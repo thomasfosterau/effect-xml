@@ -9,13 +9,13 @@
  * DOM elements (`XmlElement`): the former are kept that way in the value, the
  * latter are what the constraints' XPaths are evaluated over.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import {
   DuplicateAttribute,
@@ -117,7 +117,7 @@ class Frame {
     this.nil = nil;
     this.props = props;
     this.state =
-      type !== undefined && P.isTagged(type, "Complex") && Option.isSome(type.automaton)
+      type !== undefined && Predicate.isTagged(type, "Complex") && Option.isSome(type.automaton)
         ? type.automaton.value.start
         : undefined;
     this.dom = dom ? [] : undefined;
@@ -132,7 +132,7 @@ type Content = Exclude<XsdValue, Option.Option<unknown>>;
 /** The attributes of an element that isn't built as a DOM element: none, never written to. */
 const noAttributes: ReadonlyArray<XmlAttribute> = [];
 
-const isWhitespace = (s: string): boolean => /^[ \t\r\n]*$/.test(s);
+const isWhitespace = (text: string): boolean => /^[ \t\r\n]*$/.test(text);
 
 const xsiAttributes = tagSet("type", "nil", "schemaLocation", "noNamespaceSchemaLocation");
 
@@ -153,13 +153,13 @@ const declare = (
   attributes: ReadonlyArray<Attribute>,
 ): Readonly<Record<string, string>> => {
   let scope: Record<string, string> | undefined = undefined;
-  for (const a of attributes) {
-    if (a.name === "xmlns") {
+  for (const attribute of attributes) {
+    if (attribute.name === "xmlns") {
       scope ??= { ...parent };
-      scope[""] = a.value;
-    } else if (a.name.startsWith("xmlns:")) {
+      scope[""] = attribute.value;
+    } else if (attribute.name.startsWith("xmlns:")) {
       scope ??= { ...parent };
-      scope[a.name.slice(6)] = a.value;
+      scope[attribute.name.slice(6)] = attribute.value;
     }
   }
   return scope ?? parent;
@@ -167,9 +167,10 @@ const declare = (
 
 /** The first attribute of a start tag named like an earlier one, if there is one. */
 const duplicateOf = (attributes: ReadonlyArray<Attribute>): Attribute | undefined => {
-  for (let i = 1; i < attributes.length; i++) {
-    const name = attributes[i]?.name;
-    for (let j = 0; j < i; j++) if (attributes[j]?.name === name) return attributes[i];
+  for (let index = 1; index < attributes.length; index++) {
+    const name = attributes[index]?.name;
+    for (let innerIndex = 0; innerIndex < index; innerIndex++)
+      if (attributes[innerIndex]?.name === name) return attributes[index];
   }
   return undefined;
 };
@@ -180,20 +181,21 @@ const xsiAttribute = (
   bindings: Readonly<Record<string, string>>,
   local: string,
 ): Attribute | undefined => {
-  for (const a of attributes) {
-    const colon = a.name.indexOf(":");
+  for (const attribute of attributes) {
+    const colon = attribute.name.indexOf(":");
     if (
       colon > 0 &&
-      a.name.length === colon + 1 + local.length &&
-      a.name.endsWith(local) &&
-      bindings[a.name.slice(0, colon)] === XSI
+      attribute.name.length === colon + 1 + local.length &&
+      attribute.name.endsWith(local) &&
+      bindings[attribute.name.slice(0, colon)] === XSI
     )
-      return a;
+      return attribute;
   }
   return undefined;
 };
 
-const isNamespaceDeclaration = (a: Attribute) => a.name === "xmlns" || a.name.startsWith("xmlns:");
+const isNamespaceDeclaration = (attribute: Attribute) =>
+  attribute.name === "xmlns" || attribute.name.startsWith("xmlns:");
 
 const matchEvent = Data.taggedEnum<SaxEvent>().$match;
 
@@ -284,15 +286,15 @@ export class Validator {
         position: this.last.end,
         reason: "the document has no root element",
       });
-    const dangling = Arr.findFirst(this.refs, (r) => !MutableHashSet.has(this.ids, r.id));
+    const dangling = Array.findFirst(this.refs, (ref) => !MutableHashSet.has(this.ids, ref.id));
     return Option.match(dangling, {
       onNone: () => null,
-      onSome: (r) =>
+      onSome: (result) =>
         new XsdValidationError({
           rule: "IdentityConstraint",
-          reason: `the IDREF "${r.id}" refers to no ID in the document`,
-          path: r.path,
-          position: r.position,
+          reason: `the IDREF "${result.id}" refers to no ID in the document`,
+          path: result.path,
+          position: result.position,
         }),
     });
   }
@@ -302,7 +304,10 @@ export class Validator {
   // ---------------------------------------------------------------------------
 
   private path(): string {
-    const steps = Arr.map(this.frames, (f) => `/${f.raw}${f.index > 1 ? `[${f.index}]` : ""}`);
+    const steps = Array.map(
+      this.frames,
+      (frame) => `/${frame.raw}${frame.index > 1 ? `[${frame.index}]` : ""}`,
+    );
     const own =
       this.opening === undefined
         ? ""
@@ -352,7 +357,8 @@ export class Validator {
     const known = names?.get(raw);
     if (known !== undefined) return known;
     const name = this.resolve(raw, isAttribute, bindings, position);
-    if (names !== undefined && !P.isTagged(name, "UnboundNamespacePrefix")) names.set(raw, name);
+    if (names !== undefined && !Predicate.isTagged(name, "UnboundNamespacePrefix"))
+      names.set(raw, name);
     return name;
   }
 
@@ -369,15 +375,16 @@ export class Validator {
   ): Result.Result<SimpleValue, string> {
     const decoded = decode(checker, raw, this.contextOf(bindings));
     if (Result.isFailure(decoded) || checker.identity === "none") return decoded;
-    const v = decoded.success;
-    if (checker.identity === "ID" && P.isString(v)) {
-      if (MutableHashSet.has(this.ids, v)) return Result.fail(`the ID "${v}" is used twice`);
-      MutableHashSet.add(this.ids, v);
+    const success = decoded.success;
+    if (checker.identity === "ID" && Predicate.isString(success)) {
+      if (MutableHashSet.has(this.ids, success))
+        return Result.fail(`the ID "${success}" is used twice`);
+      MutableHashSet.add(this.ids, success);
     }
-    if (checker.identity === "IDREF" && P.isString(v))
-      this.refs.push({ id: v, position, path: this.path() });
-    if (checker.identity === "IDREFS" && Arr.isArray(v))
-      Arr.forEach(Arr.filter(v, P.isString), (id) =>
+    if (checker.identity === "IDREF" && Predicate.isString(success))
+      this.refs.push({ id: success, position, path: this.path() });
+    if (checker.identity === "IDREFS" && Array.isArray(success))
+      Array.forEach(Array.filter(success, Predicate.isString), (id) =>
         this.refs.push({ id, position, path: this.path() }),
       );
     return decoded;
@@ -416,7 +423,7 @@ export class Validator {
       bindings,
       ev.span.start,
     );
-    if (P.isTagged(name, "UnboundNamespacePrefix")) return name;
+    if (Predicate.isTagged(name, "UnboundNamespacePrefix")) return name;
     const index = parent === undefined ? 1 : count(parent, ev.name);
     const opening: Opening = {
       ev,
@@ -439,14 +446,14 @@ export class Validator {
   /** Match the element just opened against the selection path. */
   private track(opening: Opening, parent: Frame | undefined): void {
     const frame = this.frames.at(-1);
-    if (frame === undefined || Arr.isReadonlyArrayEmpty(this.steps)) return;
+    if (frame === undefined || Array.isReadonlyArrayEmpty(this.steps)) return;
     if (parent !== undefined && (parent.selected || parent.captured)) {
       frame.captured = true;
       return;
     }
     const level = advance(
       this.steps,
-      Option.flatMap(Option.fromUndefinedOr(parent), (p) => p.level),
+      Option.flatMap(Option.fromUndefinedOr(parent), (part) => part.level),
       { local: opening.name.local, namespace: Option.fromNullOr(opening.name.namespace) },
       () =>
         Nodes.element(
@@ -465,8 +472,11 @@ export class Validator {
    * the value part of an invalid document.
    */
   private emit(values: ReadonlyArray<XsdValue>): void {
-    if (Arr.isReadonlyArrayEmpty(values)) return;
-    const scope = Arr.findLast(this.frames, (f) => f.decl?.constraints !== undefined);
+    if (Array.isReadonlyArrayEmpty(values)) return;
+    const scope = Array.findLast(
+      this.frames,
+      (candidate) => candidate.decl?.constraints !== undefined,
+    );
     if (Option.isNone(scope)) {
       this.emitted.push(...values);
       return;
@@ -519,7 +529,7 @@ export class Validator {
         ev.span.start,
       );
     const state = parent.state;
-    if (P.isTagged(type, "Simple") || Option.isNone(type.automaton) || state === undefined)
+    if (Predicate.isTagged(type, "Simple") || Option.isNone(type.automaton) || state === undefined)
       return this.invalid(
         "UnexpectedElement",
         `<${parent.raw}> can't contain elements, but contains <${ev.name}>`,
@@ -528,10 +538,10 @@ export class Validator {
     const automaton = type.automaton.value;
     const step = automaton.step(state, name.clark, name.namespace ?? "");
     if (Option.isNone(step)) {
-      const expected = Arr.map(automaton.expected(state), describe(name.namespace ?? ""));
+      const expected = Array.map(automaton.expected(state), describe(name.namespace ?? ""));
       return this.invalid(
         "UnexpectedElement",
-        Arr.isReadonlyArrayEmpty(expected)
+        Array.isReadonlyArrayEmpty(expected)
           ? `<${ev.name}> is not allowed here: <${parent.raw}> is already complete`
           : `<${ev.name}> is not allowed here; expected ${expected.join(" or ")}`,
         ev.span.start,
@@ -579,7 +589,7 @@ export class Validator {
     }
     const type = this.runtime.type(key);
     if (Result.isFailure(type)) return type;
-    return P.isTagged(type.success, "Complex") && type.success.def.abstract === true
+    return Predicate.isTagged(type.success, "Complex") && type.success.def.abstract === true
       ? Result.fail(this.invalid("InvalidType", `the type ${key} is abstract`, ev.span.start))
       : type;
   }
@@ -589,12 +599,12 @@ export class Validator {
     primitive: "QName",
     whiteSpace: "collapse",
     identity: "none",
-    check: (s, context) => {
-      const colon = s.indexOf(":");
-      const ns = context.resolve(colon < 0 ? "" : s.slice(0, colon));
+    check: (text, context) => {
+      const colon = text.indexOf(":");
+      const ns = context.resolve(colon < 0 ? "" : text.slice(0, colon));
       return colon > 0 && ns === undefined
-        ? Result.fail(`the prefix of "${s}" is not bound`)
-        : Result.succeed(clark(ns ?? "", s.slice(colon + 1)));
+        ? Result.fail(`the prefix of "${text}" is not bound`)
+        : Result.succeed(clark(ns ?? "", text.slice(colon + 1)));
     },
     compare: () => Option.none(),
   };
@@ -612,11 +622,12 @@ export class Validator {
           ...(decl.block ?? []),
           ...Option.match(declared, {
             onNone: () => [],
-            onSome: (t) => (P.isTagged(t, "ComplexType") ? (t.block ?? []) : []),
+            onSome: (typeDefinition) =>
+              Predicate.isTagged(typeDefinition, "ComplexType") ? (typeDefinition.block ?? []) : [],
           }),
         );
         return Option.map(
-          Arr.findFirst(path, (how) => isIn(blocks, how)),
+          Array.findFirst(path, (how) => isIn(blocks, how)),
           (how) => `the declaration blocks types derived by ${how}, like ${key}`,
         );
       },
@@ -630,19 +641,23 @@ export class Validator {
   /** Whether `xsi:nil` makes the element nil, or why it can't. */
   private nilOf(opening: Opening, decl: ElementDeclaration): boolean | Failure {
     const { ev, bindings } = opening;
-    const a = xsiAttribute(ev.attributes, bindings, "nil");
-    if (a === undefined) return false;
-    const v = a.value.trim();
-    const nil = v === "true" || v === "1";
-    if (!nil && v !== "false" && v !== "0")
-      return this.invalid("Nil", `xsi:nil="${a.value}" is not a boolean`, a.span.start);
+    const attribute = xsiAttribute(ev.attributes, bindings, "nil");
+    if (attribute === undefined) return false;
+    const trimText = attribute.value.trim();
+    const nil = trimText === "true" || trimText === "1";
+    if (!nil && trimText !== "false" && trimText !== "0")
+      return this.invalid(
+        "Nil",
+        `xsi:nil="${attribute.value}" is not a boolean`,
+        attribute.span.start,
+      );
     if (nil && decl.nillable !== true)
-      return this.invalid("Nil", `<${ev.name}> is not nillable`, a.span.start);
+      return this.invalid("Nil", `<${ev.name}> is not nillable`, attribute.span.start);
     if (nil && decl.fixed !== undefined)
       return this.invalid(
         "Nil",
         `<${ev.name}> has a fixed value, so it can't be nil`,
-        a.span.start,
+        attribute.span.start,
       );
     return nil;
   }
@@ -703,7 +718,7 @@ export class Validator {
     if (Result.isFailure(typed)) return typed.failure;
     const type = typed.success;
     const nil = this.nilOf(opening, decl);
-    if (!P.isBoolean(nil)) return nil;
+    if (!Predicate.isBoolean(nil)) return nil;
     const props: Props = {};
     const failure = this.attributes(opening, type, props);
     if (failure !== null) return failure;
@@ -729,16 +744,16 @@ export class Validator {
     bindings: Readonly<Record<string, string>>,
   ): Result.Result<ReadonlyArray<XmlAttribute>, Failure> {
     return Result.all(
-      Arr.map(ev.attributes, (a) => {
+      Array.map(ev.attributes, (attribute) => {
         const name =
-          a.name === "xmlns"
+          attribute.name === "xmlns"
             ? expanded(null, "xmlns", Namespaces.xmlns)
-            : a.name.startsWith("xmlns:")
-              ? expanded("xmlns", a.name.slice(6), Namespaces.xmlns)
-              : this.resolve(a.name, true, bindings, a.span.start);
-        return P.isTagged(name, "UnboundNamespacePrefix")
+            : attribute.name.startsWith("xmlns:")
+              ? expanded("xmlns", attribute.name.slice(6), Namespaces.xmlns)
+              : this.resolve(attribute.name, true, bindings, attribute.span.start);
+        return Predicate.isTagged(name, "UnboundNamespacePrefix")
           ? Result.fail(name)
-          : Result.succeed(Nodes.attribute(toQName(name), a.value));
+          : Result.succeed(Nodes.attribute(toQName(name), attribute.value));
       }),
     );
   }
@@ -751,12 +766,12 @@ export class Validator {
   private attributes(opening: Opening, type: TypeRuntime, props: Props): Failure | null {
     const { ev, bindings } = opening;
     const seen: Array<string> = [];
-    for (const a of ev.attributes) {
-      if (isNamespaceDeclaration(a)) continue;
-      const failure = this.attribute(a, opening, type, props, seen);
+    for (const attribute of ev.attributes) {
+      if (isNamespaceDeclaration(attribute)) continue;
+      const failure = this.attribute(attribute, opening, type, props, seen);
       if (failure !== null) return failure;
     }
-    if (!P.isTagged(type, "Complex")) return null;
+    if (!Predicate.isTagged(type, "Complex")) return null;
     const failure = this.implied(type, props, seen, ev.span.start, bindings);
     if (failure !== null) return failure;
     startLists(type, props);
@@ -764,48 +779,59 @@ export class Validator {
   }
 
   private attribute(
-    a: Attribute,
+    attribute: Attribute,
     opening: Opening,
     type: TypeRuntime,
     props: Props,
     seen: Array<string>,
   ): Failure | null {
     const { ev, bindings } = opening;
-    const qname = this.resolveIn(opening.attributeNames, a.name, true, bindings, a.span.start);
-    if (P.isTagged(qname, "UnboundNamespacePrefix")) return qname;
+    const qname = this.resolveIn(
+      opening.attributeNames,
+      attribute.name,
+      true,
+      bindings,
+      attribute.span.start,
+    );
+    if (Predicate.isTagged(qname, "UnboundNamespacePrefix")) return qname;
     const key = qname.clark;
     if (seen.includes(key))
       return new DuplicateAttribute({
         element: ev.name,
-        attribute: a.name,
-        position: a.span.start,
+        attribute: attribute.name,
+        position: attribute.span.start,
       });
     seen.push(key);
     if (qname.namespace === XSI && isIn(xsiAttributes, qname.local)) return null;
-    if (P.isTagged(type, "Simple"))
+    if (Predicate.isTagged(type, "Simple"))
       return this.invalid(
         "UnexpectedAttribute",
-        `<${ev.name}> has a simple type, so it can't have the attribute ${a.name}`,
-        a.span.start,
+        `<${ev.name}> has a simple type, so it can't have the attribute ${attribute.name}`,
+        attribute.span.start,
       );
-    const found = R.get(type.attributes, key);
-    if (Option.isNone(found)) return this.wildcardAttribute(a, qname, type, bindings, props);
+    const found = Record.get(type.attributes, key);
+    if (Option.isNone(found))
+      return this.wildcardAttribute(attribute, qname, type, bindings, props);
     const rule = found.value;
-    const v = this.value(rule.checker, a.value, bindings, a.span.start);
-    if (Result.isFailure(v))
-      return this.invalid("InvalidValue", `the attribute ${a.name}: ${v.failure}`, a.span.start);
-    if (Option.isSome(rule.fixed) && !equalValues(rule.fixed.value, v.success))
+    const result = this.value(rule.checker, attribute.value, bindings, attribute.span.start);
+    if (Result.isFailure(result))
       return this.invalid(
         "InvalidValue",
-        `the attribute ${a.name} must be "${rule.use.fixed}"`,
-        a.span.start,
+        `the attribute ${attribute.name}: ${result.failure}`,
+        attribute.span.start,
       );
-    props[rule.slot.property] = v.success;
+    if (Option.isSome(rule.fixed) && !equalValues(rule.fixed.value, result.success))
+      return this.invalid(
+        "InvalidValue",
+        `the attribute ${attribute.name} must be "${rule.use.fixed}"`,
+        attribute.span.start,
+      );
+    props[rule.slot.property] = result.success;
     return null;
   }
 
   private wildcardAttribute(
-    a: Attribute,
+    attribute: Attribute,
     qname: Expanded,
     type: ComplexRuntime,
     bindings: Readonly<Record<string, string>>,
@@ -815,24 +841,29 @@ export class Validator {
     const unexpected = () =>
       this.invalid(
         "UnexpectedAttribute",
-        `the attribute ${a.name} is not allowed here`,
-        a.span.start,
+        `the attribute ${attribute.name} is not allowed here`,
+        attribute.span.start,
       );
     if (Option.isNone(type.wildcard) || !allowsName(type.wildcard.value, qname))
       return unexpected();
     const process = type.wildcard.value.process;
-    const declared = process === "skip" ? Option.none() : R.get(this.runtime.model.attributes, key);
+    const declared =
+      process === "skip" ? Option.none() : Record.get(this.runtime.model.attributes, key);
     if (process === "strict" && Option.isNone(declared)) return unexpected();
     if (Option.isSome(declared)) {
       const checker = this.runtime.checker(declared.value.type);
       if (Result.isFailure(checker)) return checker.failure;
-      const v = this.value(checker.success, a.value, bindings, a.span.start);
-      if (Result.isFailure(v))
-        return this.invalid("InvalidValue", `the attribute ${a.name}: ${v.failure}`, a.span.start);
+      const result = this.value(checker.success, attribute.value, bindings, attribute.span.start);
+      if (Result.isFailure(result))
+        return this.invalid(
+          "InvalidValue",
+          `the attribute ${attribute.name}: ${result.failure}`,
+          attribute.span.start,
+        );
     }
     const bag = props["$attributes"];
     const attributes: Record<string, string> = bag !== undefined && isBag(bag) ? bag : {};
-    attributes[key] = a.value;
+    attributes[key] = attribute.value;
     props["$attributes"] = attributes;
     return null;
   }
@@ -859,14 +890,14 @@ export class Validator {
         continue;
       }
       const given = rule.use.fixed ?? rule.use.default ?? "";
-      const v = this.value(rule.checker, given, bindings, position);
-      if (Result.isFailure(v))
+      const result = this.value(rule.checker, given, bindings, position);
+      if (Result.isFailure(result))
         return this.invalid(
           "InvalidValue",
-          `the default of ${localOf(rule.use.name)}: ${v.failure}`,
+          `the default of ${localOf(rule.use.name)}: ${result.failure}`,
           position,
         );
-      props[rule.slot.property] = v.success;
+      props[rule.slot.property] = result.success;
       // A default decodes the same way every time, unless it is an ID or reference
       // (recorded per use), a QName (resolved in each element's scope) or a list or union.
       if (
@@ -874,9 +905,9 @@ export class Validator {
         rule.checker.kind !== "qname" &&
         rule.checker.kind !== "list" &&
         rule.checker.kind !== "union" &&
-        !P.isObject(v.success)
+        !Predicate.isObject(result.success)
       )
-        this.defaults.set(rule, v.success);
+        this.defaults.set(rule, result.success);
     }
     return null;
   }
@@ -896,11 +927,15 @@ export class Validator {
     if (type === undefined) return null;
     if (frame.nil)
       return this.invalid("Nil", `<${frame.raw}> is nil, so it can't contain text`, position);
-    if (P.isTagged(type, "Simple") || Option.isSome(type.simple) || type.def.mixed === true) {
+    if (
+      Predicate.isTagged(type, "Simple") ||
+      Option.isSome(type.simple) ||
+      type.def.mixed === true
+    ) {
       frame.text += data;
       return null;
     }
-    if (P.isTagged(type.def.content, "Empty"))
+    if (Predicate.isTagged(type.def.content, "Empty"))
       return this.invalid(
         "UnexpectedText",
         `<${frame.raw}> must be empty, but contains text`,
@@ -948,26 +983,28 @@ export class Validator {
     const type = frame.type;
     if (type === undefined) return;
     const context = this.contextOf(frame.bindings);
-    const content = P.isTagged(type, "Simple") ? Option.some(type.checker) : type.simple;
+    const content = Predicate.isTagged(type, "Simple") ? Option.some(type.checker) : type.simple;
     if (!frame.nil) Option.map(content, (checker) => this.types.set(element, { checker, context }));
-    if (P.isTagged(type, "Simple")) return;
-    Arr.forEach(element.attributes, (attribute) => {
+    if (Predicate.isTagged(type, "Simple")) return;
+    Array.forEach(element.attributes, (attribute) => {
       const key = clark(
         Option.getOrElse(attribute.name.namespace, () => ""),
         attribute.name.local,
       );
       const checker = Option.orElse(
-        Option.map(R.get(type.attributes, key), (rule) => rule.checker),
+        Option.map(Record.get(type.attributes, key), (rule) => rule.checker),
         () =>
           Option.flatMap(
-            Option.filter(type.wildcard, (w) => w.process !== "skip"),
+            Option.filter(type.wildcard, (wildcard) => wildcard.process !== "skip"),
             () =>
-              Option.flatMap(R.get(this.runtime.model.attributes, key), (decl) =>
+              Option.flatMap(Record.get(this.runtime.model.attributes, key), (decl) =>
                 Result.getSuccess(this.runtime.checker(decl.type)),
               ),
           ),
       );
-      Option.map(checker, (c) => this.types.set(attribute, { checker: c, context }));
+      Option.map(checker, (simpleChecker) =>
+        this.types.set(attribute, { checker: simpleChecker, context }),
+      );
     });
   }
 
@@ -1028,18 +1065,19 @@ export class Validator {
     decl: ElementDeclaration,
     position: Position,
   ): Result.Result<Content, Failure> {
-    if (P.isTagged(type, "Complex")) {
+    if (Predicate.isTagged(type, "Complex")) {
       const state = frame.state;
       if (Option.isSome(type.automaton) && state !== undefined && !state.nullable)
         return Result.fail(
           this.invalid(
             "MissingElement",
-            `<${frame.raw}> is incomplete; expected ${Arr.map(type.automaton.value.expected(state), describe(frame.name.namespace ?? "")).join(" or ")}`,
+            `<${frame.raw}> is incomplete; expected ${Array.map(type.automaton.value.expected(state), describe(frame.name.namespace ?? "")).join(" or ")}`,
             position,
           ),
         );
     }
-    if (P.isTagged(type, "Simple")) return this.simpleContent(frame, decl, type.checker, position);
+    if (Predicate.isTagged(type, "Simple"))
+      return this.simpleContent(frame, decl, type.checker, position);
     const props = frame.props;
     if (frame.xsiType !== undefined) props["$type"] = frame.xsiType;
     if (type.layout.text === "mixed") props["$text"] = frame.text;
@@ -1057,16 +1095,17 @@ export class Validator {
     position: Position,
   ): Result.Result<SimpleValue, Failure> {
     const text = frame.text === "" ? (decl.fixed ?? decl.default ?? "") : frame.text;
-    const v = this.value(checker, text, frame.bindings, position);
-    if (Result.isFailure(v)) return Result.fail(this.invalid("InvalidValue", v.failure, position));
-    if (decl.fixed === undefined) return Result.succeed(v.success);
+    const result = this.value(checker, text, frame.bindings, position);
+    if (Result.isFailure(result))
+      return Result.fail(this.invalid("InvalidValue", result.failure, position));
+    if (decl.fixed === undefined) return Result.succeed(result.success);
     const fixed = decode(checker, decl.fixed, this.contextOf(frame.bindings));
     if (Result.isFailure(fixed))
       return Result.fail(
         this.invalid("InvalidValue", `the fixed value is invalid: ${fixed.failure}`, position),
       );
-    return equalValues(fixed.success, v.success)
-      ? Result.succeed(v.success)
+    return equalValues(fixed.success, result.success)
+      ? Result.succeed(result.success)
       : Result.fail(
           this.invalid("InvalidValue", `<${frame.raw}> must be "${decl.fixed}"`, position),
         );
@@ -1124,21 +1163,24 @@ const startLists = (type: ComplexRuntime, props: Props): void => {
 const count = (parent: Frame, raw: string): number => {
   const counts = parent.counts ?? new Lookup<string, number>();
   parent.counts = counts;
-  const n = (counts.get(raw) ?? 0) + 1;
-  counts.set(raw, n);
-  return n;
+  const sum = (counts.get(raw) ?? 0) + 1;
+  counts.set(raw, sum);
+  return sum;
 };
 
 const isBag = (
-  v: XsdValue | Array<XsdValue> | Record<string, string>,
-): v is Record<string, string> =>
-  P.isObject(v) && !Arr.isArray(v) && !P.isTagged(v, "XmlElement") && !(v instanceof Uint8Array);
+  value: XsdValue | Array<XsdValue> | Record<string, string>,
+): value is Record<string, string> =>
+  Predicate.isObject(value) &&
+  !Array.isArray(value) &&
+  !Predicate.isTagged(value, "XmlElement") &&
+  !(value instanceof Uint8Array);
 
 const allowsName = (wildcard: Wildcard, name: Expanded): boolean =>
-  P.isTagged(wildcard.namespaces, "Any") ||
-  (P.isTagged(wildcard.namespaces, "Only")
+  Predicate.isTagged(wildcard.namespaces, "Any") ||
+  (Predicate.isTagged(wildcard.namespaces, "Only")
     ? wildcard.namespaces.namespaces.includes(name.namespace ?? "")
-    : P.isTagged(wildcard.namespaces, "Not") &&
+    : Predicate.isTagged(wildcard.namespaces, "Not") &&
       !wildcard.namespaces.namespaces.includes(name.namespace ?? ""));
 
 /**
@@ -1157,7 +1199,7 @@ const merge = (into: Tables, from: Tables): void =>
 /** Put a child's value where its parent's layout says it goes. */
 const deliver = (parent: Frame, child: Frame, value: XsdValue): void => {
   const type = parent.type;
-  if (type === undefined || P.isTagged(type, "Simple")) return;
+  if (type === undefined || Predicate.isTagged(type, "Simple")) return;
   const slot = child.via === "wildcard" ? undefined : type.layout.byName[child.key];
   const property = slot?.property ?? "$any";
   if (slot !== undefined && slot.cardinality !== "many") {
@@ -1165,6 +1207,6 @@ const deliver = (parent: Frame, child: Frame, value: XsdValue): void => {
     return;
   }
   const list = parent.props[property];
-  if (Arr.isArray(list)) list.push(value);
+  if (Array.isArray(list)) list.push(value);
   else parent.props[property] = [value];
 };

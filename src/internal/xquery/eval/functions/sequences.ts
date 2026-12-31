@@ -7,11 +7,11 @@
  * accessors, `in-scope-prefixes`, `namespace-uri-for-prefix`), and
  * `resolve-uri` and `implicit-timezone`.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { isReference, resolveReference } from "../../../uri.ts";
 import { isValidNCName, QName } from "../../../../Name.ts";
@@ -46,40 +46,48 @@ const isQName = Schema.is(QName);
 // Sequences
 // -----------------------------------------------------------------------------
 
-const isNaNValue = (a: AtomicValue): boolean => P.isNumber(a.value) && Number.isNaN(a.value);
+const isNaNValue = (atomicValue: AtomicValue): boolean =>
+  Predicate.isNumber(atomicValue.value) && Number.isNaN(atomicValue.value);
 
 /** Whether two values are equal as `index-of` takes it: `eq`, with incomparable values unequal. */
-const equalForIndex = (a: AtomicValue, b: AtomicValue, tz: number, c: Collation): boolean =>
-  !isNaNValue(a) && !isNaNValue(b) && atomicDeepEqual(a, b, tz, c.compare);
+const equalForIndex = (
+  firstAtomicValue: AtomicValue,
+  secondAtomicValue: AtomicValue,
+  tz: number,
+  collation: Collation,
+): boolean =>
+  !isNaNValue(firstAtomicValue) &&
+  !isNaNValue(secondAtomicValue) &&
+  atomicDeepEqual(firstAtomicValue, secondAtomicValue, tz, collation.compare);
 
 const indexOf = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
-  const c = collationArg(args, 2, call);
+  const collation = collationArg(args, 2, call);
   const target = atomOf(arg(args, 1));
   const tz = call.ctx.dyn.implicitTimezone;
-  return atomsOf(arg(args, 0)).flatMap((a, i) =>
-    equalForIndex(a, target, tz, c) ? int(i + 1) : [],
+  return atomsOf(arg(args, 0)).flatMap((atomicValue, index) =>
+    equalForIndex(atomicValue, target, tz, collation) ? int(index + 1) : [],
   );
 };
 
 const distinctValues = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
-  const c = collationArg(args, 1, call);
+  const collation = collationArg(args, 1, call);
   const tz = call.ctx.dyn.implicitTimezone;
-  const strings = c.compare;
-  const [, kept] = Arr.mapAccum(
+  const strings = collation.compare;
+  const [, kept] = Array.mapAccum(
     atomsOf(arg(args, 0)),
     HashMap.empty<string, ReadonlyArray<AtomicValue>>(),
-    (seen, a) => {
-      const key = equalityBucket(a, c.bucket);
+    (seen, atomicValue) => {
+      const key = equalityBucket(atomicValue, collation.bucket);
       const bucket = Option.getOrElse(HashMap.get(seen, key), () => []);
-      return bucket.some((b) => atomicDeepEqual(a, b, tz, strings))
+      return bucket.some((other) => atomicDeepEqual(atomicValue, other, tz, strings))
         ? [seen, []]
-        : [HashMap.set(seen, key, [...bucket, a]), [a]];
+        : [HashMap.set(seen, key, [...bucket, atomicValue]), [atomicValue]];
     },
   );
   return kept.flat();
 };
 
-const position = (s: Sequence): number => Number(atomOf(s).value);
+const position = (sequence: Sequence): number => Number(atomOf(sequence).value);
 
 const sequenceFunctions: ReadonlyArray<BuiltinSpec> = [
   {
@@ -111,9 +119,9 @@ const sequenceFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["item()*", "xs:integer", "item()*"],
     result: "item()*",
     impl: (args) => {
-      const s = arg(args, 0);
-      const at = Math.min(Math.max(position(arg(args, 1)), 1), s.length + 1) - 1;
-      return [...s.slice(0, at), ...arg(args, 2), ...s.slice(at)];
+      const sequence = arg(args, 0);
+      const at = Math.min(Math.max(position(arg(args, 1)), 1), sequence.length + 1) - 1;
+      return [...sequence.slice(0, at), ...arg(args, 2), ...sequence.slice(at)];
     },
   },
   {
@@ -122,7 +130,7 @@ const sequenceFunctions: ReadonlyArray<BuiltinSpec> = [
     result: "item()*",
     impl: (args) => {
       const at = position(arg(args, 1));
-      return arg(args, 0).filter((_, i) => i + 1 !== at);
+      return arg(args, 0).filter((_, index) => index + 1 !== at);
     },
   },
   {
@@ -167,40 +175,42 @@ const sequenceFunctions: ReadonlyArray<BuiltinSpec> = [
 const ofPresentNode = (
   name: string,
   result: string,
-  f: (node: XdmNode, call: Call) => Sequence,
+  transform: (node: XdmNode, call: Call) => Sequence,
 ): ReadonlyArray<BuiltinSpec> =>
-  ofNode(name, result, (n, call) => (n === undefined ? [] : f(n, call)));
+  ofNode(name, result, (xdmNode, call) => (xdmNode === undefined ? [] : transform(xdmNode, call)));
 
-const nodesOf = (s: Sequence): Array<XdmNode> => s.filter(isNode);
+const nodesOf = (sequence: Sequence): Array<XdmNode> => sequence.filter(isNode);
 
 /** The ancestors of a node, nearest first. */
-const ancestors = (n: XdmNode): ReadonlyArray<XdmNode> => axisNodes("ancestor", n, () => true);
+const ancestors = (xdmNode: XdmNode): ReadonlyArray<XdmNode> =>
+  axisNodes("ancestor", xdmNode, () => true);
 
-const innermost = (s: Sequence): Sequence => {
-  const nodes = documentOrder(nodesOf(s));
+const innermost = (sequence: Sequence): Sequence => {
+  const nodes = documentOrder(nodesOf(sequence));
   const containing = HashSet.fromIterable(
-    nodes.flatMap((n) => ancestors(n).map((a) => a.identity)),
+    nodes.flatMap((node) => ancestors(node).map((ancestor) => ancestor.identity)),
   );
-  return nodes.filter((n) => !HashSet.has(containing, n.identity));
+  return nodes.filter((node) => !HashSet.has(containing, node.identity));
 };
 
-const outermost = (s: Sequence): Sequence => {
-  const nodes = documentOrder(nodesOf(s));
-  const present = HashSet.fromIterable(nodes.map((n) => n.identity));
-  return nodes.filter((n) => !ancestors(n).some((a) => HashSet.has(present, a.identity)));
+const outermost = (sequence: Sequence): Sequence => {
+  const nodes = documentOrder(nodesOf(sequence));
+  const present = HashSet.fromIterable(nodes.map((node) => node.identity));
+  return nodes.filter(
+    (node) => !ancestors(node).some((ancestor) => HashSet.has(present, ancestor.identity)),
+  );
 };
 
 const fnNamespace = "http://www.w3.org/2005/xpath-functions";
 
-const eqName = (q: QName): string => `Q{${uriOf(q) ?? ""}}${q.local}`;
+const eqName = (qName: QName): string => `Q{${uriOf(qName) ?? ""}}${qName.local}`;
 
 /** Whether two nodes have the same kind and name, as `fn:path` counts siblings. */
-const sameKindAndName = (a: XdmNode, b: XdmNode): boolean =>
-  a.kind === b.kind &&
-  Option.makeEquivalence((x: QName, y: QName) => uriOf(x) === uriOf(y) && x.local === y.local)(
-    a.name,
-    b.name,
-  );
+const sameKindAndName = (left: XdmNode, right: XdmNode): boolean =>
+  left.kind === right.kind &&
+  Option.makeEquivalence(
+    (qName: QName, other: QName) => uriOf(qName) === uriOf(other) && qName.local === other.local,
+  )(left.name, right.name);
 
 /** How each kind of node is written as a step of `fn:path`, given its name and its position among its like siblings. */
 const pathSteps: Readonly<Record<NodeKind, (name: QName | undefined, nth: number) => string>> = {
@@ -222,37 +232,42 @@ const pathSteps: Readonly<Record<NodeKind, (name: QName | undefined, nth: number
 };
 
 /** A node's step in its `fn:path`. */
-const pathStep = (n: XdmNode): string => {
-  const siblings = Option.match(n.parent, { onNone: () => [n], onSome: (p) => p.children });
-  const here = siblings.indexOf(n);
-  const nth = siblings.filter((s, i) => i <= here && sameKindAndName(s, n)).length;
-  return pathSteps[n.kind](Option.getOrUndefined(n.name), nth);
+const pathStep = (xdmNode: XdmNode): string => {
+  const siblings = Option.match(xdmNode.parent, {
+    onNone: () => [xdmNode],
+    onSome: (part) => part.children,
+  });
+  const here = siblings.indexOf(xdmNode);
+  const nth = siblings.filter(
+    (sibling, index) => index <= here && sameKindAndName(sibling, xdmNode),
+  ).length;
+  return pathSteps[xdmNode.kind](Option.getOrUndefined(xdmNode.name), nth);
 };
 
 /** `fn:path`: the path from the root, `Q{…}root()` first when the root is not a document. */
-const path = (n: XdmNode): string => {
-  const chain = ancestors(n).toReversed();
+const path = (xdmNode: XdmNode): string => {
+  const chain = ancestors(xdmNode).toReversed();
   const [root] = chain;
-  const top = root ?? n;
-  if (top === n) return n.kind === "document" ? "/" : `Q{${fnNamespace}}root()`;
-  const steps = [...chain.slice(1), n].map(pathStep).join("/");
+  const top = root ?? xdmNode;
+  if (top === xdmNode) return xdmNode.kind === "document" ? "/" : `Q{${fnNamespace}}root()`;
+  const steps = [...chain.slice(1), xdmNode].map(pathStep).join("/");
   return top.kind === "document" ? `/${steps}` : `Q{${fnNamespace}}root()/${steps}`;
 };
 
-const anyURI = (o: Option.Option<string>): Sequence =>
-  Arr.fromOption(Option.map(o, (u) => AtomicValue.anyURI(u)));
+const anyURI = (option: Option.Option<string>): Sequence =>
+  Array.fromOption(Option.map(option, (url) => AtomicValue.anyURI(url)));
 
-const lang = (testlang: string, n: XdmNode): Sequence =>
+const lang = (testlang: string, xdmNode: XdmNode): Sequence =>
   bool(
-    Option.exists(n.lang, (l) => {
-      const [x, y] = [l.toLowerCase(), testlang.toLowerCase()];
-      return x === y || x.startsWith(`${y}-`);
+    Option.exists(xdmNode.lang, (line) => {
+      const [firstText, secondText] = [line.toLowerCase(), testlang.toLowerCase()];
+      return firstText === secondText || firstText.startsWith(`${secondText}-`);
     }),
   );
 
 const nodeFunctions: ReadonlyArray<BuiltinSpec> = [
-  ...ofPresentNode("fn:has-children", "xs:boolean", (n) =>
-    bool(Arr.isReadonlyArrayNonEmpty(n.children)),
+  ...ofPresentNode("fn:has-children", "xs:boolean", (xdmNode) =>
+    bool(Array.isReadonlyArrayNonEmpty(xdmNode.children)),
   ),
   {
     name: "fn:innermost",
@@ -266,11 +281,13 @@ const nodeFunctions: ReadonlyArray<BuiltinSpec> = [
     result: "node()*",
     impl: (args) => outermost(arg(args, 0)),
   },
-  ...ofPresentNode("fn:path", "xs:string?", (n) => str(path(n))),
-  ...ofPresentNode("fn:generate-id", "xs:string", (n) => str(n.identity)),
-  ...ofPresentNode("fn:nilled", "xs:boolean?", (n) => (n.kind === "element" ? bool(false) : [])),
-  ...ofPresentNode("fn:base-uri", "xs:anyURI?", (n) => anyURI(n.baseUri)),
-  ...ofPresentNode("fn:document-uri", "xs:anyURI?", (n) => anyURI(n.documentUri)),
+  ...ofPresentNode("fn:path", "xs:string?", (xdmNode) => str(path(xdmNode))),
+  ...ofPresentNode("fn:generate-id", "xs:string", (xdmNode) => str(xdmNode.identity)),
+  ...ofPresentNode("fn:nilled", "xs:boolean?", (xdmNode) =>
+    xdmNode.kind === "element" ? bool(false) : [],
+  ),
+  ...ofPresentNode("fn:base-uri", "xs:anyURI?", (xdmNode) => anyURI(xdmNode.baseUri)),
+  ...ofPresentNode("fn:document-uri", "xs:anyURI?", (xdmNode) => anyURI(xdmNode.documentUri)),
   {
     name: "fn:lang",
     params: ["xs:string?"],
@@ -283,8 +300,8 @@ const nodeFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["xs:string?", "node()"],
     result: "xs:boolean",
     impl: (args) => {
-      const n = optionalNode(arg(args, 1));
-      return n === undefined ? bool(false) : lang(text(arg(args, 0)), n);
+      const xdmNode = optionalNode(arg(args, 1));
+      return xdmNode === undefined ? bool(false) : lang(text(arg(args, 0)), xdmNode);
     },
   },
 ];
@@ -296,8 +313,8 @@ const generateIdEmpty: BuiltinSpec = {
   params: ["node()?"],
   result: "xs:string",
   impl: (args) => {
-    const n = optionalNode(arg(args, 0));
-    return str(n === undefined ? "" : n.identity);
+    const xdmNode = optionalNode(arg(args, 0));
+    return str(xdmNode === undefined ? "" : xdmNode.identity);
   },
 };
 
@@ -305,15 +322,15 @@ const generateIdEmpty: BuiltinSpec = {
 // QNames and namespaces
 // -----------------------------------------------------------------------------
 
-const qnameArg = (s: Sequence): QName | undefined => {
-  const a = optionalAtom(s);
-  return a !== undefined && isQName(a.value) ? a.value : undefined;
+const qnameArg = (sequence: Sequence): QName | undefined => {
+  const atomicValue = optionalAtom(sequence);
+  return atomicValue !== undefined && isQName(atomicValue.value) ? atomicValue.value : undefined;
 };
 
 /** The namespace bindings in scope on an element, by prefix (`""` for the default namespace). */
 const inScope = (element: XdmNode): ReadonlyArray<readonly [string, string]> =>
   element.namespaces.map((ns) => [
-    Option.match(ns.name, { onNone: () => "", onSome: (q) => q.local }),
+    Option.match(ns.name, { onNone: () => "", onSome: (qName) => qName.local }),
     ns.stringValue,
   ]);
 
@@ -323,7 +340,7 @@ const resolveQName = (lexical: string, element: XdmNode, call: Call): Sequence =
   const local = lexical.slice(colon + 1);
   if (!isValidNCName(local) || (colon >= 0 && !isValidNCName(prefix)))
     return raise("FOCA0002", `${lexical} is not a lexical QName`, call.offset);
-  const uri = inScope(element).find(([p]) => p === prefix)?.[1];
+  const uri = inScope(element).find(([part]) => part === prefix)?.[1];
   if (uri === undefined && prefix !== "")
     return raise("FONS0004", `the prefix ${prefix} is not in scope`, call.offset);
   return [
@@ -354,10 +371,10 @@ const qnameFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["xs:QName?"],
     result: "xs:NCName?",
     impl: (args) => {
-      const q = qnameArg(arg(args, 0));
-      return q === undefined || Option.isNone(q.prefix)
+      const qName = qnameArg(arg(args, 0));
+      return qName === undefined || Option.isNone(qName.prefix)
         ? []
-        : [new AtomicValue(AtomicTypes.NCName, q.prefix.value)];
+        : [new AtomicValue(AtomicTypes.NCName, qName.prefix.value)];
     },
   },
   {
@@ -365,8 +382,8 @@ const qnameFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["xs:QName?"],
     result: "xs:NCName?",
     impl: (args) => {
-      const q = qnameArg(arg(args, 0));
-      return q === undefined ? [] : [new AtomicValue(AtomicTypes.NCName, q.local)];
+      const qName = qnameArg(arg(args, 0));
+      return qName === undefined ? [] : [new AtomicValue(AtomicTypes.NCName, qName.local)];
     },
   },
   {
@@ -374,8 +391,8 @@ const qnameFunctions: ReadonlyArray<BuiltinSpec> = [
     params: ["xs:QName?"],
     result: "xs:anyURI?",
     impl: (args) => {
-      const q = qnameArg(arg(args, 0));
-      return q === undefined ? [] : [AtomicValue.anyURI(uriOf(q) ?? "")];
+      const qName = qnameArg(arg(args, 0));
+      return qName === undefined ? [] : [AtomicValue.anyURI(uriOf(qName) ?? "")];
     },
   },
   {
@@ -384,7 +401,9 @@ const qnameFunctions: ReadonlyArray<BuiltinSpec> = [
     result: "xs:string*",
     impl: (args) => {
       const element = optionalNode(arg(args, 0));
-      return element === undefined ? [] : inScope(element).map(([p]) => AtomicValue.string(p));
+      return element === undefined
+        ? []
+        : inScope(element).map(([part]) => AtomicValue.string(part));
     },
   },
   {
@@ -395,7 +414,7 @@ const qnameFunctions: ReadonlyArray<BuiltinSpec> = [
       const element = optionalNode(arg(args, 1));
       const prefix = text(arg(args, 0));
       const uri =
-        element === undefined ? undefined : inScope(element).find(([p]) => p === prefix)?.[1];
+        element === undefined ? undefined : inScope(element).find(([part]) => part === prefix)?.[1];
       return uri === undefined || uri === "" ? [] : [AtomicValue.anyURI(uri)];
     },
   },
@@ -448,9 +467,9 @@ const uriFunctions: ReadonlyArray<BuiltinSpec> = [
     impl: (_, call) => {
       const minutes = call.ctx.dyn.implicitTimezone;
       const abs = Math.abs(minutes);
-      const h = Math.floor(abs / 60);
-      const m = abs % 60;
-      const lexical = `${minutes < 0 ? "-" : ""}PT${h}H${m}M`;
+      const whole = Math.floor(abs / 60);
+      const remainder = abs % 60;
+      const lexical = `${minutes < 0 ? "-" : ""}PT${whole}H${remainder}M`;
       return [new AtomicValue(AtomicTypes.dayTimeDuration, lexical)];
     },
   },
@@ -467,7 +486,9 @@ const defaultLanguage: BuiltinSpec = {
 /** The sequence, node, QName and URI functions. */
 export const sequences: ReadonlyArray<BuiltinSpec> = [
   ...sequenceFunctions,
-  ...nodeFunctions.filter((b) => !(b.name === "fn:generate-id" && b.params.length === 1)),
+  ...nodeFunctions.filter(
+    (nodeFunction) => !(nodeFunction.name === "fn:generate-id" && nodeFunction.params.length === 1),
+  ),
   generateIdEmpty,
   defaultLanguage,
   ...qnameFunctions,

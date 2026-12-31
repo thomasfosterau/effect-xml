@@ -9,7 +9,7 @@
  * The implementations belong to the evaluator.
  */
 import { lazy } from "../../optional.ts";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import type * as Option from "effect/Option";
@@ -97,7 +97,8 @@ const listTypes = "NMTOKENS IDREFS ENTITIES";
 /** The built-in non-atomic types. */
 const otherTypes = "anyType untyped anySimpleType";
 
-const words = (s: string): ReadonlyArray<string> => s.split(/\s+/).filter((w) => w !== "");
+const words = (text: string): ReadonlyArray<string> =>
+  text.split(/\s+/).filter((part) => part !== "");
 
 const parseArity = (spec: string): Arity => {
   if (spec.endsWith("+")) return { min: Number(spec.slice(0, -1)), max: Infinity };
@@ -108,7 +109,7 @@ const parseArity = (spec: string): Arity => {
 /** Arities given as `2,5` accept exactly those two; others are ranges. */
 const arities = (spec: string): ReadonlyArray<Arity> =>
   spec.includes(",")
-    ? spec.split(",").map((n) => ({ min: Number(n), max: Number(n) }))
+    ? spec.split(",").map((part) => ({ min: Number(part), max: Number(part) }))
     : [parseArity(spec)];
 
 /** A Clark name, `{uri}local`: the key of the tables. */
@@ -134,8 +135,8 @@ const build = (): Tables => {
   const atomic = words(atomicTypes);
   const lists = words(listTypes);
   const constructors = [...atomic, ...lists]
-    .filter((t) => t !== "anyAtomicType" && t !== "NOTATION")
-    .map((t) => [clark(Namespaces.xs, t), [{ min: 1, max: 1 }]] as const);
+    .filter((text) => text !== "anyAtomicType" && text !== "NOTATION")
+    .map((text) => [clark(Namespaces.xs, text), [{ min: 1, max: 1 }]] as const);
   return {
     functions: HashMap.fromIterable([
       ...table(Namespaces.fn, fn),
@@ -157,20 +158,20 @@ export const builtinArities = (key: string): Option.Option<ReadonlyArray<Arity>>
   HashMap.get(get().functions, key);
 
 /** Whether `n` arguments fit one of `arities`. */
-export const accepts = (arityList: ReadonlyArray<Arity>, n: number): boolean =>
-  Arr.some(arityList, (a) => n >= a.min && n <= a.max);
+export const accepts = (arityList: ReadonlyArray<Arity>, count: number): boolean =>
+  Array.some(arityList, (arity) => count >= arity.min && count <= arity.max);
 
 /** What a name in the `xs:` namespace denotes as a type. */
 export type XsType = "atomic" | "list" | "other" | "unknown";
 
 /** The kind of the built-in type `xs:local`. */
 export const xsType = (local: string): XsType => {
-  const t = get();
-  return HashSet.has(t.atomic, local)
+  const tables = get();
+  return HashSet.has(tables.atomic, local)
     ? "atomic"
-    : HashSet.has(t.lists, local)
+    : HashSet.has(tables.lists, local)
       ? "list"
-      : HashSet.has(t.others, local)
+      : HashSet.has(tables.others, local)
         ? "other"
         : "unknown";
 };

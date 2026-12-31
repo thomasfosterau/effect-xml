@@ -64,8 +64,8 @@ class FragmentBuilder {
 
   private startElement(ev: Extract<SaxEvent, { _tag: "StartElement" }>): void {
     const name = ev.name.toLowerCase();
-    const attributes = ev.attributes.map((a) =>
-      Nodes.htmlAttribute(a.name.toLowerCase(), a.value, null, null),
+    const attributes = ev.attributes.map((attribute) =>
+      Nodes.htmlAttribute(attribute.name.toLowerCase(), attribute.value, null, null),
     );
     if (ev.selfClosing || isIn(VOID, name)) {
       this.append(Nodes.htmlElement("html", name, attributes, [], Option.none()));
@@ -151,6 +151,7 @@ export const buildFragment = <E, R>(
       Effect.gen(function* () {
         const builder = new FragmentBuilder(resolveLimits(limits));
         yield* acceptAll(events, (ev) => builder.accept(ev));
+
         return builder.finish();
       }),
     options?.limits,

@@ -14,13 +14,13 @@
  * none of its own (a "chameleon" include) takes the including namespace for
  * its components and its unqualified references.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { Namespaces } from "../../Name.ts";
 import type { XmlElement } from "../../Xml/Node.ts";
@@ -93,11 +93,11 @@ const scopeOf = (
   el: XmlElement,
   parent: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> =>
-  Arr.reduce(el.attributes, parent, (scope, a) =>
-    Option.contains(a.name.namespace, Namespaces.xmlns)
-      ? { ...scope, [a.name.local]: a.value }
-      : Option.isNone(a.name.prefix) && a.name.local === "xmlns"
-        ? { ...scope, "": a.value }
+  Array.reduce(el.attributes, parent, (scope, attribute) =>
+    Option.contains(attribute.name.namespace, Namespaces.xmlns)
+      ? { ...scope, [attribute.name.local]: attribute.value }
+      : Option.isNone(attribute.name.prefix) && attribute.name.local === "xmlns"
+        ? { ...scope, "": attribute.value }
         : scope,
   );
 
@@ -106,20 +106,20 @@ const isXs = (node: Node, ...locals: ReadonlyArray<string>): boolean =>
 
 /** The XSD child elements of a node (annotations and foreign elements left out). */
 const kids = (node: Node): ReadonlyArray<Node> =>
-  Arr.filterMap(node.el.elements, (el) =>
+  Array.filterMap(node.el.elements, (el) =>
     Option.contains(el.name.namespace, XS) && el.name.local !== "annotation"
       ? Result.succeed({ el, ns: scopeOf(el, node.ns), doc: node.doc })
       : Result.failVoid,
   );
 
 const kid = (node: Node, ...locals: ReadonlyArray<string>): Option.Option<Node> =>
-  Arr.findFirst(kids(node), (k) => isXs(k, ...locals));
+  Array.findFirst(kids(node), (key) => isXs(key, ...locals));
 
 const attr = (node: Node, name: string): Option.Option<string> =>
-  node.el.attributeNS(Option.none(), name).pipe(Option.map((v) => v.trim()));
+  node.el.attributeNS(Option.none(), name).pipe(Option.map((value) => value.trim()));
 
 const flag = (node: Node, name: string): boolean =>
-  Option.exists(attr(node, name), (v) => v === "true" || v === "1");
+  Option.exists(attr(node, name), (value) => value === "true" || value === "1");
 
 /** `true` when the flag is set, absent otherwise (the model leaves a `false` out). */
 const optionalFlag = (node: Node, name: string): Option.Option<true> =>
@@ -128,9 +128,10 @@ const optionalFlag = (node: Node, name: string): Option.Option<true> =>
 const derivations = (value: string): ReadonlyArray<Derivation> =>
   value === "#all"
     ? ["extension", "restriction", "substitution"]
-    : Arr.filter(
+    : Array.filter(
         value.split(/\s+/),
-        (d): d is Derivation => d === "extension" || d === "restriction" || d === "substitution",
+        (part): part is Derivation =>
+          part === "extension" || part === "restriction" || part === "substitution",
       );
 
 /** Resolve a `QName`-valued attribute value to an expanded name. */
@@ -166,9 +167,9 @@ const occurs = (node: Node): Res<{ readonly min: number; readonly max: MaxOccurs
 };
 
 /** `min` / `max` as the model writes them: left out when they are the default 1. */
-const bounds = (b: { readonly min: number; readonly max: MaxOccurs }) => ({
-  ...maybe("min", b.min === 1 ? undefined : b.min),
-  ...maybe("max", b.max === 1 ? undefined : b.max),
+const bounds = (other: { readonly min: number; readonly max: MaxOccurs }) => ({
+  ...maybe("min", other.min === 1 ? undefined : other.min),
+  ...maybe("max", other.max === 1 ? undefined : other.max),
 });
 
 const unsupported = tagSet(
@@ -187,14 +188,14 @@ const unsupported = tagSet(
 const wildcardOf = (node: Node): Wildcard => {
   const tns = node.doc.tns;
   const tokens = Option.getOrElse(attr(node, "namespace"), () => "##any").split(/\s+/);
-  const listed = Arr.map(tokens, (t) =>
-    t === "##targetNamespace" ? tns : t === "##local" ? "" : t,
+  const listed = Array.map(tokens, (token) =>
+    token === "##targetNamespace" ? tns : token === "##local" ? "" : token,
   );
   const namespaces: NamespaceConstraint = tokens.includes("##any")
     ? { _tag: "Any" }
     : tokens.includes("##other")
-      ? { _tag: "Not", namespaces: Arr.dedupe([tns, ""]) }
-      : { _tag: "Only", namespaces: Arr.dedupe(listed) };
+      ? { _tag: "Not", namespaces: Array.dedupe([tns, ""]) }
+      : { _tag: "Only", namespaces: Array.dedupe(listed) };
   const process = Option.getOrElse(attr(node, "processContents"), () => "strict");
   return {
     namespaces,
@@ -208,59 +209,77 @@ interface NamespaceSet {
   readonly namespaces: ReadonlyArray<string>;
 }
 
-const toSet = (c: NamespaceConstraint): NamespaceSet =>
-  Match.valueTags(c, {
+const toSet = (namespaceConstraint: NamespaceConstraint): NamespaceSet =>
+  Match.valueTags(namespaceConstraint, {
     Any: () => ({ negated: true, namespaces: [] }),
-    Not: (n) => ({ negated: true, namespaces: n.namespaces }),
-    Only: (o) => ({ negated: false, namespaces: o.namespaces }),
+    Not: (not) => ({ negated: true, namespaces: not.namespaces }),
+    Only: (only) => ({ negated: false, namespaces: only.namespaces }),
   });
 
-const fromSet = (s: NamespaceSet): NamespaceConstraint =>
-  !s.negated
-    ? { _tag: "Only", namespaces: s.namespaces }
-    : Arr.isReadonlyArrayEmpty(s.namespaces)
+const fromSet = (namespaceSet: NamespaceSet): NamespaceConstraint =>
+  !namespaceSet.negated
+    ? { _tag: "Only", namespaces: namespaceSet.namespaces }
+    : Array.isReadonlyArrayEmpty(namespaceSet.namespaces)
       ? { _tag: "Any" }
-      : { _tag: "Not", namespaces: s.namespaces };
+      : { _tag: "Not", namespaces: namespaceSet.namespaces };
 
-const intersect = (a: NamespaceConstraint, b: NamespaceConstraint): NamespaceConstraint => {
-  const [x, y] = [toSet(a), toSet(b)];
-  if (x.negated && y.negated)
-    return fromSet({ negated: true, namespaces: Arr.union(x.namespaces, y.namespaces) });
-  if (!x.negated && !y.negated)
-    return fromSet({ negated: false, namespaces: Arr.intersection(x.namespaces, y.namespaces) });
-  const [only, not] = x.negated ? [y, x] : [x, y];
-  return fromSet({ negated: false, namespaces: Arr.difference(only.namespaces, not.namespaces) });
+const intersect = (left: NamespaceConstraint, right: NamespaceConstraint): NamespaceConstraint => {
+  const [firstNamespaceSet, secondNamespaceSet] = [toSet(left), toSet(right)];
+  if (firstNamespaceSet.negated && secondNamespaceSet.negated)
+    return fromSet({
+      negated: true,
+      namespaces: Array.union(firstNamespaceSet.namespaces, secondNamespaceSet.namespaces),
+    });
+  if (!firstNamespaceSet.negated && !secondNamespaceSet.negated)
+    return fromSet({
+      negated: false,
+      namespaces: Array.intersection(firstNamespaceSet.namespaces, secondNamespaceSet.namespaces),
+    });
+  const [only, not] = firstNamespaceSet.negated
+    ? [secondNamespaceSet, firstNamespaceSet]
+    : [firstNamespaceSet, secondNamespaceSet];
+  return fromSet({ negated: false, namespaces: Array.difference(only.namespaces, not.namespaces) });
 };
 
-const unite = (a: NamespaceConstraint, b: NamespaceConstraint): NamespaceConstraint => {
-  const [x, y] = [toSet(a), toSet(b)];
-  if (x.negated && y.negated)
-    return fromSet({ negated: true, namespaces: Arr.intersection(x.namespaces, y.namespaces) });
-  if (!x.negated && !y.negated)
-    return fromSet({ negated: false, namespaces: Arr.union(x.namespaces, y.namespaces) });
-  const [only, not] = x.negated ? [y, x] : [x, y];
-  return fromSet({ negated: true, namespaces: Arr.difference(not.namespaces, only.namespaces) });
+const unite = (left: NamespaceConstraint, right: NamespaceConstraint): NamespaceConstraint => {
+  const [firstNamespaceSet, secondNamespaceSet] = [toSet(left), toSet(right)];
+  if (firstNamespaceSet.negated && secondNamespaceSet.negated)
+    return fromSet({
+      negated: true,
+      namespaces: Array.intersection(firstNamespaceSet.namespaces, secondNamespaceSet.namespaces),
+    });
+  if (!firstNamespaceSet.negated && !secondNamespaceSet.negated)
+    return fromSet({
+      negated: false,
+      namespaces: Array.union(firstNamespaceSet.namespaces, secondNamespaceSet.namespaces),
+    });
+  const [only, not] = firstNamespaceSet.negated
+    ? [secondNamespaceSet, firstNamespaceSet]
+    : [firstNamespaceSet, secondNamespaceSet];
+  return fromSet({ negated: true, namespaces: Array.difference(not.namespaces, only.namespaces) });
 };
 
 const combineWildcards = (
-  a: Option.Option<Wildcard>,
-  b: Option.Option<Wildcard>,
+  firstOption: Option.Option<Wildcard>,
+  secondOption: Option.Option<Wildcard>,
   op: (x: NamespaceConstraint, y: NamespaceConstraint) => NamespaceConstraint,
 ): Option.Option<Wildcard> =>
-  Option.isSome(a) && Option.isSome(b)
+  Option.isSome(firstOption) && Option.isSome(secondOption)
     ? Option.some({
-        namespaces: op(a.value.namespaces, b.value.namespaces),
-        process: b.value.process,
+        namespaces: op(firstOption.value.namespaces, secondOption.value.namespaces),
+        process: secondOption.value.process,
       })
-    : Option.orElse(a, () => b);
+    : Option.orElse(firstOption, () => secondOption);
 
 // -----------------------------------------------------------------------------
 // Particles
 // -----------------------------------------------------------------------------
 
 /** Does a particle contain any element or wildcard? */
-const hasTerms = (p: Particle): boolean =>
-  P.isTagged(p, "Element") || P.isTagged(p, "Any") || p.particles.some(hasTerms);
+const hasTerms = (particle: Particle): boolean =>
+  Predicate.isTagged(particle, "Element") ||
+  Predicate.isTagged(particle, "Any") ||
+  particle.particles.some(hasTerms);
 
 const facetNames = tagSet(
   "length",
@@ -313,7 +332,7 @@ const kinds: ReadonlyArray<readonly [ReadonlyArray<string>, keyof Index]> = [
 
 const kindOf = (node: Node): Option.Option<keyof Index> =>
   Option.map(
-    Arr.findFirst(kinds, ([locals]) => isXs(node, ...locals)),
+    Array.findFirst(kinds, ([locals]) => isXs(node, ...locals)),
     ([, kind]) => kind,
   );
 
@@ -346,8 +365,8 @@ const contextOf = (doc: SchemaDocument): DocContext => {
 };
 
 /** The built-in declarations of the `xml:` attributes, for schemas that refer to them without importing xml.xsd. */
-const xmlAttributes: Readonly<Record<string, AttributeDeclaration>> = R.fromEntries(
-  Arr.map(
+const xmlAttributes: Readonly<Record<string, AttributeDeclaration>> = Record.fromEntries(
+  Array.map(
     [
       ["lang", "string"],
       ["space", "NCName"],
@@ -377,22 +396,22 @@ const simpleContentType = (key: string): ComplexType => ({
 const block = (node: Node): Option.Option<ReadonlyArray<Derivation>> =>
   Option.match(attr(node, "block"), {
     onNone: () =>
-      Arr.isReadonlyArrayEmpty(node.doc.blockDefault)
+      Array.isReadonlyArrayEmpty(node.doc.blockDefault)
         ? Option.none()
         : Option.some(node.doc.blockDefault),
-    onSome: (v) => Option.some(derivations(v)),
+    onSome: (value) => Option.some(derivations(value)),
   });
 
 /** A complex type's content, from its particle and whether it is mixed. */
 const contentOf = (particle: Option.Option<Particle>, mixed: boolean): Content =>
   Option.match(
-    Option.filter(particle, (p) => mixed || hasTerms(p)),
+    Option.filter(particle, (part) => mixed || hasTerms(part)),
     {
       onNone: (): Content =>
         mixed
           ? { _tag: "Elements", particle: { _tag: "Sequence", particles: [] } }
           : { _tag: "Empty" },
-      onSome: (p): Content => ({ _tag: "Elements", particle: p }),
+      onSome: (part): Content => ({ _tag: "Elements", particle: part }),
     },
   );
 
@@ -400,19 +419,20 @@ const contentOf = (particle: Option.Option<Particle>, mixed: boolean): Content =
 const derivationOf = (node: Node): Res<readonly [Node, "extension" | "restriction", string]> =>
   Option.match(kid(node, "extension", "restriction"), {
     onNone: () => fail(node.doc, `xs:${node.el.name.local} has no extension or restriction`),
-    onSome: (d) =>
+    onSome: (data) =>
       Result.map(
-        Result.flatMap(qnameAttr(d, "base"), (b) =>
+        Result.flatMap(qnameAttr(data, "base"), (option) =>
           Result.fromOption(
-            b,
+            option,
             () =>
               new XsdSchemaError({
                 reason: "a derivation has no base",
-                location: d.doc.location,
+                location: data.doc.location,
               }),
           ),
         ),
-        (base) => [d, d.el.name.local === "extension" ? "extension" : "restriction", base] as const,
+        (base) =>
+          [data, data.el.name.local === "extension" ? "extension" : "restriction", base] as const,
       ),
   });
 
@@ -421,11 +441,11 @@ const identityConstraint = (node: Node): Res<IdentityConstraint> =>
   Result.gen(function* () {
     const local = attr(node, "name");
     if (Option.isNone(local)) return yield* fail(node.doc, "an identity constraint has no name");
-    const selector = Option.flatMap(kid(node, "selector"), (s) => attr(s, "xpath"));
+    const selector = Option.flatMap(kid(node, "selector"), (state) => attr(state, "xpath"));
     if (Option.isNone(selector))
       return yield* fail(node.doc, `the identity constraint ${local.value} has no selector`);
-    const fields = Arr.filterMap(kids(node), (k) =>
-      isXs(k, "field") ? Result.fromOption(attr(k, "xpath"), () => undefined) : Result.failVoid,
+    const fields = Array.filterMap(kids(node), (key) =>
+      isXs(key, "field") ? Result.fromOption(attr(key, "xpath"), () => undefined) : Result.failVoid,
     );
     const refer = yield* qnameAttr(node, "refer");
     const tag =
@@ -436,10 +456,11 @@ const identityConstraint = (node: Node): Res<IdentityConstraint> =>
       ...maybe("refer", Option.getOrUndefined(refer)),
       selector: selector.value,
       fields,
-      namespaces: R.filter(node.ns, (_, prefix) => prefix !== ""),
+      namespaces: Record.filter(node.ns, (_, prefix) => prefix !== ""),
     };
     if (tag === "KeyRef" && Option.isNone(refer))
       return yield* fail(node.doc, `the keyref ${local.value} has no refer`);
+
     return constraint;
   });
 
@@ -450,12 +471,12 @@ const extendContent = (
   mixed: boolean,
 ): Content => {
   const own = Option.filter(particle, hasTerms);
-  if (!P.isTagged(base, "Elements")) return contentOf(own, mixed);
+  if (!Predicate.isTagged(base, "Elements")) return contentOf(own, mixed);
   return Option.match(own, {
     onNone: () => base,
-    onSome: (p) => ({
+    onSome: (part) => ({
       _tag: "Elements",
-      particle: { _tag: "Sequence", particles: [base.particle, p] },
+      particle: { _tag: "Sequence", particles: [base.particle, part] },
     }),
   });
 };
@@ -463,14 +484,14 @@ const extendContent = (
 /** The identity constraints an element declaration defines. */
 const constraintsOf = (node: Node): Res<ReadonlyArray<IdentityConstraint>> =>
   Result.all(
-    Arr.map(
-      Arr.filter(kids(node), (k) => isXs(k, "unique", "key", "keyref")),
-      (k) => identityConstraint(k),
+    Array.map(
+      Array.filter(kids(node), (key) => isXs(key, "unique", "key", "keyref")),
+      (key) => identityConstraint(key),
     ),
   );
 
 /** An attribute of a schema element, as written (`attr` trims it). */
-const rawAttr = (n: Node, name: string) => n.el.attributeNS(Option.none(), name);
+const rawAttr = (node: Node, name: string) => node.el.attributeNS(Option.none(), name);
 
 /**
  * Compile a set of schema documents (the entry and everything it includes and
@@ -505,7 +526,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       return fail(context, `the document element is <${root.el.name.qualified}>, not xs:schema`);
     return Result.gen(function* () {
       yield* Result.all(
-        Arr.map(kids(root), (node): Res<void> => {
+        Array.map(kids(root), (node): Res<void> => {
           if (isIn(unsupported, node.el.name.local))
             return fail(context, `xs:${node.el.name.local} is not supported`);
           const found = kindOf(node);
@@ -544,7 +565,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
   const variety = (node: Node, key: string): Res<SimpleType["variety"]> => {
     if (isBuiltinSimple(key)) return Result.succeed(isListBuiltin(key) ? "list" : "atomic");
     return Result.flatMap(typeDefinition(node, key), (def) =>
-      P.isTagged(def, "SimpleType")
+      Predicate.isTagged(def, "SimpleType")
         ? Result.succeed(def.variety)
         : fail(node.doc, `${key} is a complex type where a simple type is required`),
     );
@@ -556,7 +577,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
     const next = isBuiltinSimple(key)
       ? builtinBase(key)
       : Option.flatMap(MutableHashMap.get(types, key), (def) =>
-          P.isTagged(def, "SimpleType") && def.variety === "atomic"
+          Predicate.isTagged(def, "SimpleType") && def.variety === "atomic"
             ? Option.some(def.base)
             : Option.none(),
         );
@@ -569,64 +590,70 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
   const facetsOf = (node: Node, base: string): Res<Facets> => {
     const children = kids(node);
     const values = (name: string) =>
-      Arr.filterMap(children, (k) =>
-        isXs(k, name) ? Result.fromOption(attr(k, "value"), () => undefined) : Result.failVoid,
+      Array.filterMap(children, (child) =>
+        isXs(child, name)
+          ? Result.fromOption(attr(child, "value"), () => undefined)
+          : Result.failVoid,
       );
     const isQName = derivesFrom(base, builtin("QName")) || derivesFrom(base, builtin("NOTATION"));
     const enumeration = isQName
       ? Result.all(
-          Arr.filterMap(children, (k) =>
-            isXs(k, "enumeration")
+          Array.filterMap(children, (child) =>
+            isXs(child, "enumeration")
               ? Result.succeed(
                   resolveQName(
-                    k,
-                    Option.getOrElse(attr(k, "value"), () => ""),
+                    child,
+                    Option.getOrElse(attr(child, "value"), () => ""),
                   ),
                 )
               : Result.failVoid,
           ),
         )
       : Result.succeed(
-          Arr.filterMap(children, (k) =>
-            isXs(k, "enumeration")
-              ? Result.succeed(Option.getOrElse(k.el.attribute("value"), () => ""))
+          Array.filterMap(children, (child) =>
+            isXs(child, "enumeration")
+              ? Result.succeed(Option.getOrElse(child.el.attribute("value"), () => ""))
               : Result.failVoid,
           ),
         );
     return Result.gen(function* () {
-      const unknown = Arr.findFirst(
+      const unknown = Array.findFirst(
         children,
-        (k) => !isIn(facetNames, k.el.name.local) && !isXs(k, "simpleType"),
+        (child) => !isIn(facetNames, child.el.name.local) && !isXs(child, "simpleType"),
       );
       if (Option.isSome(unknown))
         return yield* fail(node.doc, `xs:${unknown.value.el.name.local} is not a facet`);
       const enumerated = yield* enumeration;
-      const numeric = R.fromEntries(
-        Arr.filterMap(numericFacets, (f) =>
+      const numeric = Record.fromEntries(
+        Array.filterMap(numericFacets, (numericFacet) =>
           Result.fromOption(
-            Option.map(Arr.head(values(f)), (v) => [f, Number(v)] as const),
+            Option.map(
+              Array.head(values(numericFacet)),
+              (value) => [numericFacet, Number(value)] as const,
+            ),
             () => undefined,
           ),
         ),
       );
-      const ranges = R.fromEntries(
-        Arr.filterMap(boundFacets, (f) =>
+      const ranges = Record.fromEntries(
+        Array.filterMap(boundFacets, (boundFacet) =>
           Result.fromOption(
-            Option.map(Arr.head(values(f)), (v) => [f, v] as const),
+            Option.map(Array.head(values(boundFacet)), (value) => [boundFacet, value] as const),
             () => undefined,
           ),
         ),
       );
       const patterns = values("pattern");
-      const badPattern = Arr.findFirst(Arr.map(patterns, compilePattern), Result.isFailure);
+      const badPattern = Array.findFirst(Array.map(patterns, compilePattern), Result.isFailure);
       if (Option.isSome(badPattern) && Result.isFailure(badPattern.value))
         return yield* fail(node.doc, badPattern.value.failure);
-      const whiteSpace = Arr.head(values("whiteSpace"));
+
+      const whiteSpace = Array.head(values("whiteSpace"));
       const facets: Facets = {
         ...numeric,
         ...ranges,
-        ...maybe("patterns", Arr.isReadonlyArrayEmpty(patterns) ? undefined : patterns),
-        ...maybe("enumeration", Arr.isReadonlyArrayEmpty(enumerated) ? undefined : enumerated),
+        ...maybe("patterns", Array.isReadonlyArrayEmpty(patterns) ? undefined : patterns),
+        ...maybe("enumeration", Array.isReadonlyArrayEmpty(enumerated) ? undefined : enumerated),
         ...maybe(
           "whiteSpace",
           Option.getOrUndefined(
@@ -692,17 +719,17 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       const union = kid(node, "union");
       if (Option.isSome(union)) {
         const named = yield* Result.all(
-          Arr.map(
+          Array.map(
             Option.match(attr(union.value, "memberTypes"), {
               onNone: () => [],
-              onSome: (v) => Arr.filter(v.split(/\s+/), (s) => s !== ""),
+              onSome: (value) => Array.filter(value.split(/\s+/), (part) => part !== ""),
             }),
             (raw) => resolveQName(union.value, raw),
           ),
         );
         const inline = yield* Result.all(
-          Arr.map(
-            Arr.filter(kids(union.value), (k) => isXs(k, "simpleType")),
+          Array.map(
+            Array.filter(kids(union.value), (value) => isXs(value, "simpleType")),
             anonymousType,
           ),
         );
@@ -728,8 +755,8 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
     const def: Res<TypeDefinition> = isXs(node, "simpleType")
       ? readSimpleType(node, key)
       : readComplexType(node, key);
-    return Result.map(def, (d) => {
-      MutableHashMap.set(types, key, d);
+    return Result.map(def, (data) => {
+      MutableHashMap.set(types, key, data);
       return key;
     });
   };
@@ -746,9 +773,9 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         ? readSimpleType(node, key)
         : readComplexType(node, key);
       MutableHashSet.remove(compiling, key);
-      return Result.map(def, (d) => {
-        MutableHashMap.set(types, key, d);
-        return d;
+      return Result.map(def, (data) => {
+        MutableHashMap.set(types, key, data);
+        return data;
       });
     });
   };
@@ -758,7 +785,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
     if (key === anyType) return Result.succeed(anyTypeDefinition);
     if (isBuiltinSimple(key)) return Result.succeed(simpleContentType(key));
     return Result.map(typeDefinition(node, key), (def) =>
-      P.isTagged(def, "ComplexType") ? def : simpleContentType(key),
+      Predicate.isTagged(def, "ComplexType") ? def : simpleContentType(key),
     );
   };
 
@@ -775,15 +802,16 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       const base = Option.isSome(ref)
         ? yield* globalAttribute(node, ref.value)
         : yield* localAttribute(node);
+
       if (use === "prohibited") return Option.none();
       const declared = Option.isSome(ref)
         ? MutableHashMap.get(index.attributes, ref.value)
         : Option.none();
       const fixedValue = Option.orElse(rawAttr(node, "fixed"), () =>
-        Option.flatMap(declared, (d) => rawAttr(d, "fixed")),
+        Option.flatMap(declared, (data) => rawAttr(data, "fixed")),
       );
       const defaultValue = Option.orElse(rawAttr(node, "default"), () =>
-        Option.flatMap(declared, (d) => rawAttr(d, "default")),
+        Option.flatMap(declared, (data) => rawAttr(data, "default")),
       );
       const out: AttributeUse = {
         ...base,
@@ -799,7 +827,10 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       ? Result.flatMap(qnameAttr(node, "ref"), (ref) =>
           Option.match(ref, {
             onSome: (name) => Result.succeed(Option.some(name)),
-            onNone: () => Result.map(localAttribute(node), (a) => Option.some(a.name)),
+            onNone: () =>
+              Result.map(localAttribute(node), (attributeDeclaration) =>
+                Option.some(attributeDeclaration.name),
+              ),
           }),
         )
       : Result.succeed(Option.none());
@@ -810,7 +841,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       onSome: (local) => {
         const qualified = Option.match(attr(node, "form"), {
           onNone: () => node.doc.attributeQualified,
-          onSome: (f) => f === "qualified",
+          onSome: (field) => field === "qualified",
         });
         return Result.map(simpleTypeRef(node, "type", anySimpleType), (type) => ({
           name: clark(qualified ? node.doc.tns : "", local),
@@ -836,8 +867,8 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
 
   /** The attribute uses, prohibitions and wildcard of a type or attribute group's children. */
   const readAttributes = (node: Node): Res<Attributes> =>
-    Arr.reduce(kids(node), noAttributes, (acc, k) =>
-      Result.flatMap(acc, (so) => addAttributes(so, k)),
+    Array.reduce(kids(node), noAttributes, (acc, key) =>
+      Result.flatMap(acc, (so) => addAttributes(so, key)),
     );
 
   const noAttributes: Res<Attributes> = Result.succeed({
@@ -846,29 +877,32 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
     wildcard: Option.none(),
   });
 
-  const addAttributes = (so: Attributes, k: Node): Res<Attributes> => {
-    if (isXs(k, "attribute"))
-      return Result.flatMap(readAttributeUse(k), (use) =>
-        Result.map(prohibitedName(k), (prohibited) => ({
+  const addAttributes = (so: Attributes, node: Node): Res<Attributes> => {
+    if (isXs(node, "attribute"))
+      return Result.flatMap(readAttributeUse(node), (use) =>
+        Result.map(prohibitedName(node), (prohibited) => ({
           ...so,
-          uses: Option.match(use, { onNone: () => so.uses, onSome: (u) => [...so.uses, u] }),
+          uses: Option.match(use, {
+            onNone: () => so.uses,
+            onSome: (attributeUse) => [...so.uses, attributeUse],
+          }),
           prohibited: [...so.prohibited, ...Option.toArray(prohibited)],
         })),
       );
-    if (isXs(k, "attributeGroup"))
-      return Result.map(attributeGroup(k), (g) => mergeAttributes(so, g));
-    if (isXs(k, "anyAttribute"))
+    if (isXs(node, "attributeGroup"))
+      return Result.map(attributeGroup(node), (group) => mergeAttributes(so, group));
+    if (isXs(node, "anyAttribute"))
       return Result.succeed({
         ...so,
-        wildcard: combineWildcards(so.wildcard, Option.some(wildcardOf(k)), intersect),
+        wildcard: combineWildcards(so.wildcard, Option.some(wildcardOf(node)), intersect),
       });
     return Result.succeed(so);
   };
 
-  const mergeAttributes = (a: Attributes, b: Attributes): Attributes => ({
-    uses: [...a.uses, ...b.uses],
-    prohibited: [...a.prohibited, ...b.prohibited],
-    wildcard: combineWildcards(a.wildcard, b.wildcard, intersect),
+  const mergeAttributes = (left: Attributes, right: Attributes): Attributes => ({
+    uses: [...left.uses, ...right.uses],
+    prohibited: [...left.prohibited, ...right.prohibited],
+    wildcard: combineWildcards(left.wildcard, right.wildcard, intersect),
   });
 
   const attributeGroup = (ref: Node): Res<Attributes> =>
@@ -889,8 +923,11 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
     base: ReadonlyArray<AttributeUse>,
     own: Attributes,
   ): ReadonlyArray<AttributeUse> => {
-    const replaced = tagSet(...Arr.map(own.uses, (u) => u.name), ...own.prohibited);
-    return [...Arr.filter(base, (u) => !isIn(replaced, u.name)), ...own.uses];
+    const replaced = tagSet(...Array.map(own.uses, (use) => use.name), ...own.prohibited);
+    return [
+      ...Array.filter(base, (attributeUse) => !isIn(replaced, attributeUse.name)),
+      ...own.uses,
+    ];
   };
 
   // ---------------------------------------------------------------------------
@@ -901,7 +938,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
   const ownParticle = (node: Node): Res<Option.Option<Particle>> =>
     Option.match(kid(node, "sequence", "choice", "all", "group"), {
       onNone: () => Result.succeed(Option.none()),
-      onSome: (k) => Result.map(particle(k), Option.some),
+      onSome: (key) => Result.map(particle(key), Option.some),
     });
 
   const readComplexType = (node: Node, key: string): Res<ComplexType> =>
@@ -920,6 +957,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       const mixed = flag(node, "mixed");
       const own = yield* readAttributes(node);
       const particle = yield* ownParticle(node);
+
       const def: ComplexType = {
         ...header,
         ...maybe("mixed", mixed ? true : undefined),
@@ -938,7 +976,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
     Result.gen(function* () {
       const [derivation, how, baseKey] = yield* derivationOf(node);
       const base = yield* complexBase(derivation, baseKey);
-      if (!P.isTagged(base.content, "Simple"))
+      if (!Predicate.isTagged(base.content, "Simple"))
         return yield* fail(
           node.doc,
           `the base ${baseKey} of a simple content type has no simple content`,
@@ -948,6 +986,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         how === "extension"
           ? base.content.type
           : yield* restrictedContent(derivation, base.content.type);
+
       const def: ComplexType = {
         ...header,
         ...inherit(baseKey, how, base, own),
@@ -985,7 +1024,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       const inline = kid(derivation, "simpleType");
       const base = Option.isSome(inline) ? yield* anonymousType(inline.value) : baseType;
       const facets = yield* facetsOf(derivation, base);
-      if (facetKeys.every((k) => facets[k] === undefined)) return base;
+      if (facetKeys.every((facetKey) => facets[facetKey] === undefined)) return base;
       const key = fresh("t");
       const def: SimpleType = {
         _tag: "SimpleType",
@@ -994,6 +1033,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         base,
         facets,
       };
+
       MutableHashMap.set(types, key, def);
       return key;
     });
@@ -1004,7 +1044,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       const base = yield* complexBase(derivation, baseKey);
       const mixed = Option.match(attr(node, "mixed"), {
         onNone: () => typeMixed,
-        onSome: (v) => v === "true" || v === "1",
+        onSome: (value) => value === "true" || value === "1",
       });
       const own = yield* readAttributes(derivation);
       const particle = yield* ownParticle(derivation);
@@ -1012,11 +1052,12 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         how === "restriction"
           ? contentOf(particle, mixed)
           : extendContent(base.content, particle, mixed);
-      if (how === "extension" && P.isTagged(base.content, "Simple"))
+      if (how === "extension" && Predicate.isTagged(base.content, "Simple"))
         return yield* fail(
           node.doc,
           `${header.name} extends the simple content of ${baseKey} with complex content`,
         );
+
       const def: ComplexType = {
         ...header,
         ...maybe("mixed", mixed ? true : undefined),
@@ -1031,24 +1072,24 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
   // ---------------------------------------------------------------------------
 
   const particle = (node: Node): Res<Particle> =>
-    Result.flatMap(occurs(node), (b): Res<Particle> => {
-      if (isXs(node, "element")) return elementParticle(node, b);
+    Result.flatMap(occurs(node), (other): Res<Particle> => {
+      if (isXs(node, "element")) return elementParticle(node, other);
       if (isXs(node, "any"))
-        return Result.succeed({ _tag: "Any", wildcard: wildcardOf(node), ...bounds(b) });
-      if (isXs(node, "group")) return groupParticle(node, b);
-      if (isXs(node, "sequence", "choice", "all")) return modelGroup(node, b);
+        return Result.succeed({ _tag: "Any", wildcard: wildcardOf(node), ...bounds(other) });
+      if (isXs(node, "group")) return groupParticle(node, other);
+      if (isXs(node, "sequence", "choice", "all")) return modelGroup(node, other);
       return fail(node.doc, `xs:${node.el.name.local} can't appear in a content model`);
     });
 
   const modelGroup = (
     node: Node,
-    b: { readonly min: number; readonly max: MaxOccurs },
+    other: { readonly min: number; readonly max: MaxOccurs },
   ): Res<Particle> =>
     Result.map(
       Result.all(
-        Arr.map(
-          Arr.filter(kids(node), (k) =>
-            isXs(k, "element", "any", "group", "sequence", "choice", "all"),
+        Array.map(
+          Array.filter(kids(node), (key) =>
+            isXs(key, "element", "any", "group", "sequence", "choice", "all"),
           ),
           particle,
         ),
@@ -1060,14 +1101,14 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
             : node.el.name.local === "choice"
               ? "Choice"
               : "All",
-        particles: Arr.filter(particles, (p) => p.max !== 0),
-        ...bounds(b),
+        particles: Array.filter(particles, (part) => part.max !== 0),
+        ...bounds(other),
       }),
     );
 
   const groupParticle = (
     ref: Node,
-    b: { readonly min: number; readonly max: MaxOccurs },
+    other: { readonly min: number; readonly max: MaxOccurs },
   ): Res<Particle> =>
     Result.gen(function* () {
       const name = yield* qnameAttr(ref, "ref");
@@ -1084,31 +1125,35 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       MutableHashSet.add(inlining, name.value);
       const inner = modelGroup(body.value, { min: 1, max: 1 });
       MutableHashSet.remove(inlining, name.value);
-      const p = yield* inner;
-      return P.isTagged(p, "Element") || P.isTagged(p, "Any") ? p : { ...p, ...bounds(b) };
+      const currentInner = yield* inner;
+
+      return Predicate.isTagged(currentInner, "Element") || Predicate.isTagged(currentInner, "Any")
+        ? currentInner
+        : { ...currentInner, ...bounds(other) };
     });
 
   const elementParticle = (
     node: Node,
-    b: { readonly min: number; readonly max: MaxOccurs },
+    other: { readonly min: number; readonly max: MaxOccurs },
   ): Res<Particle> =>
     Result.gen(function* () {
       const ref = yield* qnameAttr(node, "ref");
       if (Option.isSome(ref)) {
         yield* lookup("elements", node, ref.value);
-        return { _tag: "Element", element: ref.value, ...bounds(b) } as const;
+        return { _tag: "Element", element: ref.value, ...bounds(other) } as const;
       }
       const local = attr(node, "name");
       if (Option.isNone(local))
         return yield* fail(node.doc, "a local xs:element has neither a name nor a ref");
       const qualified = Option.match(attr(node, "form"), {
         onNone: () => node.doc.elementQualified,
-        onSome: (f) => f === "qualified",
+        onSome: (field) => field === "qualified",
       });
       const key = fresh("e");
       const decl = yield* declaration(node, clark(qualified ? node.doc.tns : "", local.value));
+
       MutableHashMap.set(elements, key, decl);
-      return { _tag: "Element", element: key, ...bounds(b) } as const;
+      return { _tag: "Element", element: key, ...bounds(other) } as const;
     });
 
   /** The type of a declaration: given by name or inline, the substitution group head's, or `anyType`. */
@@ -1122,6 +1167,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         const decl = yield* globalElement(node, head.value);
         return decl.type;
       }
+
       return anyType;
     });
 
@@ -1130,6 +1176,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       const head = yield* qnameAttr(node, "substitutionGroup");
       const type = yield* declaredType(node, head);
       const constraints = yield* constraintsOf(node);
+
       const blocked = Option.getOrUndefined(block(node));
       const decl: ElementDeclaration = {
         name,
@@ -1141,7 +1188,7 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
         ...maybe("default", Option.getOrUndefined(node.el.attributeNS(Option.none(), "default"))),
         ...maybe("substitutionGroup", Option.getOrUndefined(head)),
         ...maybe("block", blocked),
-        ...maybe("constraints", Arr.isReadonlyArrayEmpty(constraints) ? undefined : constraints),
+        ...maybe("constraints", Array.isReadonlyArrayEmpty(constraints) ? undefined : constraints),
       };
       return decl;
     });
@@ -1156,9 +1203,9 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
       MutableHashSet.add(compiling, name);
       const decl = declaration(node, name);
       MutableHashSet.remove(compiling, name);
-      return Result.map(decl, (d) => {
-        MutableHashMap.set(elements, name, d);
-        return d;
+      return Result.map(decl, (elementDeclaration) => {
+        MutableHashMap.set(elements, name, elementDeclaration);
+        return elementDeclaration;
       });
     });
   };
@@ -1172,19 +1219,20 @@ export const read = (documents: ReadonlyArray<SchemaDocument>): Res<Model> => {
     compile: (node: Node, name: string) => Res<A>,
   ): Res<void> =>
     Result.map(
-      Result.all(Arr.map(Arr.fromIterable(table), ([name, node]) => compile(node, name))),
+      Result.all(Array.map(Array.fromIterable(table), ([name, node]) => compile(node, name))),
       () => undefined,
     );
 
   return Result.gen(function* () {
-    yield* Result.all(Arr.map(documents, indexDocument));
+    yield* Result.all(Array.map(documents, indexDocument));
     yield* compileAll(index.types, typeDefinition);
     yield* compileAll(index.elements, globalElement);
     yield* compileAll(index.attributes, globalAttribute);
+
     const model: Model = {
-      elements: R.fromEntries(Arr.fromIterable(elements)),
-      types: R.fromEntries(Arr.fromIterable(types)),
-      attributes: R.fromEntries(Arr.fromIterable(attributes)),
+      elements: Record.fromEntries(Array.fromIterable(elements)),
+      types: Record.fromEntries(Array.fromIterable(types)),
+      attributes: Record.fromEntries(Array.fromIterable(attributes)),
     };
     return model;
   });

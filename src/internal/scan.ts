@@ -85,13 +85,13 @@ export const resetMarks = (marks: Array<number>): void => {
   marks.fill(-1);
 };
 
-/** Where needle `k` next occurs in `buf` at or after `from` (`buf.length` if nowhere). */
-const mark = (buf: string, ctx: Context, k: number, from: number): number => {
-  const at = ctx.marks[k] ?? -1;
+/** Where needle `position` next occurs in `buf` at or after `from` (`buf.length` if nowhere). */
+const mark = (buf: string, ctx: Context, position: number, from: number): number => {
+  const at = ctx.marks[position] ?? -1;
   if (at >= from) return at;
-  const found = buf.indexOf(NEEDLES[k] ?? "", from);
+  const found = buf.indexOf(NEEDLES[position] ?? "", from);
   const next = found === -1 ? buf.length : found;
-  ctx.marks[k] = next;
+  ctx.marks[position] = next;
   return next;
 };
 
@@ -158,15 +158,15 @@ const NAME = 2;
 const WS = 4;
 
 const classes = /*#__PURE__*/ (() => {
-  const t = new Uint8Array(128);
-  for (let c = 0; c < 128; c++) {
-    const ch = String.fromCharCode(c);
-    t[c] =
+  const bytes = new Uint8Array(128);
+  for (let code = 0; code < 128; code++) {
+    const ch = String.fromCharCode(code);
+    bytes[code] =
       (/[A-Za-z_:]/.test(ch) ? NAME_START | NAME : 0) |
       (/[0-9.-]/.test(ch) ? NAME : 0) |
       (" \t\n\f\r".includes(ch) ? WS : 0);
   }
-  return t;
+  return bytes;
 })();
 
 const LT = 60;
@@ -181,126 +181,127 @@ const APOS = 39;
 const BANG = 33;
 const QUESTION = 63;
 
-/** Is `c` (a char code) in the class? Non-ASCII is in none. */
-const is = (c: number, cls: number): boolean => c < 128 && ((classes[c] ?? 0) & cls) !== 0;
+/** Is `code` (a char code) in the class? Non-ASCII is in none. */
+const is = (code: number, cls: number): boolean => code < 128 && ((classes[code] ?? 0) & cls) !== 0;
 
 /**
  * XML whitespace as the grammars skip it (`" \t\n\f\r"`; `\r` never reaches
  * the buffer).
  */
-const isWs = (c: number): boolean => c < 128 && ((classes[c] ?? 0) & WS) !== 0;
+const isWs = (code: number): boolean => code < 128 && ((classes[code] ?? 0) & WS) !== 0;
 
 /** The value of a (hexadecimal) digit, or -1. */
-const digit = (c: number, hex: boolean): number =>
-  c >= 48 && c <= 57
-    ? c - 48
-    : hex && c >= 97 && c <= 102
-      ? c - 87
-      : hex && c >= 65 && c <= 70
-        ? c - 55
+const digit = (code: number, hex: boolean): number =>
+  code >= 48 && code <= 57
+    ? code - 48
+    : hex && code >= 97 && code <= 102
+      ? code - 87
+      : hex && code >= 65 && code <= 70
+        ? code - 55
         : -1;
 
-/** Is `c` an ASCII letter or digit (what the strict grammar reads as an entity name)? */
-const isAlnum = (c: number): boolean =>
-  (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+/** Is `code` an ASCII letter or digit (what the strict grammar reads as an entity name)? */
+const isAlnum = (code: number): boolean =>
+  (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
 /** Where the last reference {@link reference} decoded ends. */
 export interface Ref {
   end: number;
 }
 
-/** `&#…;` / `&#x…;` at `i`, to an XML `Char` (§4.1). */
-export const numericReference = (s: string, i: number, ref: Ref): string | undefined => {
-  const hex = s.charCodeAt(i + 2) === 120; /* x */
-  const digits = hex ? i + 3 : i + 2;
+/** `&#…;` / `&#x…;` at `index`, to an XML `Char` (§4.1). */
+export const numericReference = (state: string, index: number, ref: Ref): string | undefined => {
+  const hex = state.charCodeAt(index + 2) === 120; /* x */
+  const digits = hex ? index + 3 : index + 2;
   let cp = 0;
-  let j = digits;
-  for (; j < s.length; j++) {
-    const d = digit(s.charCodeAt(j), hex);
-    if (d === -1) break;
-    cp = cp * (hex ? 16 : 10) + d;
+  let currentDigits = digits;
+  for (; currentDigits < state.length; currentDigits++) {
+    const digitValue = digit(state.charCodeAt(currentDigits), hex);
+    if (digitValue === -1) break;
+    cp = cp * (hex ? 16 : 10) + digitValue;
     // Out of range whatever follows: the grammar reports it.
     if (cp > 0x10ffff) return undefined;
   }
-  if (j === digits || s.charCodeAt(j) !== 59 /* ; */ || !isXmlChar(cp)) return undefined;
-  ref.end = j + 1;
+  if (currentDigits === digits || state.charCodeAt(currentDigits) !== 59 /* ; */ || !isXmlChar(cp))
+    return undefined;
+  ref.end = currentDigits + 1;
   return String.fromCodePoint(cp);
 };
 
-/** `&name;` at `i`, from `entities`. */
+/** `&name;` at `index`, from `entities`. */
 export const namedReference = (
-  s: string,
-  i: number,
+  state: string,
+  index: number,
   entities: Record<string, string>,
   ref: Ref,
 ): string | undefined => {
-  let j = i + 1;
-  while (j < s.length && isAlnum(s.charCodeAt(j))) j++;
-  if (j === i + 1 || s.charCodeAt(j) !== 59 /* ; */) return undefined;
-  const name = s.slice(i + 1, j);
+  let sum = index + 1;
+  while (sum < state.length && isAlnum(state.charCodeAt(sum))) sum++;
+  if (sum === index + 1 || state.charCodeAt(sum) !== 59 /* ; */) return undefined;
+  const name = state.slice(index + 1, sum);
   if (!Object.prototype.hasOwnProperty.call(entities, name)) return undefined;
-  ref.end = j + 1;
+  ref.end = sum + 1;
   return entities[name];
 };
 
 /**
- * Decode the references in `s` the predefined way: `&name;` from `entities`
+ * Decode the references in `state` the predefined way: `&name;` from `entities`
  * (an ASCII-alphanumeric name, as the strict grammar reads it) and `&#…;` /
  * `&#x…;` to an XML `Char`. `undefined` for anything else (an unknown or
  * malformed reference), which the grammar then reports.
  */
-const decodeRefs = (s: string, entities: Record<string, string>): string | undefined => {
+const decodeRefs = (state: string, entities: Record<string, string>): string | undefined => {
   const ref: Ref = { end: 0 };
   let out = "";
   let last = 0;
-  for (let i = s.indexOf("&"); i !== -1; i = s.indexOf("&", last)) {
+  for (let index = state.indexOf("&"); index !== -1; index = state.indexOf("&", last)) {
     const decoded =
-      s.charCodeAt(i + 1) === 35 /* # */
-        ? numericReference(s, i, ref)
-        : namedReference(s, i, entities, ref);
+      state.charCodeAt(index + 1) === 35 /* # */
+        ? numericReference(state, index, ref)
+        : namedReference(state, index, entities, ref);
     if (decoded === undefined) return undefined;
-    out += s.slice(last, i) + decoded;
+    out += state.slice(last, index) + decoded;
     last = ref.end;
   }
-  return out + s.slice(last);
+  return out + state.slice(last);
 };
 
-/** The end of the name characters from `i`. */
-const skipName = (buf: string, i: number, end: number): number => {
-  let j = i;
-  while (j < end && is(buf.charCodeAt(j), NAME)) j++;
-  return j;
+/** The end of the name characters from `index`. */
+const skipName = (buf: string, index: number, end: number): number => {
+  let innerIndex = index;
+  while (innerIndex < end && is(buf.charCodeAt(innerIndex), NAME)) innerIndex++;
+  return innerIndex;
 };
 
-/** Can `c` start a name as the tag grammars read one (any non-ASCII character can)? */
-const startsName = (c: number): boolean => c >= 128 || is(c, NAME_START);
+/** Can `code` start a name as the tag grammars read one (any non-ASCII character can)? */
+const startsName = (code: number): boolean => code >= 128 || is(code, NAME_START);
 
-/** Does a `<` followed by `c` open markup: a name, `/`, `!` or `?`? */
-export const opensMarkup = (c: number): boolean =>
-  startsName(c) || c === SLASH || c === BANG || c === QUESTION;
+/** Does a `<` followed by `code` open markup: a name, `/`, `!` or `?`? */
+export const opensMarkup = (code: number): boolean =>
+  startsName(code) || code === SLASH || code === BANG || code === QUESTION;
 
 /**
- * The end of a name whose first character is at `i`, taking non-ASCII
+ * The end of a name whose first character is at `index`, taking non-ASCII
  * characters in too. With `check`, -1 when one of those makes it no XML
  * `Name` (§2.3), as the grammar would find (a start tag's and attribute's
  * names are checked; an end tag's is matched against its start tag's).
  */
-const wideName = (buf: string, i: number, end: number, check: boolean): number => {
-  let j = i + 1;
-  let wide = buf.charCodeAt(i) >= 128;
-  for (; j < end; j++) {
-    const c = buf.charCodeAt(j);
-    if (c >= 128) wide = true;
-    else if (!is(c, NAME)) break;
+const wideName = (buf: string, index: number, end: number, check: boolean): number => {
+  let sum = index + 1;
+  let wide = buf.charCodeAt(index) >= 128;
+  for (; sum < end; sum++) {
+    const code = buf.charCodeAt(sum);
+    if (code >= 128) wide = true;
+    else if (!is(code, NAME)) break;
   }
-  return wide && check && j < end && invalidNameAt(buf.slice(i, j)) !== -1 ? -1 : j;
+  return wide && check && sum < end && invalidNameAt(buf.slice(index, sum)) !== -1 ? -1 : sum;
 };
 
 /** The end of the whitespace from `i`. */
-const skipWs = (buf: string, i: number, end: number): number => {
-  let j = i;
-  while (j < end && isWs(buf.charCodeAt(j))) j++;
-  return j;
+const skipWs = (buf: string, index: number, end: number): number => {
+  let innerIndex = index;
+  while (innerIndex < end && isWs(buf.charCodeAt(innerIndex))) innerIndex++;
+  return innerIndex;
 };
 
 /**
@@ -369,17 +370,17 @@ const endTag = (buf: string, pos: number, partial: boolean, ctx: Context): ScanR
   if (pos + 2 >= end) return partial ? Incomplete : Fallback;
   if (!startsName(buf.charCodeAt(pos + 2))) return Fallback;
   const nameEnd = wideName(buf, pos + 2, end, false);
-  const i = skipWs(buf, nameEnd, end);
-  if (i >= end) return partial ? Incomplete : Fallback;
-  if (buf.charCodeAt(i) !== GT) return Fallback;
-  ctx.end = i + 1;
+  const index = skipWs(buf, nameEnd, end);
+  if (index >= end) return partial ? Incomplete : Fallback;
+  if (buf.charCodeAt(index) !== GT) return Fallback;
+  ctx.end = index + 1;
   const name = nameAt(buf, pos + 2, nameEnd, ctx);
   if (ctx.reuse) {
     const ev = ctx.reused.end;
     ev.name = name;
     return ev;
   }
-  return { name, span: spanOf(ctx, pos, i + 1), _tag: "EndElement" };
+  return { name, span: spanOf(ctx, pos, index + 1), _tag: "EndElement" };
 };
 
 // The other markup the scanner reads: comments, CDATA sections and
@@ -418,7 +419,7 @@ const declaration = (buf: string, pos: number, ctx: Context): ScanResult => {
 };
 
 /** XML's `S` (§2.3): unlike the tag grammars' whitespace, no form feed. */
-const isS = (c: number): boolean => c === 32 || c === TAB || c === LF || c === 13;
+const isS = (code: number): boolean => code === 32 || code === TAB || code === LF || code === 13;
 
 /**
  * Is the ASCII name `name` a `QName` (`NCName (':' NCName)?`), as the
@@ -473,27 +474,27 @@ const startTag = (buf: string, pos: number, partial: boolean, ctx: Context): Sca
   if (nameEnd === -1) return Fallback;
   if (nameEnd >= end) return partial ? Incomplete : Fallback;
   const name = nameAt(buf, pos + 1, nameEnd, ctx);
-  const i = readAttributes(buf, nameEnd, ctx);
-  if (i === GRAMMAR) return Fallback;
-  if (i === MORE) return partial ? Incomplete : Fallback;
-  return closeStart(buf, i, ctx, name, pos, partial);
+  const attributes = readAttributes(buf, nameEnd, ctx);
+  if (attributes === GRAMMAR) return Fallback;
+  if (attributes === MORE) return partial ? Incomplete : Fallback;
+  return closeStart(buf, attributes, ctx, name, pos, partial);
 };
 
-/** The end of a start tag at `i`: `>` or `/>`. */
+/** The end of a start tag at `index`: `>` or `/>`. */
 const closeStart = (
   buf: string,
-  i: number,
+  index: number,
   ctx: Context,
   name: ScannedName,
   pos: number,
   partial: boolean,
 ): ScanResult => {
-  const c = buf.charCodeAt(i);
-  const selfClosing = c === SLASH;
-  if (selfClosing && i + 1 >= buf.length) return partial ? Incomplete : Fallback;
+  const code = buf.charCodeAt(index);
+  const selfClosing = code === SLASH;
+  if (selfClosing && index + 1 >= buf.length) return partial ? Incomplete : Fallback;
   // A name character the table does not cover, or attributes run together.
-  if (selfClosing ? buf.charCodeAt(i + 1) !== GT : c !== GT) return Fallback;
-  const after = selfClosing ? i + 2 : i + 1;
+  if (selfClosing ? buf.charCodeAt(index + 1) !== GT : code !== GT) return Fallback;
+  const after = selfClosing ? index + 2 : index + 1;
   ctx.end = after;
   const count = ctx.count;
   const { reused } = ctx;
@@ -521,40 +522,40 @@ const closeStart = (
  */
 const readAttributes = (buf: string, from: number, ctx: Context): number => {
   const end = buf.length;
-  let i = from;
-  let k = 0;
+  let currentFrom = from;
+  let position = 0;
   ctx.count = 0;
   // Whitespace, then an attribute or the end of the tag.
-  while (i < end && isWs(buf.charCodeAt(i))) {
-    i = skipWs(buf, i + 1, end);
-    if (i >= end) return MORE;
-    const c = buf.charCodeAt(i);
-    if (c === GT || c === SLASH) break;
-    i = attributeAt(buf, i, ctx, k++);
-    if (i < 0) return i;
+  while (currentFrom < end && isWs(buf.charCodeAt(currentFrom))) {
+    currentFrom = skipWs(buf, currentFrom + 1, end);
+    if (currentFrom >= end) return MORE;
+    const code = buf.charCodeAt(currentFrom);
+    if (code === GT || code === SLASH) break;
+    currentFrom = attributeAt(buf, currentFrom, ctx, position++);
+    if (currentFrom < 0) return currentFrom;
   }
-  ctx.count = k;
-  return i >= end ? MORE : i;
+  ctx.count = position;
+  return currentFrom >= end ? MORE : currentFrom;
 };
 
 /**
  * `name = "value"` at `start` (the first character of the name), as the
- * tag's attribute `k`. Returns the index after it, or {@link MORE} or
+ * tag's attribute `position`. Returns the index after it, or {@link MORE} or
  * {@link GRAMMAR}.
  */
-const attributeAt = (buf: string, start: number, ctx: Context, k: number): number => {
+const attributeAt = (buf: string, start: number, ctx: Context, position: number): number => {
   const end = buf.length;
   if (!startsName(buf.charCodeAt(start))) return GRAMMAR;
   const nameEnd = wideName(buf, start, end, true);
   if (nameEnd === -1) return GRAMMAR;
-  let i = skipWs(buf, nameEnd, end);
-  if (i >= end) return MORE;
-  if (buf.charCodeAt(i) !== EQ) return GRAMMAR;
-  i = skipWs(buf, i + 1, end);
-  if (i >= end) return MORE;
-  const quote = buf.charCodeAt(i);
+  let index = skipWs(buf, nameEnd, end);
+  if (index >= end) return MORE;
+  if (buf.charCodeAt(index) !== EQ) return GRAMMAR;
+  index = skipWs(buf, index + 1, end);
+  if (index >= end) return MORE;
+  const quote = buf.charCodeAt(index);
   if (quote !== QUOT && quote !== APOS) return GRAMMAR;
-  const from = i + 1;
+  const from = index + 1;
   const scanned = valueEnd(buf, from, quote);
   if (scanned < 0) return MORE;
   const close = Math.floor(scanned / 8);
@@ -564,14 +565,14 @@ const attributeAt = (buf: string, start: number, ctx: Context, k: number): numbe
   const name = nameAt(buf, start, nameEnd, ctx);
   if (ctx.reuse) {
     const reused = ctx.reused.attributes;
-    const a = reused[k];
-    if (a === undefined) reused[k] = { name, value, span: NO_SPAN };
+    const reusedEntry = reused[position];
+    if (reusedEntry === undefined) reused[position] = { name, value, span: NO_SPAN };
     else {
-      a.name = name;
-      a.value = value;
+      reusedEntry.name = name;
+      reusedEntry.value = value;
     }
   } else {
-    ctx.reused.pending[k] = { name, value, span: spanOf(ctx, start, close + 1) };
+    ctx.reused.pending[position] = { name, value, span: spanOf(ctx, start, close + 1) };
   }
   return close + 1;
 };
@@ -585,17 +586,17 @@ const attributeAt = (buf: string, start: number, ctx: Context, k: number): numbe
 const valueEnd = (buf: string, from: number, quote: number): number => {
   const end = buf.length;
   let flags = 0;
-  for (let i = from; i < end; i++) {
-    const c = buf.charCodeAt(i);
-    if (c === quote) return i * 8 + flags;
-    if (c < EQ) flags |= valueFlag(c);
+  for (let index = from; index < end; index++) {
+    const code = buf.charCodeAt(index);
+    if (code === quote) return index * 8 + flags;
+    if (code < EQ) flags |= valueFlag(code);
   }
   return -1;
 };
 
 /** The flag a character below `=` sets in an attribute value, if any. */
-const valueFlag = (c: number): number =>
-  c === LT ? HAS_LT : c === AMP ? HAS_REF : c === TAB || c === LF ? HAS_SPACE : 0;
+const valueFlag = (code: number): number =>
+  code === LT ? HAS_LT : code === AMP ? HAS_REF : code === TAB || code === LF ? HAS_SPACE : 0;
 
 /** What an attribute value has in it (see {@link attributeAt}). */
 const HAS_LT = 1;

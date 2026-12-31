@@ -15,11 +15,14 @@ const run = (query: string) => Effect.exit(XQuery.evaluate(query));
 const strings = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isSuccess(exit), query);
-    return exit.value.map((i) => (XQuery.isAtomic(i) ? XQuery.atomicString(i) : i._tag));
+    return exit.value.map((item) =>
+      XQuery.isAtomic(item) ? XQuery.atomicString(item) : item._tag,
+    );
   });
 
-const quote = (s: string): string => `"${s.replaceAll('"', '""')}"`;
+const quote = (text: string): string => `"${text.replaceAll('"', '""')}"`;
 
 // RFC 3986 §5.4.1 normal examples and §5.4.2 abnormal examples.
 const examples: ReadonlyArray<readonly [string, string]> = [

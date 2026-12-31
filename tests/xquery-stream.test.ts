@@ -2,7 +2,7 @@ import * as Option from "effect/Option";
 import { describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
@@ -12,18 +12,18 @@ import { at, failure, success } from "./support/narrow.ts";
 
 const isXQueryError = Schema.is(XQuery.XQueryError);
 
-const X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const namespaces = { x: X };
+const text = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const namespaces = { x: text };
 
 const sheet =
   `<?xml version="1.0"?>` +
-  `<worksheet xmlns="${X}" xmlns:r="urn:r" xml:lang="en"><sheetData>` +
+  `<worksheet xmlns="${text}" xmlns:r="urn:r" xml:lang="en"><sheetData>` +
   Array.from(
     { length: 6 },
-    (_, i) =>
-      `<row r="${i + 1}"${i % 2 ? ' hidden="1"' : ""}>` +
-      `<c r="A${i + 1}" t="s"><v>${i}</v></c><c r="B${i + 1}"><v>${i * 1.5}</v></c>` +
-      `<!-- row ${i + 1} --><?pi ${i}?></row>`,
+    (_, index) =>
+      `<row r="${index + 1}"${index % 2 ? ' hidden="1"' : ""}>` +
+      `<c r="A${index + 1}" t="s"><v>${index}</v></c><c r="B${index + 1}"><v>${index * 1.5}</v></c>` +
+      `<!-- row ${index + 1} --><?pi ${index}?></row>`,
   ).join("") +
   `</sheetData></worksheet>`;
 
@@ -37,13 +37,16 @@ const canonical = (item: XQuery.Item) =>
     const out = yield* XQuery.evaluate("serialize($x, map { 'method': 'adaptive' })", {
       variables: { x: item },
     });
-    const [s] = out;
-    return kind + (s !== undefined && XQuery.isAtomic(s) ? XQuery.atomicString(s) : "?");
+
+    const [state] = out;
+    return (
+      kind + (state !== undefined && XQuery.isAtomic(state) ? XQuery.atomicString(state) : "?")
+    );
   });
 
 /** The `err:` local name of an error from a stream, which must be an `XQueryError`. */
 const codeOf = (error: { readonly _tag: string }): string =>
-  P.isTagged(error, "XQueryError") && isXQueryError(error)
+  Predicate.isTagged(error, "XQueryError") && isXQueryError(error)
     ? error.code.local
     : "not an XQueryError";
 
@@ -82,6 +85,7 @@ const expectSame = (doc: string, query: string, options: XQuery.StreamOptions = 
         ),
       { concurrency: 1, discard: true },
     );
+
     return expected;
   });
 
@@ -113,7 +117,7 @@ describe("XQuery.stream", () => {
     "//x:row[@hidden][2]/@r",
     "//x:row[x:c/x:v = '3']",
     "//x:row[x:c][@r mod 2 = 0]/@r",
-    "//*:row[local-name() = 'row' and namespace-uri() = '" + X + "']/@r",
+    "//*:row[local-name() = 'row' and namespace-uri() = '" + text + "']/@r",
     "//element(x:row)/x:c/x:v",
     "//x:sheetData/descendant::x:c/@r",
     "//x:row/self::x:row/@r",
@@ -157,7 +161,7 @@ describe("XQuery.stream", () => {
             return [
               ...chain(parent),
               Option.getOrElse(
-                Option.map(parent.name, (n) => n.local),
+                Option.map(parent.name, (qName) => qName.local),
                 () => "",
               ),
             ];
@@ -196,7 +200,7 @@ describe("XQuery.stream", () => {
       const xpath = success(XQuery.XPath.compile("//x:row[@r > 4]/@r", { namespaces }));
       const viaXPath = yield* streamed([sheet], xpath);
       expect(viaXPath).toEqual(yield* viaDom(sheet, "//x:row[@r > 4]/@r", withNs));
-      const prolog = `declare namespace x = "${X}";
+      const prolog = `declare namespace x = "${text}";
       declare variable $twice := 2;
       declare function local:f($row) { $row/@r * $twice };
       //x:row ! local:f(.)`;
@@ -275,8 +279,8 @@ describe("XQuery.stream", () => {
 
   it.effect("a query that isn't streamable fails the stream", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(streamed([sheet], "//x:row[last()]", withNs));
-      expect(codeOf(failure(r))).toBe("NotStreamable");
+      const result = yield* Effect.result(streamed([sheet], "//x:row[last()]", withNs));
+      expect(codeOf(failure(result))).toBe("NotStreamable");
       const syntax = yield* Effect.result(streamed([sheet], "//x:row["));
       expect(codeOf(failure(syntax))).toBe("XPST0003");
     }),
@@ -285,30 +289,30 @@ describe("XQuery.stream", () => {
   it.effect("dynamic errors fail the stream after the items before them", () =>
     Effect.gen(function* () {
       const seen: Array<string> = [];
-      const r = yield* Effect.result(
+      const result = yield* Effect.result(
         Stream.make(`<a><b n="1"/><b n="2"/><b n="x"/><b n="3"/></a>`).pipe(
           Sax.tokenize(),
           XQuery.stream("//b ! xs:integer(@n)"),
           Stream.runForEach((item) =>
-            Effect.flatMap(canonical(item), (s) => Effect.sync(() => seen.push(s))),
+            Effect.flatMap(canonical(item), (state) => Effect.sync(() => seen.push(state))),
           ),
         ),
       );
-      expect(codeOf(failure(r))).toBe("FORG0001");
+      expect(codeOf(failure(result))).toBe("FORG0001");
       expect(seen).toEqual(["1", "2"]);
     }),
   );
 
   it.effect("errors in selection predicates fail the stream", () =>
     Effect.gen(function* () {
-      const r = yield* Effect.result(
+      const result = yield* Effect.result(
         Stream.make(`<a><b n="1"/><b n="x"/></a>`).pipe(
           Sax.tokenize(),
           XQuery.stream("//b[xs:integer(@n) > 0]/@n"),
           Stream.runCollect,
         ),
       );
-      expect(codeOf(failure(r))).toBe("FORG0001");
+      expect(codeOf(failure(result))).toBe("FORG0001");
     }),
   );
 
@@ -323,14 +327,14 @@ describe("XQuery.stream", () => {
   it.effect("a large sheet streams through", () =>
     Effect.gen(function* () {
       const rows = 20_000;
-      const big = `<sheet>${Array.from({ length: rows }, (_, i) => `<row r="${i}"><v>${i}</v></row>`).join("")}</sheet>`;
+      const big = `<sheet>${Array.from({ length: rows }, (_, index) => `<row r="${index}"><v>${index}</v></row>`).join("")}</sheet>`;
       let total = 0n;
       yield* Stream.make(big).pipe(
         Sax.tokenize(),
         XQuery.stream("//row ! xs:integer(v)"),
         Stream.runForEach((item) =>
           Effect.sync(() => {
-            if (XQuery.isAtomic(item) && P.isBigInt(item.value)) total += item.value;
+            if (XQuery.isAtomic(item) && Predicate.isBigInt(item.value)) total += item.value;
           }),
         ),
       );

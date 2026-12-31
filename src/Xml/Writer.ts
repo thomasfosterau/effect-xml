@@ -25,19 +25,19 @@
  * {@link serialize} does the same for a DOM node or document, declaring the
  * namespaces the tree uses on its root.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Iterable from "effect/Iterable";
 import * as Match from "effect/Match";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import { isValidNCName, Namespaces, QName } from "../Name.ts";
 import { invalidNameAt } from "../internal/names.ts";
 import { quote } from "../internal/quote.ts";
@@ -76,7 +76,8 @@ export type WriterEvent =
   | { readonly _tag: "Comment"; readonly data: string }
   | { readonly _tag: "ProcessingInstruction"; readonly target: string; readonly data: string };
 
-const toQName = (name: string | QName): QName => (P.isString(name) ? QName.fromRaw(name) : name);
+const toQName = (name: string | QName): QName =>
+  Predicate.isString(name) ? QName.fromRaw(name) : name;
 
 /**
  * A start tag.
@@ -143,23 +144,25 @@ const WriterEvent = Data.taggedEnum<WriterEvent>();
 const matchWriterEvent = WriterEvent.$match;
 const isStartEvent = WriterEvent.$is("StartElement");
 
-const isElement = (node: XmlNode): node is XmlElement => P.isTagged(node, "XmlElement");
+const isElement = (node: XmlNode): node is XmlElement => Predicate.isTagged(node, "XmlElement");
 
 /** The event a node starts with (an element's start tag; all of a leaf). */
 const eventOf = (node: XmlNode): WriterEvent =>
   Match.valueTags(node, {
-    XmlElement: (e): WriterEvent => ({
+    XmlElement: (xmlElement): WriterEvent => ({
       _tag: "StartElement",
-      name: e.name,
-      attributes: e.attributes,
+      name: xmlElement.name,
+      attributes: xmlElement.attributes,
       // Whitespace-only text is layout, which pretty-printing replaces.
-      inline: e.children.some(
-        (c) => P.isTagged(c, "XmlCData") || (P.isTagged(c, "XmlText") && /[^ \t\r\n]/.test(c.data)),
+      inline: xmlElement.children.some(
+        (child) =>
+          Predicate.isTagged(child, "XmlCData") ||
+          (Predicate.isTagged(child, "XmlText") && /[^ \t\r\n]/.test(child.data)),
       ),
     }),
-    XmlText: (t): WriterEvent => ({ _tag: "Text", data: t.data }),
-    XmlCData: (t): WriterEvent => ({ _tag: "CData", data: t.data }),
-    XmlComment: (c): WriterEvent => ({ _tag: "Comment", data: c.data }),
+    XmlText: (xmlText): WriterEvent => ({ _tag: "Text", data: xmlText.data }),
+    XmlCData: (xmlCData): WriterEvent => ({ _tag: "CData", data: xmlCData.data }),
+    XmlComment: (xmlComment): WriterEvent => ({ _tag: "Comment", data: xmlComment.data }),
     XmlProcessingInstruction: (pi): WriterEvent => ({
       _tag: "ProcessingInstruction",
       target: pi.target,
@@ -176,8 +179,8 @@ const eventOf = (node: XmlNode): WriterEvent =>
  */
 export function* events(node: XmlNode | XmlDocument): Generator<WriterEvent> {
   yield* Iterable.map(
-    preorder(isXmlDocument(node) ? node.children : [node], (n) =>
-      isElement(n) ? n.children : undefined,
+    preorder(isXmlDocument(node) ? node.children : [node], (value) =>
+      isElement(value) ? value.children : undefined,
     ),
     (step) => (isEnter(step) ? eventOf(step.node) : end),
   );
@@ -258,30 +261,30 @@ export interface WriterOptions {
 const INVALID = /[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
 const INVALID_ALL = /[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
 
-const escapeTextChars = (s: string): string =>
-  s.replace(/[&<>\r]/g, (c) =>
-    c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&#xD;",
+const escapeTextChars = (state: string): string =>
+  state.replace(/[&<>\r]/g, (character) =>
+    character === "&" ? "&amp;" : character === "<" ? "&lt;" : character === ">" ? "&gt;" : "&#xD;",
   );
 
-const escapeAttributeChars = (s: string): string =>
-  s.replace(/[&<>"\t\n\r]/g, (c) =>
-    c === "&"
+const escapeAttributeChars = (state: string): string =>
+  state.replace(/[&<>"\t\n\r]/g, (character) =>
+    character === "&"
       ? "&amp;"
-      : c === "<"
+      : character === "<"
         ? "&lt;"
-        : c === ">"
+        : character === ">"
           ? "&gt;"
-          : c === '"'
+          : character === '"'
             ? "&quot;"
-            : c === "\t"
+            : character === "\t"
               ? "&#x9;"
-              : c === "\n"
+              : character === "\n"
                 ? "&#xA;"
                 : "&#xD;",
   );
 
 /** Namespace bindings: prefix (`""` for the default namespace) to URI, in declaration order. */
-type Bindings = R.ReadonlyRecord<string, string>;
+type Bindings = Record.ReadonlyRecord<string, string>;
 
 // -----------------------------------------------------------------------------
 // The writer
@@ -317,8 +320,10 @@ export class XmlWriter {
 
   constructor(options: WriterOptions = {}) {
     this.options = options;
-    const i = options.indent;
-    this.indent = Option.map(Option.fromUndefinedOr(i), (n) => (P.isNumber(n) ? " ".repeat(n) : n));
+    const indent = options.indent;
+    this.indent = Option.map(Option.fromUndefinedOr(indent), (node) =>
+      Predicate.isNumber(node) ? " ".repeat(node) : node,
+    );
     this.invalid = options.invalid ?? "fail";
   }
 
@@ -329,23 +334,23 @@ export class XmlWriter {
   // --- content ---------------------------------------------------------------
 
   /** Encode, strip or replace characters XML forbids; a `SerializationError` when the policy is to fail. */
-  private chars(s: string, what: string): string | SerializationError {
-    if (!INVALID.test(s)) return s;
+  private chars(state: string, what: string): string | SerializationError {
+    if (!INVALID.test(state)) return state;
     // A holder, not a `let`: the replacer sets it, and control-flow analysis
     // can't see an assignment made inside a callback, so it would keep a
     // `let` narrowed to its first value.
     const first: FirstInvalid = { failed: Option.none() };
     const escape = this.options.escape;
-    const out = s.replace(INVALID_ALL, (c) => {
+    const out = state.replace(INVALID_ALL, (character) => {
       // `c` is one matched character, so it has a code point.
-      const cp = c.codePointAt(0) ?? 0;
+      const cp = character.codePointAt(0) ?? 0;
       const escaped = escape === undefined ? Option.none() : escape(cp);
       if (Option.isSome(escaped)) return escaped.value;
       if (this.invalid === "strip") return "";
       if (this.invalid === "replace") return "�";
       if (Option.isNone(first.failed))
         first.failed = Option.some(`U+${cp.toString(16).toUpperCase().padStart(4, "0")}`);
-      return c;
+      return character;
     });
     return Option.match(first.failed, {
       onNone: () => out,
@@ -357,20 +362,20 @@ export class XmlWriter {
   }
 
   private text(data: string, attribute: boolean): string | SerializationError {
-    const s = this.chars(data, attribute ? "an attribute value" : "text");
-    if (!P.isString(s)) return s;
-    return attribute ? escapeAttributeChars(s) : escapeTextChars(s);
+    const charsResult = this.chars(data, attribute ? "an attribute value" : "text");
+    if (!Predicate.isString(charsResult)) return charsResult;
+    return attribute ? escapeAttributeChars(charsResult) : escapeTextChars(charsResult);
   }
 
   /** Content that can't be escaped (comments, PIs): fail, or patch it up. */
   private unescapable(
-    s: string,
+    state: string,
     what: string,
     bad: RegExp,
     fix: (s: string) => string,
   ): string | SerializationError {
-    const chars = this.chars(s, what);
-    if (!P.isString(chars)) return chars;
+    const chars = this.chars(state, what);
+    if (!Predicate.isString(chars)) return chars;
     if (!bad.test(chars)) return chars;
     if (this.invalid === "fail")
       return new SerializationError({
@@ -411,13 +416,13 @@ export class XmlWriter {
   /** The XML declaration, before anything else. */
   private prolog(): string {
     if (this.started) return "";
-    const d = this.options.declaration;
-    if (d === undefined || d === false) return "";
+    const declaration = this.options.declaration;
+    if (declaration === undefined || declaration === false) return "";
     this.started = true;
     const encoding = this.options.encoding === "utf-16" ? "UTF-16" : "UTF-8";
     const standalone =
-      P.isObjectOrArray(d) && d.standalone !== undefined
-        ? ` standalone="${d.standalone ? "yes" : "no"}"`
+      Predicate.isObjectOrArray(declaration) && declaration.standalone !== undefined
+        ? ` standalone="${declaration.standalone ? "yes" : "no"}"`
         : "";
     return `<?xml version="1.0" encoding="${encoding}"${standalone}?>`;
   }
@@ -429,10 +434,10 @@ export class XmlWriter {
    * a name is never repaired: the `invalid` policy only applies to characters
    * inside content.
    */
-  private validName(s: string, what: string): string | SerializationError {
-    return invalidNameAt(s) === -1
-      ? s
-      : new SerializationError({ reason: `${what} ${quote(s)} is not a valid XML name` });
+  private validName(state: string, what: string): string | SerializationError {
+    return invalidNameAt(state) === -1
+      ? state
+      : new SerializationError({ reason: `${what} ${quote(state)} is not a valid XML name` });
   }
 
   /** Pick prefixes for an element and its attributes, adding the declarations needed. */
@@ -455,14 +460,14 @@ export class XmlWriter {
             reason: `the namespace prefix ${quote(prefix)} is not a valid XML NCName`,
           }),
         );
-      if (Option.getOrUndefined(R.get(scope, prefix)) === uri) return;
-      decls = R.set(decls, prefix, uri);
-      scope = R.set(scope, prefix, uri);
+      if (Option.getOrUndefined(Record.get(scope, prefix)) === uri) return;
+      decls = Record.set(decls, prefix, uri);
+      scope = Record.set(scope, prefix, uri);
     };
     // The first prefix (in declaration order) bound to `uri`.
     const prefixFor = (uri: string): Option.Option<string> =>
-      Arr.findFirst(R.toEntries(scope), ([p, u]) =>
-        u === uri && p !== "" ? Option.some(p) : Option.none(),
+      Array.findFirst(Record.toEntries(scope), ([path, url]) =>
+        url === uri && path !== "" ? Option.some(path) : Option.none(),
       );
     /** The prefix the element's own name uses: rebinding it would change the element's namespace. */
     let elementPrefix: Option.Option<string> = Option.none();
@@ -470,43 +475,48 @@ export class XmlWriter {
     const fresh = (preferred: Option.Option<string>, uri: string): string => {
       const candidates = [
         ...Option.toArray(preferred),
-        ...Arr.filterMap(R.toEntries(this.options.prefixes ?? {}), ([p, u]) =>
-          u === uri ? Result.succeed(p) : Result.failVoid,
+        ...Array.filterMap(Record.toEntries(this.options.prefixes ?? {}), ([path, url]) =>
+          url === uri ? Result.succeed(path) : Result.failVoid,
         ),
       ];
-      const usable = Arr.findFirst(
+      const usable = Array.findFirst(
         candidates,
-        (p) =>
-          p !== "" &&
-          p !== "xml" &&
-          p !== "xmlns" &&
-          !Option.contains(elementPrefix, p) &&
+        (candidate) =>
+          candidate !== "" &&
+          candidate !== "xml" &&
+          candidate !== "xmlns" &&
+          !Option.contains(elementPrefix, candidate) &&
           // A prefix this element already declared for something else is taken.
-          !(R.has(decls, p) && Option.getOrUndefined(R.get(decls, p)) !== uri),
+          !(
+            Record.has(decls, candidate) &&
+            Option.getOrUndefined(Record.get(decls, candidate)) !== uri
+          ),
       );
       if (Option.isSome(usable)) return usable.value;
       // One of the first `size + 1` is free: there are only `size` bindings.
       return Option.getOrElse(
-        Arr.findFirst(Arr.range(0, R.size(scope)), (i) => !R.has(scope, `ns${i}`)).pipe(
-          Option.map((i) => `ns${i}`),
-        ),
-        () => `ns${R.size(scope)}`,
+        Array.findFirst(
+          Array.range(0, Record.size(scope)),
+          (index) => !Record.has(scope, `ns${index}`),
+        ).pipe(Option.map((index) => `ns${index}`)),
+        () => `ns${Record.size(scope)}`,
       );
     };
 
     // Declarations the input asks for (xmlns attributes), and the preferred
     // prefixes on the root element.
-    const attributes = ev.attributes.filter((a) => {
+    const attributes = ev.attributes.filter((attribute) => {
       const isDeclaration =
-        Option.contains(a.name.namespace, Namespaces.xmlns) ||
-        a.name.qualified === "xmlns" ||
-        Option.contains(a.name.prefix, "xmlns");
-      if (isDeclaration) declare(a.name.qualified === "xmlns" ? "" : a.name.local, a.value);
+        Option.contains(attribute.name.namespace, Namespaces.xmlns) ||
+        attribute.name.qualified === "xmlns" ||
+        Option.contains(attribute.name.prefix, "xmlns");
+      if (isDeclaration)
+        declare(attribute.name.qualified === "xmlns" ? "" : attribute.name.local, attribute.value);
       return !isDeclaration;
     });
-    if (Arr.isReadonlyArrayEmpty(this.stack)) {
-      Arr.sort(R.toEntries(this.options.prefixes ?? {}), byKey).forEach(([p, uri]) =>
-        declare(p, uri),
+    if (Array.isReadonlyArrayEmpty(this.stack)) {
+      Array.sort(Record.toEntries(this.options.prefixes ?? {}), byKey).forEach(([path, uri]) =>
+        declare(path, uri),
       );
     }
 
@@ -517,31 +527,31 @@ export class XmlWriter {
     if (Option.isNone(namespace)) {
       if (Option.isSome(name.prefix)) element = name.qualified; // an unresolved name: as written
       else {
-        if (Option.getOrUndefined(R.get(scope, "")) !== "") declare("", "");
+        if (Option.getOrUndefined(Record.get(scope, "")) !== "") declare("", "");
         element = name.local;
       }
     } else if (namespace.value === Namespaces.xml) {
       element = `xml:${name.local}`;
     } else if (
       Option.isSome(name.prefix) &&
-      Option.getOrUndefined(R.get(scope, name.prefix.value)) === namespace.value
+      Option.getOrUndefined(Record.get(scope, name.prefix.value)) === namespace.value
     ) {
       element = name.qualified;
     } else if (
       Option.isNone(name.prefix) &&
-      Option.getOrUndefined(R.get(scope, "")) === namespace.value
+      Option.getOrUndefined(Record.get(scope, "")) === namespace.value
     ) {
       element = name.local;
     } else {
       const existing = prefixFor(namespace.value);
       if (Option.isSome(existing)) element = `${existing.value}:${name.local}`;
-      else if (Option.isNone(name.prefix) && !R.has(decls, "")) {
+      else if (Option.isNone(name.prefix) && !Record.has(decls, "")) {
         declare("", namespace.value);
         element = name.local;
       } else {
-        const p = fresh(name.prefix, namespace.value);
-        declare(p, namespace.value);
-        element = `${p}:${name.local}`;
+        const freshText = fresh(name.prefix, namespace.value);
+        declare(freshText, namespace.value);
+        element = `${freshText}:${name.local}`;
       }
     }
     const colon = element.indexOf(":");
@@ -549,32 +559,32 @@ export class XmlWriter {
 
     // Attributes: unprefixed ones are in no namespace; others need a prefix.
     const sorted = this.options.sortAttributes
-      ? Arr.sort(attributes, byNamespaceThenLocal)
+      ? Array.sort(attributes, byNamespaceThenLocal)
       : attributes;
     const out: Array<readonly [string, string]> = [];
     const seen = MutableHashSet.empty<string>();
     let duplicate: Option.Option<SerializationError> = Option.none();
-    sorted.every((a) => {
-      const n = a.name;
-      const ns = n.namespace;
+    sorted.every((xmlAttribute) => {
+      const qName = xmlAttribute.name;
+      const ns = qName.namespace;
       let qualified: string;
-      if (Option.isNone(ns)) qualified = n.qualified;
-      else if (ns.value === Namespaces.xml) qualified = `xml:${n.local}`;
+      if (Option.isNone(ns)) qualified = qName.qualified;
+      else if (ns.value === Namespaces.xml) qualified = `xml:${qName.local}`;
       else if (
-        Option.isSome(n.prefix) &&
-        Option.getOrUndefined(R.get(scope, n.prefix.value)) === ns.value
+        Option.isSome(qName.prefix) &&
+        Option.getOrUndefined(Record.get(scope, qName.prefix.value)) === ns.value
       )
-        qualified = n.qualified;
+        qualified = qName.qualified;
       else {
         const existing = prefixFor(ns.value);
-        if (Option.isSome(existing)) qualified = `${existing.value}:${n.local}`;
+        if (Option.isSome(existing)) qualified = `${existing.value}:${qName.local}`;
         else {
-          const p = fresh(n.prefix, ns.value);
-          declare(p, ns.value);
-          qualified = `${p}:${n.local}`;
+          const freshText = fresh(qName.prefix, ns.value);
+          declare(freshText, ns.value);
+          qualified = `${freshText}:${qName.local}`;
         }
       }
-      const key = Option.isNone(ns) ? qualified : `{${ns.value}}${n.local}`;
+      const key = Option.isNone(ns) ? qualified : `{${ns.value}}${qName.local}`;
       if (MutableHashSet.has(seen, key)) {
         if (this.invalid === "fail")
           duplicate = Option.some(
@@ -583,7 +593,7 @@ export class XmlWriter {
         return Option.isNone(duplicate);
       }
       MutableHashSet.add(seen, key);
-      out.push([qualified, a.value]);
+      out.push([qualified, xmlAttribute.value]);
       return true;
     });
     if (Option.isSome(prefixError)) return prefixError.value;
@@ -614,20 +624,22 @@ export class XmlWriter {
     attributes: ReadonlyArray<XmlAttribute>,
   ): string | SerializationError {
     const seen = MutableHashSet.empty<string>();
-    return Arr.reduce(attributes, "", (out: string | SerializationError, a) => {
-      if (!P.isString(out)) return out;
-      const name = this.validName(a.name.qualified, "the attribute name");
-      if (!P.isString(name)) return name;
-      if (MutableHashSet.has(seen, a.name.qualified)) {
+    return Array.reduce(attributes, "", (out: string | SerializationError, attribute) => {
+      if (!Predicate.isString(out)) return out;
+      const name = this.validName(attribute.name.qualified, "the attribute name");
+      if (!Predicate.isString(name)) return name;
+      if (MutableHashSet.has(seen, attribute.name.qualified)) {
         return this.invalid === "fail"
           ? new SerializationError({
-              reason: `<${element}> has two ${a.name.qualified} attributes`,
+              reason: `<${element}> has two ${attribute.name.qualified} attributes`,
             })
           : out;
       }
-      MutableHashSet.add(seen, a.name.qualified);
-      const v = this.text(a.value, true);
-      return P.isString(v) ? `${out} ${a.name.qualified}="${v}"` : v;
+      MutableHashSet.add(seen, attribute.name.qualified);
+      const textResult = this.text(attribute.value, true);
+      return Predicate.isString(textResult)
+        ? `${out} ${attribute.name.qualified}="${textResult}"`
+        : textResult;
     });
   }
 
@@ -636,16 +648,23 @@ export class XmlWriter {
     readonly attributes: ReadonlyArray<readonly [string, string]>;
     readonly decls: Bindings;
   }): string | SerializationError {
-    const xmlns = Arr.sort(R.toEntries(names.decls), byKey)
-      .map(([p, uri]) => ` ${p === "" ? "xmlns" : `xmlns:${p}`}="${escapeAttributeChars(uri)}"`)
+    const xmlns = Array.sort(Record.toEntries(names.decls), byKey)
+      .map(
+        ([path, uri]) =>
+          ` ${path === "" ? "xmlns" : `xmlns:${path}`}="${escapeAttributeChars(uri)}"`,
+      )
       .join("");
-    return Arr.reduce(names.attributes, xmlns, (out: string | SerializationError, [q, value]) => {
-      if (!P.isString(out)) return out;
-      const name = this.validName(q, "the attribute name");
-      if (!P.isString(name)) return name;
-      const v = this.text(value, true);
-      return P.isString(v) ? `${out} ${q}="${v}"` : v;
-    });
+    return Array.reduce(
+      names.attributes,
+      xmlns,
+      (out: string | SerializationError, [query, value]) => {
+        if (!Predicate.isString(out)) return out;
+        const name = this.validName(query, "the attribute name");
+        if (!Predicate.isString(name)) return name;
+        const textResult = this.text(value, true);
+        return Predicate.isString(textResult) ? `${out} ${query}="${textResult}"` : textResult;
+      },
+    );
   }
 
   private startElement(
@@ -667,13 +686,13 @@ export class XmlWriter {
       attrs = this.attributesManaged(names);
     }
     const elementName = this.validName(element, "the element name");
-    if (!P.isString(elementName)) return elementName;
-    if (!P.isString(attrs)) return attrs;
+    if (!Predicate.isString(elementName)) return elementName;
+    if (!Predicate.isString(attrs)) return attrs;
     const space = ev.attributes.find(
-      (a) =>
-        a.name.local === "space" &&
-        (Option.contains(a.name.namespace, Namespaces.xml) ||
-          Option.contains(a.name.prefix, "xml")),
+      (attribute) =>
+        attribute.name.local === "space" &&
+        (Option.contains(attribute.name.namespace, Namespaces.xml) ||
+          Option.contains(attribute.name.prefix, "xml")),
     )?.value;
     const parent = this.stack.at(-1);
     const preserve =
@@ -697,7 +716,7 @@ export class XmlWriter {
       const name = this.pendingStart.value;
       this.pendingStart = Option.none();
       const sc = this.options.selfClose ?? true;
-      return (P.isFunction(sc) ? sc(name) : sc) ? "/>" : `></${frame.name}>`;
+      return (Predicate.isFunction(sc) ? sc(name) : sc) ? "/>" : `></${frame.name}>`;
     }
     const indent = this.indent;
     const nl =
@@ -718,16 +737,16 @@ export class XmlWriter {
       return "";
     if (data === "") return "";
     if (parent !== undefined) parent.inline = true;
-    const t = this.text(data, false);
-    if (!P.isString(t)) return t;
-    return this.prolog() + this.flush() + t;
+    const textResult = this.text(data, false);
+    if (!Predicate.isString(textResult)) return textResult;
+    return this.prolog() + this.flush() + textResult;
   }
 
   private cdata(content: string): string | SerializationError {
     const parent = this.stack.at(-1);
     if (parent !== undefined) parent.inline = true;
     const data = this.chars(content, "a CDATA section");
-    if (!P.isString(data)) return data;
+    if (!Predicate.isString(data)) return data;
     // `]]>` can't occur inside a section, and a CR would be normalised to LF on
     // reparse: close the section before each and write the character as text.
     return (
@@ -738,33 +757,33 @@ export class XmlWriter {
   }
 
   private comment(content: string): string | SerializationError {
-    const data = this.unescapable(content, "a comment", /--|-$/, (s) => {
+    const data = this.unescapable(content, "a comment", /--|-$/, (state) => {
       // A space between every two dashes, and after a trailing one.
-      const out = s.replace(/-(?=-)/g, "- ");
+      const out = state.replace(/-(?=-)/g, "- ");
       return out.endsWith("-") ? out + " " : out;
     });
-    if (!P.isString(data)) return data;
+    if (!Predicate.isString(data)) return data;
     return this.beforeNode() + `<!--${data}-->`;
   }
 
   private processingInstruction(target: string, content: string): string | SerializationError {
     const targetName = this.validName(target, "the processing instruction target");
-    if (!P.isString(targetName)) return targetName;
+    if (!Predicate.isString(targetName)) return targetName;
     if (/^xml$/i.test(target) && this.invalid === "fail") {
       return new SerializationError({
         reason: `the processing instruction target "${target}" is reserved`,
       });
     }
-    const data = this.unescapable(content, "a processing instruction", /\?>/, (s) =>
-      s.replaceAll("?>", "? >"),
+    const data = this.unescapable(content, "a processing instruction", /\?>/, (state) =>
+      state.replaceAll("?>", "? >"),
     );
-    if (!P.isString(data)) return data;
+    if (!Predicate.isString(data)) return data;
     return this.beforeNode() + `<?${target}${data === "" ? "" : " " + data}?>`;
   }
 
   /** Raw markup at the top level (a DOCTYPE), laid out like a node. */
-  markup(s: string): string {
-    return this.beforeNode() + s;
+  markup(state: string): string {
+    return this.beforeNode() + state;
   }
 
   /** After the last event: everything must be closed. */
@@ -782,7 +801,7 @@ export class XmlWriter {
 // -----------------------------------------------------------------------------
 
 const lift = (out: string | SerializationError) =>
-  P.isString(out) ? Effect.succeed(out) : Effect.fail(out);
+  Predicate.isString(out) ? Effect.succeed(out) : Effect.fail(out);
 
 /**
  * Write a stream of events as a stream of XML text.
@@ -799,7 +818,7 @@ export const write =
       const writer = new XmlWriter(options);
       const body = input.pipe(Stream.mapEffect((ev) => lift(writer.write(ev))));
       const tail = Stream.fromEffect(Effect.suspend(() => lift(writer.end())));
-      return Stream.concat(body, tail).pipe(Stream.filter(Str.isNonEmpty));
+      return Stream.concat(body, tail).pipe(Stream.filter(String.isNonEmpty));
     });
 
 /**
@@ -814,18 +833,18 @@ export const encode =
     Stream.suspend(() => {
       if (encoding === "utf-8") {
         const encoder = new TextEncoder();
-        return input.pipe(Stream.map((s) => encoder.encode(s)));
+        return input.pipe(Stream.map((state) => encoder.encode(state)));
       }
       let first = true;
       return input.pipe(
-        Stream.map((s) => {
+        Stream.map((state) => {
           const bom = first ? 1 : 0;
           first = false;
-          const out = new Uint8Array((s.length + bom) * 2);
+          const out = new Uint8Array((state.length + bom) * 2);
           const view = new DataView(out.buffer);
           if (bom) view.setUint16(0, 0xfeff, true);
-          Array.from({ length: s.length }, (_, i) =>
-            view.setUint16((i + bom) * 2, s.charCodeAt(i), true),
+          globalThis.Array.from({ length: state.length }, (_, index) =>
+            view.setUint16((index + bom) * 2, state.charCodeAt(index), true),
           );
           return out;
         }),
@@ -850,12 +869,12 @@ export const writeBytes =
 // -----------------------------------------------------------------------------
 
 /** The `[prefix, namespace]` binding a name needs, if any (`xml:` and `xmlns:` need none). */
-const prefixed = (n: QName): ReadonlyArray<readonly [string, string]> =>
-  Option.isSome(n.prefix) &&
-  Option.isSome(n.namespace) &&
-  n.namespace.value !== Namespaces.xml &&
-  n.namespace.value !== Namespaces.xmlns
-    ? [[n.prefix.value, n.namespace.value]]
+const prefixed = (qName: QName): ReadonlyArray<readonly [string, string]> =>
+  Option.isSome(qName.prefix) &&
+  Option.isSome(qName.namespace) &&
+  qName.namespace.value !== Namespaces.xml &&
+  qName.namespace.value !== Namespaces.xmlns
+    ? [[qName.prefix.value, qName.namespace.value]]
     : [];
 
 /** The namespaces a tree uses with a prefix, keyed by prefix (the first URI seen wins). */
@@ -864,10 +883,10 @@ const usedPrefixes = (node: XmlNode | XmlDocument): Bindings => {
   return Iterable.reduce(events(node), none, (found, ev) =>
     !isStartEvent(ev)
       ? found
-      : Arr.reduce(
-          [...prefixed(ev.name), ...ev.attributes.flatMap((a) => prefixed(a.name))],
+      : Array.reduce(
+          [...prefixed(ev.name), ...ev.attributes.flatMap((attribute) => prefixed(attribute.name))],
           found,
-          (acc, [prefix, uri]) => (R.has(acc, prefix) ? acc : R.set(acc, prefix, uri)),
+          (acc, [prefix, uri]) => (Record.has(acc, prefix) ? acc : Record.set(acc, prefix, uri)),
         ),
   );
 };
@@ -877,39 +896,39 @@ const usedPrefixes = (node: XmlNode | XmlDocument): Bindings => {
  * quotes, unless the value contains one — then single quotes. A value with
  * both cannot be quoted safely.
  */
-const quotedIdentifier = (s: string, what: string): string | SerializationError => {
-  if (!s.includes('"')) return `"${s}"`;
-  if (!s.includes("'")) return `'${s}'`;
+const quotedIdentifier = (state: string, what: string): string | SerializationError => {
+  if (!state.includes('"')) return `"${state}"`;
+  if (!state.includes("'")) return `'${state}'`;
   return new SerializationError({
-    reason: `${what} ${quote(s)} contains both " and ', so it cannot be quoted`,
+    reason: `${what} ${quote(state)} contains both " and ', so it cannot be quoted`,
   });
 };
 
 const doctypeOf = (doc: XmlDocument): string | SerializationError =>
   Option.match(doc.doctype, {
     onNone: () => "",
-    onSome: (d) => {
-      if (invalidNameAt(d.name) !== -1)
+    onSome: (xmlDoctype) => {
+      if (invalidNameAt(xmlDoctype.name) !== -1)
         return new SerializationError({
-          reason: `the DOCTYPE name ${quote(d.name)} is not a valid XML name`,
+          reason: `the DOCTYPE name ${quote(xmlDoctype.name)} is not a valid XML name`,
         });
-      let out = `<!DOCTYPE ${d.name}`;
-      if (Option.isSome(d.publicId)) {
-        const pub = quotedIdentifier(d.publicId.value, "the DOCTYPE public identifier");
-        if (!P.isString(pub)) return pub;
+      let out = `<!DOCTYPE ${xmlDoctype.name}`;
+      if (Option.isSome(xmlDoctype.publicId)) {
+        const pub = quotedIdentifier(xmlDoctype.publicId.value, "the DOCTYPE public identifier");
+        if (!Predicate.isString(pub)) return pub;
         const sys = quotedIdentifier(
-          Option.getOrElse(d.systemId, () => ""),
+          Option.getOrElse(xmlDoctype.systemId, () => ""),
           "the DOCTYPE system identifier",
         );
-        if (!P.isString(sys)) return sys;
+        if (!Predicate.isString(sys)) return sys;
         out += ` PUBLIC ${pub} ${sys}`;
-      } else if (Option.isSome(d.systemId)) {
-        const sys = quotedIdentifier(d.systemId.value, "the DOCTYPE system identifier");
-        if (!P.isString(sys)) return sys;
+      } else if (Option.isSome(xmlDoctype.systemId)) {
+        const sys = quotedIdentifier(xmlDoctype.systemId.value, "the DOCTYPE system identifier");
+        if (!Predicate.isString(sys)) return sys;
         out += ` SYSTEM ${sys}`;
       }
       // The internal subset is markup by definition.
-      if (Option.isSome(d.internalSubset)) out += ` [${d.internalSubset.value}]`;
+      if (Option.isSome(xmlDoctype.internalSubset)) out += ` [${xmlDoctype.internalSubset.value}]`;
       return out + ">";
     },
   });
@@ -918,10 +937,12 @@ const doctypeOf = (doc: XmlDocument): string | SerializationError =>
 const declarationOf = (doc: XmlDocument): string =>
   Option.match(doc.declaration, {
     onNone: () => "",
-    onSome: (d) => {
-      let out = `<?xml version="${d.version}"`;
-      if (Option.isSome(d.encoding)) out += ` encoding="${d.encoding.value}"`;
-      if (Option.isSome(d.standalone)) out += ` standalone="${d.standalone.value ? "yes" : "no"}"`;
+    onSome: (xmlDeclaration) => {
+      let out = `<?xml version="${xmlDeclaration.version}"`;
+      if (Option.isSome(xmlDeclaration.encoding))
+        out += ` encoding="${xmlDeclaration.encoding.value}"`;
+      if (Option.isSome(xmlDeclaration.standalone))
+        out += ` standalone="${xmlDeclaration.standalone.value ? "yes" : "no"}"`;
       return out + "?>";
     },
   });
@@ -940,23 +961,23 @@ export const serializeSync = (
   // A document keeps its own declaration and DOCTYPE, unless told otherwise.
   const out = isDoc && options.declaration === undefined ? declarationOf(node) : "";
   const dt = isDoc ? doctypeOf(node) : "";
-  if (!P.isString(dt)) return Result.fail(dt);
+  if (!Predicate.isString(dt)) return Result.fail(dt);
   let doctype = dt;
   if (out !== "") writer.markup("");
   const written = Iterable.reduce(events(node), out, (acc: string | SerializationError, ev) => {
-    if (!P.isString(acc)) return acc;
+    if (!Predicate.isString(acc)) return acc;
     let prefix = "";
     if (doctype !== "" && isStartEvent(ev)) {
       // The DOCTYPE goes right before the root element.
       prefix = writer.markup(doctype);
       doctype = "";
     }
-    const s = writer.write(ev);
-    return P.isString(s) ? acc + prefix + s : s;
+    const writeResult = writer.write(ev);
+    return Predicate.isString(writeResult) ? acc + prefix + writeResult : writeResult;
   });
-  if (!P.isString(written)) return Result.fail(written);
+  if (!Predicate.isString(written)) return Result.fail(written);
   const tail = writer.end();
-  if (!P.isString(tail)) return Result.fail(tail);
+  if (!Predicate.isString(tail)) return Result.fail(tail);
   return Result.succeed(written + tail);
 };
 

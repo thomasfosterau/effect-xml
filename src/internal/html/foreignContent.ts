@@ -15,8 +15,13 @@ import { type MElement, isHTMLIntegrationPoint, isMathMLTextIP } from "./working
  * element that is not an integration point). Used by the coupled driver.
  */
 export const currentIsForeignContent = (state: TreeState): boolean => {
-  const c = adjustedCurrent(state);
-  return c !== null && c.ns !== HTML_NS && !isHTMLIntegrationPoint(c) && !isMathMLTextIP(c);
+  const mElement = adjustedCurrent(state);
+  return (
+    mElement !== null &&
+    mElement.ns !== HTML_NS &&
+    !isHTMLIntegrationPoint(mElement) &&
+    !isMathMLTextIP(mElement)
+  );
 };
 
 /**
@@ -75,7 +80,7 @@ export const foreignStart = (
 ): Outcome => {
   const isFontBreakout =
     name === "font" &&
-    attrs.some((a) => a.name === "color" || a.name === "face" || a.name === "size");
+    attrs.some((attr) => attr.name === "color" || attr.name === "face" || attr.name === "size");
   if (isTag(FOREIGN_BREAKOUT, name) || isFontBreakout) {
     // Pop foreign elements until we're back at an HTML element or an
     // integration point, then reprocess the token with HTML rules.
@@ -103,12 +108,12 @@ export const foreignEnd = (state: TreeState, name: string): Outcome => {
   // Any other end tag walks up the stack: an HTML element hands it to the HTML
   // rules, a name match pops up to and including it, and running out of
   // foreign elements ignores it.
-  for (let i = state.open.length - 1; i >= 0; i--) {
-    const el = state.open[i];
+  for (let index = state.open.length - 1; index >= 0; index--) {
+    const el = state.open[index];
     if (el === undefined) return "done";
     if (el.ns === HTML_NS) return "reprocess";
     if (el.name.toLowerCase() === name) {
-      truncateOpen(state, i);
+      truncateOpen(state, index);
       return "done";
     }
   }

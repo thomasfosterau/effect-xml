@@ -8,10 +8,10 @@
  * other type (the string types, `xs:anyURI`, `xs:untypedAtomic`, dates, times
  * and durations) its whitespace-normalized lexical form.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import { isValidName, isValidNCName, QName } from "../../Name.ts";
 import { XQueryError, xqueryError } from "../../XQuery/Error.ts";
@@ -133,18 +133,21 @@ const invalidLexical = (lexical: string, type: AtomicType, reason: string): XQue
   xqueryError("FORG0001", `${quote(lexical)} is not a valid xs:${type.name}: ${reason}`);
 
 /** Collapse whitespace, as every non-string type's `whiteSpace` facet does. */
-const collapse = (s: string): string => s.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "");
+const collapse = (text: string): string => text.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "");
 
 const qnameFrom = (
   type: AtomicType,
   raw: string,
   options: LexicalOptions | undefined,
 ): Result.Result<AtomicValue, XQueryError> => {
-  const s = collapse(raw);
-  if (!isValidName(s) || (s.includes(":") && !s.split(":").every(isValidNCName)))
+  const collapseText = collapse(raw);
+  if (
+    !isValidName(collapseText) ||
+    (collapseText.includes(":") && !collapseText.split(":").every(isValidNCName))
+  )
     return Result.fail(invalidLexical(raw, type, "it is not a QName"));
-  const colon = s.indexOf(":");
-  const prefix = colon < 0 ? "" : s.slice(0, colon);
+  const colon = collapseText.indexOf(":");
+  const prefix = colon < 0 ? "" : collapseText.slice(0, colon);
   const namespace = options?.resolve?.(prefix);
   if (namespace === undefined && prefix !== "")
     return Result.fail(xqueryError("FONS0004", `the prefix "${prefix}" is not bound`));
@@ -153,7 +156,7 @@ const qnameFrom = (
       type,
       new QName({
         prefix: prefix === "" ? Option.none() : Option.some(prefix),
-        local: s.slice(colon + 1),
+        local: collapseText.slice(colon + 1),
         namespace:
           namespace === undefined || namespace === "" ? Option.none() : Option.some(namespace),
       }),
@@ -195,7 +198,7 @@ const xdmRule = (type: AtomicType): Option.Option<XdmRule> => {
 const fromChecked = (type: AtomicType, value: SimpleValue): Result.Result<AtomicData, string> => {
   // An atomic type's checker never returns a list, the one `SimpleValue` that isn't `AtomicData`.
   if (isList(value)) return Result.fail("it has a list value");
-  if (P.isNumber(value) && derivesFrom(type, AtomicTypes.integer))
+  if (Predicate.isNumber(value) && derivesFrom(type, AtomicTypes.integer))
     return Result.succeed(BigInt(value));
   return Result.succeed(value);
 };
@@ -229,12 +232,15 @@ export const fromLexical = (
   if (type === AtomicTypes.untypedAtomic) return Result.succeed(new AtomicValue(type, lexical));
   if (type.primitive === "QName") return qnameFrom(type, lexical, options);
   const rule = xdmRule(type);
-  const schemaType = Option.match(rule, { onNone: () => type.name, onSome: (r) => r.restricts });
+  const schemaType = Option.match(rule, {
+    onNone: () => type.name,
+    onSome: (result) => result.restricts,
+  });
   const obeysRule = (value: SimpleValue): Result.Result<SimpleValue, string> =>
     Option.match(rule, {
       onNone: () => Result.succeed(value),
-      onSome: (r) =>
-        r.pattern.test(collapse(lexical)) ? Result.succeed(value) : Result.fail(r.reason),
+      onSome: (result) =>
+        result.pattern.test(collapse(lexical)) ? Result.succeed(value) : Result.fail(result.reason),
     });
   return Option.match(builtinChecker(builtin(schemaType)), {
     onNone: () => Result.fail(invalidLexical(lexical, type, "it has no lexical space")),
@@ -253,23 +259,24 @@ export const fromLexical = (
 // -----------------------------------------------------------------------------
 
 /** A decimal in canonical form: no exponent, no trailing fraction zeros, no point when whole. */
-const formatDecimal = (d: BigDecimal.BigDecimal): string => {
-  const n = BigDecimal.normalize(d);
-  const negative = n.value < 0n;
-  const digits = (negative ? -n.value : n.value).toString();
+const formatDecimal = (bigDecimal: BigDecimal.BigDecimal): string => {
+  const normalizeResult = BigDecimal.normalize(bigDecimal);
+  const negative = normalizeResult.value < 0n;
+  const digits = (negative ? -normalizeResult.value : normalizeResult.value).toString();
   const sign = negative ? "-" : "";
-  if (n.scale <= 0) return sign + digits + "0".repeat(-n.scale);
-  const padded = digits.padStart(n.scale + 1, "0");
-  return `${sign}${padded.slice(0, -n.scale)}.${padded.slice(-n.scale)}`;
+  if (normalizeResult.scale <= 0) return sign + digits + "0".repeat(-normalizeResult.scale);
+  const padded = digits.padStart(normalizeResult.scale + 1, "0");
+  return `${sign}${padded.slice(0, -normalizeResult.scale)}.${padded.slice(-normalizeResult.scale)}`;
 };
 
 /** The shortest decimal string that reads back as the same single-precision value. */
-const shortestFloat = (n: number): number =>
+const shortestFloat = (count: number): number =>
   Option.getOrElse(
-    Arr.findFirst(Arr.range(1, 9), (p) => Math.fround(Number(n.toPrecision(p))) === n).pipe(
-      Option.map((p) => Number(n.toPrecision(p))),
-    ),
-    () => n,
+    Array.findFirst(
+      Array.range(1, 9),
+      (point) => Math.fround(Number(count.toPrecision(point))) === count,
+    ).pipe(Option.map((point) => Number(count.toPrecision(point)))),
+    () => count,
   );
 
 /** A float or double as XPath casts it to a string. */
@@ -278,29 +285,29 @@ const formatFloating = (raw: number, single: boolean): string => {
   if (raw === Infinity) return "INF";
   if (raw === -Infinity) return "-INF";
   if (raw === 0) return Object.is(raw, -0) ? "-0" : "0";
-  const n = single ? shortestFloat(raw) : raw;
-  const magnitude = Math.abs(n);
+  const currentRaw = single ? shortestFloat(raw) : raw;
+  const magnitude = Math.abs(currentRaw);
   // JavaScript writes these without an exponent, as the decimal cast does.
-  if (magnitude >= 1e-6 && magnitude < 1e6) return String(n);
-  const [mantissa = "", exponent = ""] = n.toExponential().split("e");
+  if (magnitude >= 1e-6 && magnitude < 1e6) return String(currentRaw);
+  const [mantissa = "", exponent = ""] = currentRaw.toExponential().split("e");
   return `${mantissa.includes(".") ? mantissa : `${mantissa}.0`}E${exponent.replace(/^\+/, "")}`;
 };
 
 const hexDigits = "0123456789ABCDEF";
 
 const formatHex = (bytes: Uint8Array): string =>
-  Arr.map(
-    Arr.fromIterable(bytes),
-    (b) => (hexDigits[b >> 4] ?? "") + (hexDigits[b & 15] ?? ""),
+  Array.map(
+    Array.fromIterable(bytes),
+    (byte) => (hexDigits[byte >> 4] ?? "") + (hexDigits[byte & 15] ?? ""),
   ).join("");
 
 const base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 const formatBase64 = (bytes: Uint8Array): string =>
-  Arr.map(Arr.chunksOf(Arr.fromIterable(bytes), 3), (group) => {
-    const [a, b = 0, c = 0] = group;
-    const n = (a << 16) | (b << 8) | c;
-    const chars = [18, 12, 6, 0].map((shift) => base64Alphabet[(n >> shift) & 63] ?? "");
+  Array.map(Array.chunksOf(Array.fromIterable(bytes), 3), (group) => {
+    const [first, second = 0, third = 0] = group;
+    const combined = (first << 16) | (second << 8) | third;
+    const chars = [18, 12, 6, 0].map((shift) => base64Alphabet[(combined >> shift) & 63] ?? "");
     return chars.slice(0, group.length + 1).join("") + "=".repeat(3 - group.length);
   }).join("");
 
@@ -315,18 +322,18 @@ const formatTemporal = (lexical: string): string =>
 const durationPattern =
   /^(-)?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/;
 
-const decimalOf = (s: string | undefined): BigDecimal.BigDecimal =>
-  BigDecimal.fromString(s ?? "0").pipe(Option.getOrElse(() => BigDecimal.fromBigInt(0n)));
+const decimalOf = (text: string | undefined): BigDecimal.BigDecimal =>
+  BigDecimal.fromString(text ?? "0").pipe(Option.getOrElse(() => BigDecimal.fromBigInt(0n)));
 
 /** A duration in canonical form: months as years and months, seconds as days, hours, minutes and seconds. */
 const formatDuration = (type: AtomicType, lexical: string): string => {
-  const m = durationPattern.exec(lexical);
-  if (m === null) return lexical;
-  const big = (i: number) => BigInt(m[i] ?? "0");
+  const match = durationPattern.exec(lexical);
+  if (match === null) return lexical;
+  const big = (index: number) => BigInt(match[index] ?? "0");
   const months = big(2) * 12n + big(3);
   const seconds = BigDecimal.sum(
     BigDecimal.fromBigInt(((big(4) * 24n + big(5)) * 60n + big(6)) * 60n),
-    decimalOf(m[7]),
+    decimalOf(match[7]),
   );
   const whole = BigDecimal.truncate(seconds);
   const wholeSeconds = whole.value * 10n ** BigInt(-Math.min(0, whole.scale));
@@ -343,7 +350,7 @@ const formatDuration = (type: AtomicType, lexical: string): string => {
     (BigDecimal.isZero(secs) ? "" : `${formatDecimal(secs)}S`);
   const dt = (days > 0n ? `${days}D` : "") + (time === "" ? "" : `T${time}`);
   if (ym === "" && dt === "") return type === AtomicTypes.yearMonthDuration ? "P0M" : "PT0S";
-  return `${m[1] ?? ""}P${ym}${dt}`;
+  return `${match[1] ?? ""}P${ym}${dt}`;
 };
 
 /**
@@ -354,7 +361,7 @@ const formatDuration = (type: AtomicType, lexical: string): string => {
  */
 export const atomicString = (atomic: AtomicValue): string => {
   const { type, value } = atomic;
-  if (P.isString(value)) {
+  if (Predicate.isString(value)) {
     if (type.primitive === "duration") return formatDuration(type, value);
     if (
       ["dateTime", "time", "date", "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth"].includes(
@@ -364,9 +371,9 @@ export const atomicString = (atomic: AtomicValue): string => {
       return formatTemporal(value);
     return value;
   }
-  if (P.isBoolean(value)) return value ? "true" : "false";
-  if (P.isBigInt(value)) return value.toString();
-  if (P.isNumber(value)) return formatFloating(value, type.primitive === "float");
+  if (Predicate.isBoolean(value)) return value ? "true" : "false";
+  if (Predicate.isBigInt(value)) return value.toString();
+  if (Predicate.isNumber(value)) return formatFloating(value, type.primitive === "float");
   if (BigDecimal.isBigDecimal(value)) return formatDecimal(value);
   if (value instanceof Uint8Array)
     return type.primitive === "hexBinary" ? formatHex(value) : formatBase64(value);

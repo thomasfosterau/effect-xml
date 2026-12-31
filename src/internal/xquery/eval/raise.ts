@@ -19,7 +19,7 @@
  */
 import * as Option from "effect/Option";
 import * as HashMap from "effect/HashMap";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { QName } from "../../../Name.ts";
@@ -57,7 +57,9 @@ export class Suspend {
 
 /** The URIs evaluation stopped for, for an error message. */
 export const urisOf = (suspended: Suspend): string =>
-  Array.from(HashMap.values(suspended.requests), (r) => r.uri).join(", ");
+  Array.from(HashMap.values(suspended.requests), (resourceRequest) => resourceRequest.uri).join(
+    ", ",
+  );
 
 /** `error`, given `offset` when it has none of its own. */
 const withOffset = (error: XQueryError, offset: number | undefined): XQueryError =>
@@ -106,19 +108,23 @@ export const unwrap = <A>(result: Result.Result<A, XQueryError>, offset?: number
 export const attempt = <A>(run: () => A): Result.Result<A, XQueryError | Suspend> => {
   try {
     return Result.succeed(run());
-  } catch (e) {
-    if (isXQueryError(e) || e instanceof Suspend) return Result.fail(e);
+  } catch (error) {
+    if (isXQueryError(error) || error instanceof Suspend) return Result.fail(error);
     // The engine's own call stack ran out: V8/JSC throw RangeError,
     // SpiderMonkey throws a non-standard InternalError.
     const overflow = (): boolean => {
-      if (e instanceof RangeError && e.message.includes("call stack")) return true;
-      if (!P.isObject(e)) return false;
-      const name = e.name;
-      const message = e.message;
-      return name === "InternalError" && P.isString(message) && /too much recursion/i.test(message);
+      if (error instanceof RangeError && error.message.includes("call stack")) return true;
+      if (!Predicate.isObject(error)) return false;
+      const name = error.name;
+      const message = error.message;
+      return (
+        name === "InternalError" &&
+        Predicate.isString(message) &&
+        /too much recursion/i.test(message)
+      );
     };
     if (overflow()) return Result.fail(xqueryError("XPDY0130", "the query recursed too deeply"));
-    throw e;
+    throw error;
   }
 };
 
@@ -142,19 +148,19 @@ export const withCall = <A>(dyn: CallDepth, offset: number | undefined, run: () 
 
 /** {@link attempt} where no resource can be fetched: a {@link Suspend} becomes `err:FODC0002`. */
 export const attemptSync = <A>(run: () => A): Result.Result<A, XQueryError> =>
-  Result.mapError(attempt(run), (e) =>
-    e instanceof Suspend
-      ? xqueryError("FODC0002", `${urisOf(e)} cannot be fetched outside an evaluation`)
-      : e,
+  Result.mapError(attempt(run), (entry) =>
+    entry instanceof Suspend
+      ? xqueryError("FODC0002", `${urisOf(entry)} cannot be fetched outside an evaluation`)
+      : entry,
   );
 
 /** `run`'s value, or `handle`'s if it raises an {@link XQueryError} (a {@link Suspend} still stops evaluation). */
 export const catching = <A>(run: () => A, handle: (error: XQueryError) => A): A => {
   try {
     return run();
-  } catch (e) {
-    if (isXQueryError(e)) return handle(e);
-    throw e;
+  } catch (error) {
+    if (isXQueryError(error)) return handle(error);
+    throw error;
   }
 };
 
@@ -162,9 +168,9 @@ export const catching = <A>(run: () => A, handle: (error: XQueryError) => A): A 
 export const suspending = <A>(run: () => A, handle: (suspended: Suspend) => A): A => {
   try {
     return run();
-  } catch (e) {
-    if (e instanceof Suspend) return handle(e);
-    throw e;
+  } catch (error) {
+    if (error instanceof Suspend) return handle(error);
+    throw error;
   }
 };
 

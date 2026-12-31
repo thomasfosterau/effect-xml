@@ -21,11 +21,11 @@
  */
 import { expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { XQuery } from "../src/index.ts";
@@ -61,12 +61,12 @@ const noModules: Record<string, ReadonlyArray<XQuery.ModuleSource>> = {};
 const nothing: Expected = { codes: [], value: false };
 
 /** The outcomes an assertion tree accepts: `any-of` is a union; anything but an error is a value. */
-const expected = (a: Assertion): Expected =>
-  Assertion.$match(a, {
+const expected = (value: Assertion): Expected =>
+  Assertion.$match(value, {
     AnyOf: ({ of }) =>
-      Arr.reduce(of.map(expected), nothing, (x, y): Expected => ({
-        codes: [...x.codes, ...y.codes],
-        value: x.value || y.value,
+      Array.reduce(of.map(expected), nothing, (accumulated, other): Expected => ({
+        codes: [...accumulated.codes, ...other.codes],
+        value: accumulated.value || other.value,
       })),
     Error: ({ code }) => ({ codes: [code.replace(/^err:/, "")], value: false }),
     AssertSerializationError: ({ code }) => ({ codes: [code.replace(/^err:/, "")], value: true }),
@@ -95,8 +95,8 @@ const clark = (environment: Environment, name: string): string => {
   const prefix = name.slice(0, colon);
   const uri = Option.getOrElse(
     Option.map(
-      Arr.findFirst(environment.namespaces, (b) => b.prefix === prefix),
-      (b) => b.uri,
+      Array.findFirst(environment.namespaces, (namespace) => namespace.prefix === prefix),
+      (binding) => binding.uri,
     ),
     () => "",
   );
@@ -109,14 +109,18 @@ const optionsOf = (
   environment: Environment,
   modules: Readonly<Record<string, ReadonlyArray<XQuery.ModuleSource>>>,
 ): XQuery.CompileOptions => ({
-  namespaces: R.fromEntries(environment.namespaces.map((b) => [b.prefix, b.uri] as const)),
+  namespaces: Record.fromEntries(
+    environment.namespaces.map((namespace) => [namespace.prefix, namespace.uri] as const),
+  ),
   variables: [
-    ...environment.params.filter((p) => !p.declared).map((p) => clark(environment, p.name)),
-    ...environment.sources.flatMap((s) =>
+    ...environment.params
+      .filter((param) => !param.declared)
+      .map((param) => clark(environment, param.name)),
+    ...environment.sources.flatMap((source) =>
       Option.toArray(
         Option.map(
-          Option.filter(s.role, (r) => r.startsWith("$")),
-          (r) => clark(environment, r.slice(1)),
+          Option.filter(source.role, (raw) => raw.startsWith("$")),
+          (raw) => clark(environment, raw.slice(1)),
         ),
       ),
     ),
@@ -128,7 +132,7 @@ const optionsOf = (
       () => undefined,
     ),
   ),
-  collations: environment.collations.map((c) => c.uri),
+  collations: environment.collations.map((collation) => collation.uri),
   modules,
 });
 
@@ -153,20 +157,20 @@ const compileCode = (
   const compiled =
     spec === "XQ31" ? XQuery.compile(query, options) : XQuery.XPath.compile(query, options);
   return Result.match(compiled, {
-    onFailure: (e) => Option.some(e.code.local),
+    onFailure: (error) => Option.some(error.code.local),
     onSuccess: () => Option.none(),
   });
 };
 
 const accepts = (want: Expected, code: string): boolean =>
-  Arr.contains(want.codes, code) || Arr.contains(want.codes, "*");
+  Array.contains(want.codes, code) || Array.contains(want.codes, "*");
 
 /** Whether the parser agrees about `XPST0003`. */
 const syntaxAgrees = (want: Expected, code: Option.Option<string>): boolean => {
   const syntaxOnly =
     !want.value &&
-    Arr.isReadonlyArrayNonEmpty(want.codes) &&
-    want.codes.every((c) => c === "XPST0003");
+    Array.isReadonlyArrayNonEmpty(want.codes) &&
+    want.codes.every((character) => character === "XPST0003");
   return syntaxOnly
     ? Option.contains(code, "XPST0003")
     : !Option.contains(code, "XPST0003") || accepts(want, "XPST0003");
@@ -175,8 +179,9 @@ const syntaxAgrees = (want: Expected, code: Option.Option<string>): boolean => {
 /** Whether compiling agrees: an accepted static error, or a query whose outcome is decided by evaluating it. */
 const staticAgrees = (want: Expected, code: Option.Option<string>): boolean =>
   Option.match(code, {
-    onSome: (c) => accepts(want, c),
-    onNone: () => want.value || want.codes.some((c) => c === "*" || !isStatic(c)),
+    onSome: (character) => accepts(want, character),
+    onNone: () =>
+      want.value || want.codes.some((character) => character === "*" || !isStatic(character)),
   });
 
 /** Compile one test's query and compare the result with what it expects. */
@@ -199,34 +204,36 @@ const judge = (
 
 const runSpec = (spec: Spec, tests: ReadonlyArray<TestCase>) =>
   Effect.forEach(
-    tests.filter((t) => Option.isNone(notApplicable(spec, t))),
-    (t) =>
+    tests.filter((test) => Option.isNone(notApplicable(spec, test))),
+    (test) =>
       Effect.all(
         [
-          t.query._tag === "Inline"
-            ? Effect.succeed(t.query.text)
-            : Fixtures.readText(t.query.file, ""),
+          test.query._tag === "Inline"
+            ? Effect.succeed(test.query.text)
+            : Fixtures.readText(test.query.file, ""),
           // A module file the vendored selection lacks is left out (its import is XQST0059).
           Effect.forEach(
-            t.modules,
-            (m) =>
-              Fixtures.readText(m.file, "").pipe(
-                Effect.map((text) => [{ uri: m.uri, source: { text, location: m.file.href } }]),
+            test.modules,
+            (module) =>
+              Fixtures.readText(module.file, "").pipe(
+                Effect.map((text) => [
+                  { uri: module.uri, source: { text, location: module.file.href } },
+                ]),
                 Effect.orElseSucceed(() => []),
               ),
             { concurrency: 1 },
-          ).pipe(Effect.map(Arr.flatten)),
+          ).pipe(Effect.map(Array.flatten)),
         ],
         { concurrency: 1 },
       ).pipe(
         Effect.map(([query, modules]) =>
           judge(
             spec,
-            t,
+            test,
             query,
-            Arr.reduce(modules, noModules, (acc, m) => ({
+            Array.reduce(modules, noModules, (acc, module) => ({
               ...acc,
-              [m.uri]: [...(acc[m.uri] ?? []), m.source],
+              [module.uri]: [...(acc[module.uri] ?? []), module.source],
             })),
           ),
         ),
@@ -235,13 +242,19 @@ const runSpec = (spec: Spec, tests: ReadonlyArray<TestCase>) =>
   );
 
 /** The two checks of a test, as the gate lists them. */
-const outcomesOf = (spec: Spec, v: Verdict): ReadonlyArray<KnownFailures.Outcome> => [
-  KnownFailures.outcome(Option.some(`${spec} syntax: ${v.set}/${v.name}`), v.syntax),
-  KnownFailures.outcome(Option.some(`${spec} static: ${v.set}/${v.name}`), v.static),
+const outcomesOf = (spec: Spec, verdict: Verdict): ReadonlyArray<KnownFailures.Outcome> => [
+  KnownFailures.outcome(
+    Option.some(`${spec} syntax: ${verdict.set}/${verdict.name}`),
+    verdict.syntax,
+  ),
+  KnownFailures.outcome(
+    Option.some(`${spec} static: ${verdict.set}/${verdict.name}`),
+    verdict.static,
+  ),
 ];
 
 const agreeing = (verdicts: ReadonlyArray<Verdict>, check: "syntax" | "static"): string =>
-  `${check} ${verdicts.filter((v) => Option.isNone(v[check])).length}/${verdicts.length}`;
+  `${check} ${verdicts.filter((verdict) => Option.isNone(verdict[check])).length}/${verdicts.length}`;
 
 /**
  * The file's fixture services (the file system), built once for the block.
@@ -255,7 +268,7 @@ layer(Fixtures.layer, { excludeTestServices: true })("W3C QT3 parse-only pass", 
         const started = performance.now();
         const known = yield* readKnownFailures;
         const sets = yield* readCatalog();
-        const tests = sets.flatMap((s) => s.cases);
+        const tests = sets.flatMap((set) => set.cases);
         const results = yield* Effect.forEach(
           SPECS,
           (spec) => Effect.map(runSpec(spec, tests), (vs) => [spec, vs] as const),
@@ -264,16 +277,18 @@ layer(Fixtures.layer, { excludeTestServices: true })("W3C QT3 parse-only pass", 
         const seconds = ((performance.now() - started) / 1000).toFixed(1);
         const totals = {
           sets: sets.length,
-          ...R.fromEntries(results.map(([spec, verdicts]) => [spec, verdicts.length] as const)),
+          ...Record.fromEntries(
+            results.map(([spec, verdicts]) => [spec, verdicts.length] as const),
+          ),
         };
         const outcomes = results.flatMap(([spec, verdicts]) =>
-          verdicts.flatMap((v) => outcomesOf(spec, v)),
+          verdicts.flatMap((verdict) => outcomesOf(spec, verdict)),
         );
         if (yield* reportRequested("QT3_REPORT")) {
           yield* Console.log(
             outcomes
               .flatMap(({ name, failure }) =>
-                Option.toArray(Option.zipWith(name, failure, (n, why) => `${n}: ${why}`)),
+                Option.toArray(Option.zipWith(name, failure, (text, why) => `${text}: ${why}`)),
               )
               .join("\n"),
           );

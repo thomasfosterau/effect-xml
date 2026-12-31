@@ -5,7 +5,7 @@
  * codes and offsets. The W3C suite (`tests/qt3.test.ts`) covers the
  * semantics at large; these pin the behaviour the design depends on.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { assert, describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
@@ -35,6 +35,7 @@ const run = (query: string, options?: XQuery.EvaluateOptions) =>
 const values = (query: string, options?: XQuery.EvaluateOptions) =>
   Effect.gen(function* () {
     const exit = yield* run(query, options);
+
     assert(Exit.isSuccess(exit), `${query}: ${Exit.isFailure(exit) ? String(exit.cause) : ""}`);
     return exit.value.map(show);
   });
@@ -42,20 +43,22 @@ const values = (query: string, options?: XQuery.EvaluateOptions) =>
 const types = (query: string) =>
   Effect.gen(function* () {
     const exit = yield* run(query);
+
     assert(Exit.isSuccess(exit));
-    return exit.value.map((i) => (XQuery.isAtomic(i) ? i.type.name : i._tag));
+    return exit.value.map((item) => (XQuery.isAtomic(item) ? item.type.name : item._tag));
   });
 
 /** The error a query fails with. */
 const error = (query: string, options?: XQuery.EvaluateOptions) =>
   Effect.gen(function* () {
     const exit = yield* run(query, options);
+
     assert(Exit.isFailure(exit), `${query} should fail`);
     return some(Exit.findErrorOption(exit));
   });
 
-const nestedCall = (n: number) =>
-  `declare function local:f($n) { if ($n = 0) then 0 else local:f($n - 1) + 1 }; local:f(${n})`;
+const nestedCall = (count: number) =>
+  `declare function local:f($n) { if ($n = 0) then 0 else local:f($n - 1) + 1 }; local:f(${count})`;
 
 const code = (query: string) =>
   Effect.gen(function* () {
@@ -572,9 +575,9 @@ describe("functions", () => {
 
   it.effect("a function the core library doesn't implement yet fails as not implemented", () =>
     Effect.gen(function* () {
-      const e = yield* error("transform(map {})");
-      expect(e.code.namespace).toEqual(Option.some(XQuery.ImplementationNamespace));
-      expect(e.code.local).toBe("NotImplemented");
+      const errorResult = yield* error("transform(map {})");
+      expect(errorResult.code.namespace).toEqual(Option.some(XQuery.ImplementationNamespace));
+      expect(errorResult.code.local).toBe("NotImplemented");
     }),
   );
 
@@ -582,11 +585,11 @@ describe("functions", () => {
     Effect.gen(function* () {
       const exit = yield* run("function($x) { $x + 1 }");
       assert(Exit.isSuccess(exit));
-      const [f] = exit.value;
-      assert(f instanceof XQuery.FunctionItem);
-      const out = success(f.invoke([[XQuery.AtomicValue.integer(1n)]]));
+      const [item] = exit.value;
+      assert(item instanceof XQuery.FunctionItem);
+      const out = success(item.invoke([[XQuery.AtomicValue.integer(1n)]]));
       expect(out.map(show)).toEqual(["2"]);
-      expect(Result.isFailure(f.invoke([[XQuery.AtomicValue.string("x")]]))).toBe(true);
+      expect(Result.isFailure(item.invoke([[XQuery.AtomicValue.string("x")]]))).toBe(true);
     }),
   );
 });
@@ -617,10 +620,10 @@ describe("evaluate", () => {
   it.effect("XPath queries, compiled once and evaluated many times", () =>
     Effect.gen(function* () {
       const query = success(XQuery.XPath.compile("$x * 2", { variables: ["x"] }));
-      const twice = (n: bigint) =>
+      const twice = (count: bigint) =>
         Effect.gen(function* () {
           return (yield* XQuery.evaluate(query, {
-            variables: { x: XQuery.AtomicValue.integer(n) },
+            variables: { x: XQuery.AtomicValue.integer(count) },
           })).map(show);
         });
       expect(yield* twice(2n)).toEqual(["4"]);
@@ -640,11 +643,11 @@ describe("evaluate", () => {
 
   it.effect("documents and collections come from the Resolver", () =>
     Effect.gen(function* () {
-      const n = XQuery.XdmNode.fromDocument(yield* Xml.parse("<n>7</n>"));
+      const document = XQuery.XdmNode.fromDocument(yield* Xml.parse("<n>7</n>"));
       let fetched = 0;
       const resolver = XQuery.staticResolver({
-        documents: { "urn:n": n },
-        collections: { "": [n, n], "urn:c": [] },
+        documents: { "urn:n": document },
+        collections: { "": [document, document], "urn:c": [] },
         texts: { "file:///t.txt": "line 1" },
       });
       const counting: XQuery.ResourceResolver = {
@@ -666,6 +669,7 @@ describe("evaluate", () => {
   /** A resolver with a document at every URI, and the URIs it was asked for. */
   const everywhere = Effect.fnUntraced(function* () {
     const document = XQuery.XdmNode.fromDocument(yield* Xml.parse("<n>7</n>"));
+
     const fetched: Array<string> = [];
     const resolver: XQuery.ResourceResolver = {
       ...XQuery.staticResolver({}),
@@ -703,7 +707,7 @@ describe("evaluate", () => {
         variables: { started },
       }).pipe(Effect.provideService(XQuery.Resolver, resolver));
       expect(fetched.length).toBe(count);
-      expect(Arr.dedupe(fetched).length).toBe(count);
+      expect(Array.dedupe(fetched).length).toBe(count);
       expect(result.length).toBe(Math.min(count, 300));
       expect(runs).toBeLessThan(10);
     }),
@@ -727,9 +731,9 @@ describe("evaluate", () => {
 
   it.effect("errors carry the offset of the expression that raised them", () =>
     Effect.gen(function* () {
-      const e = yield* error("let $x := 1 return $x + 'a'");
-      expect(e.code.local).toBe("XPTY0004");
-      expect(e.offset).toBe(19);
+      const errorResult = yield* error("let $x := 1 return $x + 'a'");
+      expect(errorResult.code.local).toBe("XPTY0004");
+      expect(errorResult.offset).toBe(19);
       expect((yield* error("(1, 2, 3)[. div 0 = 1]")).offset).toBe(10);
     }),
   );

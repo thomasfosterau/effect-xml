@@ -3,12 +3,12 @@
  * types into checkers, complex types into attribute tables, an automaton and a
  * layout) and kept.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import { XsdSchemaError } from "../../Xsd/Error.ts";
 import type {
@@ -92,7 +92,7 @@ export class Runtime {
   }
 
   element(key: string): Option.Option<ElementDeclaration> {
-    return R.get(this.model.elements, key);
+    return Record.get(this.model.elements, key);
   }
 
   /** The checker for a simple type, compiled on first use. */
@@ -112,10 +112,10 @@ export class Runtime {
     return Option.match(builtinChecker(key), {
       onSome: Result.succeed,
       onNone: () =>
-        Option.match(R.get(this.model.types, key), {
+        Option.match(Record.get(this.model.types, key), {
           onNone: () => Result.fail(schemaError(`no simple type named ${key} is defined`)),
           onSome: (def) =>
-            P.isTagged(def, "SimpleType")
+            Predicate.isTagged(def, "SimpleType")
               ? this.buildSimple(def)
               : Result.fail(
                   schemaError(`${key} is a complex type where a simple type is required`),
@@ -135,7 +135,7 @@ export class Runtime {
       return Result.flatMap(this.checker(def.itemType), (item) => own(listOf(item)));
     if (def.variety === "union" && def.memberTypes !== undefined)
       return Result.flatMap(
-        Result.all(Arr.map(def.memberTypes, (m) => this.checker(m))),
+        Result.all(Array.map(def.memberTypes, (memberType) => this.checker(memberType))),
         (members) => own(unionOf(members)),
       );
     return Result.flatMap(this.checker(def.base === anyType ? anySimpleType : def.base), own);
@@ -152,7 +152,7 @@ export class Runtime {
             checker,
           })),
         onSome: (def) =>
-          P.isTagged(def, "SimpleType")
+          Predicate.isTagged(def, "SimpleType")
             ? Result.map(this.checker(key), (checker): TypeRuntime => ({
                 _tag: "Simple",
                 key,
@@ -182,11 +182,11 @@ export class Runtime {
   private complex(key: string, def: ComplexType): Res<TypeRuntime> {
     const layout = layoutOf(this.substitutes, def);
     const content = def.content;
-    const simple: Res<Option.Option<SimpleChecker>> = P.isTagged(content, "Simple")
+    const simple: Res<Option.Option<SimpleChecker>> = Predicate.isTagged(content, "Simple")
       ? Result.map(this.checker(content.type), Option.some)
       : Result.succeed(Option.none());
     const rules = Result.all(
-      Arr.map(Arr.zip(def.attributes, layout.attributes), ([use, slot]) =>
+      Array.map(Array.zip(def.attributes, layout.attributes), ([use, slot]) =>
         this.attributeRule(use, slot),
       ),
     );
@@ -194,18 +194,29 @@ export class Runtime {
       _tag: "Complex",
       key,
       def,
-      automaton: P.isTagged(content, "Elements")
+      automaton: Predicate.isTagged(content, "Elements")
         ? Option.some(
             new Automaton(content.particle, this.substitutes, allows, (element) =>
-              Option.match(this.element(element), { onNone: () => element, onSome: (d) => d.name }),
+              Option.match(this.element(element), {
+                onNone: () => element,
+                onSome: (elementDeclaration) => elementDeclaration.name,
+              }),
             ),
           )
         : Option.none(),
       simple: checker,
-      attributes: R.fromEntries(Arr.map(attributeRules, (r) => [r.use.name, r] as const)),
-      implied: Arr.filter(
+      attributes: Record.fromEntries(
+        Array.map(
+          attributeRules,
+          (attributeRule) => [attributeRule.use.name, attributeRule] as const,
+        ),
+      ),
+      implied: Array.filter(
         attributeRules,
-        (r) => r.use.required === true || r.use.default !== undefined || r.use.fixed !== undefined,
+        (attributeRule) =>
+          attributeRule.use.required === true ||
+          attributeRule.use.default !== undefined ||
+          attributeRule.use.fixed !== undefined,
       ),
       wildcard: Option.fromNullishOr(def.anyAttribute),
       layout,

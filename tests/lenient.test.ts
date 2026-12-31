@@ -15,6 +15,7 @@ const events = (doc: string | Uint8Array, options: Sax.ForEachOptions) =>
   Effect.gen(function* () {
     const out: Array<Sax.SaxEvent> = [];
     const exit = yield* Effect.exit(Sax.forEach(doc, (event) => out.push(event), options));
+
     return Exit.map(exit, () => out);
   });
 

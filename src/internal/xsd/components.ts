@@ -4,12 +4,12 @@
  * how one type derives from another, what a wildcard admits, and how a complex
  * type's value is laid out as a record.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import {
   builtin,
   type ComplexType,
@@ -61,13 +61,13 @@ export const localOf = (name: string): string =>
 export const allows = (wildcard: Wildcard, namespace: string): boolean =>
   Match.valueTags(wildcard.namespaces, {
     Any: () => true,
-    Only: (c) => c.namespaces.includes(namespace),
-    Not: (c) => !c.namespaces.includes(namespace),
+    Only: (only) => only.namespaces.includes(namespace),
+    Not: (not) => !not.namespaces.includes(namespace),
   });
 
 /** A type definition by key: user-defined, `anyType`, or (for a built-in simple type) nothing. */
 export const typeOf = (model: Model, key: string): Option.Option<TypeDefinition> =>
-  key === anyType ? Option.some(anyTypeDefinition) : R.get(model.types, key);
+  key === anyType ? Option.some(anyTypeDefinition) : Record.get(model.types, key);
 
 /** The type a type is derived from, and how; nothing for `anyType`. */
 const baseOf = (
@@ -75,9 +75,10 @@ const baseOf = (
   key: string,
 ): Option.Option<readonly [string, "extension" | "restriction"]> => {
   if (key === anyType) return Option.none();
-  if (isBuiltinSimple(key)) return Option.map(builtinBase(key), (b) => [b, "restriction"] as const);
-  return Option.map(R.get(model.types, key), (def) =>
-    P.isTagged(def, "SimpleType")
+  if (isBuiltinSimple(key))
+    return Option.map(builtinBase(key), (right) => [right, "restriction"] as const);
+  return Option.map(Record.get(model.types, key), (def) =>
+    Predicate.isTagged(def, "SimpleType")
       ? ([def.base, "restriction"] as const)
       : ([def.base ?? anyType, def.derivation ?? "restriction"] as const),
   );
@@ -99,9 +100,10 @@ export const derivationPath = (
 
 /** The types derived from `key` (not `key` itself) that the model defines by name. */
 export const derivedTypes = (model: Model, key: string): ReadonlyArray<string> =>
-  Arr.filter(
-    R.keys(model.types),
-    (k) => !k.startsWith("#") && k !== key && Option.isSome(derivationPath(model, k, key)),
+  Array.filter(
+    Record.keys(model.types),
+    (text) =>
+      !text.startsWith("#") && text !== key && Option.isSome(derivationPath(model, text, key)),
   );
 
 /** The head of the substitution group a declaration joins, if any. */
@@ -119,7 +121,9 @@ export const substitutionsOf = (
   const cache = MutableHashMap.empty<string, ReadonlyArray<readonly [string, string]>>();
   const inGroup = (key: string, head: string, depth: number): boolean => {
     if (key === head) return true;
-    const next = Option.flatMap(R.get(model.elements, key), (d) => Option.fromNullishOr(headOf(d)));
+    const next = Option.flatMap(Record.get(model.elements, key), (elementDeclaration) =>
+      Option.fromNullishOr(headOf(elementDeclaration)),
+    );
     return depth < 64 && Option.exists(next, (h) => inGroup(h, head, depth + 1));
   };
   const blocked = (head: ElementDeclaration, member: ElementDeclaration): boolean => {
@@ -127,7 +131,8 @@ export const substitutionsOf = (
       ...(head.block ?? []),
       ...Option.match(typeOf(model, head.type), {
         onNone: () => [],
-        onSome: (t) => (P.isTagged(t, "ComplexType") ? (t.block ?? []) : []),
+        onSome: (typeDefinition) =>
+          Predicate.isTagged(typeDefinition, "ComplexType") ? (typeDefinition.block ?? []) : [],
       }),
     );
     return Option.match(derivationPath(model, member.type, head.type), {
@@ -136,15 +141,15 @@ export const substitutionsOf = (
     });
   };
   const compute = (head: string): ReadonlyArray<readonly [string, string]> =>
-    Option.match(R.get(model.elements, head), {
+    Option.match(Record.get(model.elements, head), {
       onNone: () => [],
       onSome: (decl) =>
         decl.block?.includes("substitution")
           ? decl.abstract === true
             ? []
             : [[decl.name, head] as const]
-          : Arr.filter(
-              R.toEntries(model.elements),
+          : Array.filter(
+              Record.toEntries(model.elements),
               ([key, member]) =>
                 !key.startsWith("#") &&
                 member.abstract !== true &&
@@ -156,7 +161,12 @@ export const substitutionsOf = (
     Option.getOrElse(MutableHashMap.get(cache, head), () => {
       // Local declarations are never substitution group heads.
       const out = head.startsWith("#")
-        ? Arr.fromOption(Option.map(R.get(model.elements, head), (d) => [d.name, head] as const))
+        ? Array.fromOption(
+            Option.map(
+              Record.get(model.elements, head),
+              (elementDeclaration) => [elementDeclaration.name, head] as const,
+            ),
+          )
         : compute(head);
       MutableHashMap.set(cache, head, out);
       return out;
@@ -211,20 +221,23 @@ const scale = ([lo, hi]: Range, min: number, max: number): Range => [
 ];
 
 const mergeWith = (
-  a: Readonly<Record<string, Range>>,
-  b: Readonly<Record<string, Range>>,
-  f: (x: Range, y: Range) => Range,
+  first: Readonly<Record<string, Range>>,
+  second: Readonly<Record<string, Range>>,
+  transform: (x: Range, y: Range) => Range,
   absent: Range,
 ): Readonly<Record<string, Range>> =>
-  R.fromEntries(
-    Arr.map(
-      Arr.union(R.keys(a), R.keys(b)),
-      (k) => [k, f(a[k] ?? absent, b[k] ?? absent)] as const,
+  Record.fromEntries(
+    Array.map(
+      Array.union(Record.keys(first), Record.keys(second)),
+      (key) => [key, transform(first[key] ?? absent, second[key] ?? absent)] as const,
     ),
   );
 
-const sum = (x: Range, y: Range): Range => [x[0] + y[0], x[1] + y[1]];
-const either = (x: Range, y: Range): Range => [Math.min(x[0], y[0]), Math.max(x[1], y[1])];
+const sum = (left: Range, right: Range): Range => [left[0] + right[0], left[1] + right[1]];
+const either = (left: Range, right: Range): Range => [
+  Math.min(left[0], right[0]),
+  Math.max(left[1], right[1]),
+];
 
 interface Occurrences {
   /** By element name, how often it occurs. */
@@ -240,13 +253,13 @@ const occurrences = (
 ): Occurrences => {
   const min = particle.min ?? 1;
   const max = toNumber(particle.max ?? 1);
-  if (P.isTagged(particle, "Any")) return { ranges: {}, elements: [], any: max > 0 };
-  if (P.isTagged(particle, "Element")) {
+  if (Predicate.isTagged(particle, "Any")) return { ranges: {}, elements: [], any: max > 0 };
+  if (Predicate.isTagged(particle, "Element")) {
     const named = substitutes(particle.element);
     const single = named.length === 1;
     return {
-      ranges: R.fromEntries(
-        Arr.map(
+      ranges: Record.fromEntries(
+        Array.map(
           named,
           ([name]) => [name, single ? ([min, max] as const) : ([0, max] as const)] as const,
         ),
@@ -255,26 +268,29 @@ const occurrences = (
       any: false,
     };
   }
-  const parts = Arr.map(particle.particles, (p) => occurrences(substitutes, p));
-  const choice = P.isTagged(particle, "Choice");
-  const combined = Arr.reduce(parts, Option.none<Readonly<Record<string, Range>>>(), (acc, part) =>
-    Option.some(
-      Option.match(acc, {
-        onNone: () => part.ranges,
-        onSome: (so) =>
-          choice
-            ? mergeWith(so, part.ranges, either, [0, 0])
-            : mergeWith(so, part.ranges, sum, [0, 0]),
-      }),
-    ),
+  const parts = Array.map(particle.particles, (part) => occurrences(substitutes, part));
+  const choice = Predicate.isTagged(particle, "Choice");
+  const combined = Array.reduce(
+    parts,
+    Option.none<Readonly<Record<string, Range>>>(),
+    (acc, part) =>
+      Option.some(
+        Option.match(acc, {
+          onNone: () => part.ranges,
+          onSome: (so) =>
+            choice
+              ? mergeWith(so, part.ranges, either, [0, 0])
+              : mergeWith(so, part.ranges, sum, [0, 0]),
+        }),
+      ),
   );
   return {
-    ranges: R.map(
+    ranges: Record.map(
       Option.getOrElse(combined, () => ({})),
-      (r) => scale(r, min, max),
+      (range) => scale(range, min, max),
     ),
-    elements: Arr.flatMap(parts, (p) => p.elements),
-    any: max > 0 && parts.some((p) => p.any),
+    elements: Array.flatMap(parts, (part) => part.elements),
+    any: max > 0 && parts.some((part) => part.any),
   };
 };
 
@@ -282,9 +298,9 @@ const cardinality = ([lo, hi]: Range): Cardinality =>
   hi > 1 ? "many" : lo >= 1 ? "one" : "optional";
 
 /** The first of `local`, `local$2`, `local$3`, … that isn't taken. */
-const unique = (taken: ReadonlyArray<string>, wanted: string, n = 1): string => {
-  const candidate = n === 1 ? wanted : `${wanted}$${n}`;
-  return taken.includes(candidate) ? unique(taken, wanted, n + 1) : candidate;
+const unique = (taken: ReadonlyArray<string>, wanted: string, count = 1): string => {
+  const candidate = count === 1 ? wanted : `${wanted}$${count}`;
+  return taken.includes(candidate) ? unique(taken, wanted, count + 1) : candidate;
 };
 
 /** The layout of a complex type's values. */
@@ -292,24 +308,29 @@ export const layoutOf = (
   substitutes: (head: string) => ReadonlyArray<readonly [string, string]>,
   def: ComplexType,
 ): Layout => {
-  const occ = P.isTagged(def.content, "Elements")
+  const occ = Predicate.isTagged(def.content, "Elements")
     ? occurrences(substitutes, def.content.particle)
     : { ranges: {}, elements: [], any: false };
-  const names = Arr.dedupe(Arr.map(occ.elements, ([name]) => name));
-  const elements = Arr.reduce(names, Arr.empty<ElementSlot>(), (slots, name) => [
+  const names = Array.dedupe(Array.map(occ.elements, ([name]) => name));
+  const elements = Array.reduce(names, Array.empty<ElementSlot>(), (slots, name) => [
     ...slots,
     {
       name,
       property: unique(
-        Arr.map(slots, (s) => s.property),
+        Array.map(slots, (slot) => slot.property),
         localOf(name),
       ),
       cardinality: cardinality(occ.ranges[name] ?? [0, 0]),
-      elements: Arr.dedupe(Arr.filter(occ.elements, ([n]) => n === name).map(([, key]) => key)),
+      elements: Array.dedupe(
+        Array.filter(occ.elements, ([text]) => text === name).map(([, key]) => key),
+      ),
     },
   ]);
-  const attributes = Arr.reduce(def.attributes, Arr.empty<AttributeSlot>(), (slots, use) => {
-    const taken = [...Arr.map(elements, (e) => e.property), ...Arr.map(slots, (s) => s.property)];
+  const attributes = Array.reduce(def.attributes, Array.empty<AttributeSlot>(), (slots, use) => {
+    const taken = [
+      ...Array.map(elements, (element) => element.property),
+      ...Array.map(slots, (slot) => slot.property),
+    ];
     const local = localOf(use.name);
     return [
       ...slots,
@@ -324,9 +345,13 @@ export const layoutOf = (
   return {
     attributes,
     elements,
-    byName: R.fromEntries(Arr.map(elements, (e) => [e.name, e] as const)),
+    byName: Record.fromEntries(Array.map(elements, (element) => [element.name, element] as const)),
     any: occ.any,
     anyAttribute: def.anyAttribute !== undefined,
-    text: P.isTagged(def.content, "Simple") ? "value" : def.mixed === true ? "mixed" : "none",
+    text: Predicate.isTagged(def.content, "Simple")
+      ? "value"
+      : def.mixed === true
+        ? "mixed"
+        : "none",
   };
 };

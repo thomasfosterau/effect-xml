@@ -1,7 +1,7 @@
 import * as Arbitrary from "effect/Arbitrary";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Eq from "effect/Equal";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describe } from "vite-plus/test";
@@ -13,15 +13,15 @@ const oneOf = <const A extends ReadonlyArray<string>>(values: A) =>
   Arbitrary.schema(Schema.Literals(values));
 
 const choose = <A>(
-  options: Arr.NonEmptyReadonlyArray<Arbitrary.Arbitrary<A>>,
+  options: Array.NonEmptyReadonlyArray<Arbitrary.Arbitrary<A>>,
 ): Arbitrary.Arbitrary<A> =>
   Arbitrary.flatMap(
-    oneOf(Arr.map(options, (_, i) => `${i}`)),
-    (i) => options[Number(i)] ?? Arr.headNonEmpty(options),
+    oneOf(Array.map(options, (_, index) => `${index}`)),
+    (id) => options[Number(id)] ?? Array.headNonEmpty(options),
   );
 
 const stringOf = (chars: ReadonlyArray<string>, maxLength = 8) =>
-  Arbitrary.map(Arbitrary.array(oneOf(chars), { maxLength }), Arr.join(""));
+  Arbitrary.map(Arbitrary.array(oneOf(chars), { maxLength }), Array.join(""));
 
 // Characters the writer must escape, whitespace that attribute-value normalization would change,
 // and a character outside the BMP.
@@ -37,7 +37,7 @@ const comment = Arbitrary.map(stringOf(literalChars), (data) => new Xml.XmlComme
 const pi = Arbitrary.map(
   Arbitrary.all([
     oneOf(["pi", "target", "x-y"]),
-    stringOf(Arr.filter(literalChars, (c) => c !== " ")),
+    stringOf(Array.filter(literalChars, (literalChar) => literalChar !== " ")),
   ]),
   ([target, data]) => new Xml.XmlProcessingInstruction({ target, data }),
 );
@@ -45,8 +45,8 @@ const pi = Arbitrary.map(
 const attributes = Arbitrary.map(
   Arbitrary.array(Arbitrary.all([names, stringOf(textChars)]), { maxLength: 3 }),
   (pairs) =>
-    Arr.map(
-      Arr.dedupeWith(pairs, ([a], [b]) => a === b),
+    Array.map(
+      Array.dedupeWith(pairs, ([left], [right]) => left === right),
       ([name, value]) => new Xml.XmlAttribute({ name: QName.simple(name), value }),
     ),
 );
@@ -56,18 +56,18 @@ const isText = Schema.is(Xml.XmlText);
 // The parser reports one text node per run of character data, so adjacent texts are merged and
 // empty ones dropped.
 const normalize = (children: ReadonlyArray<Xml.XmlNode>): Array<Xml.XmlNode> =>
-  Arr.reduce(children, Arr.empty<Xml.XmlNode>(), (out, node) => {
-    if (!isText(node)) return Arr.append(out, node);
+  Array.reduce(children, Array.empty<Xml.XmlNode>(), (out, node) => {
+    if (!isText(node)) return Array.append(out, node);
     if (node.data === "") return out;
-    return Option.match(Option.filter(Arr.last(out), isText), {
-      onNone: () => Arr.append(out, node),
+    return Option.match(Option.filter(Array.last(out), isText), {
+      onNone: () => Array.append(out, node),
       onSome: (last) =>
-        Arr.append(Arr.dropRight(out, 1), new Xml.XmlText({ data: last.data + node.data })),
+        Array.append(Array.dropRight(out, 1), new Xml.XmlText({ data: last.data + node.data })),
     });
   });
 
 const element = (depth: number): Arbitrary.Arbitrary<Xml.XmlElement> => {
-  const leaves: Arr.NonEmptyReadonlyArray<Arbitrary.Arbitrary<Xml.XmlNode>> = [
+  const leaves: Array.NonEmptyReadonlyArray<Arbitrary.Arbitrary<Xml.XmlNode>> = [
     text,
     cdata,
     comment,
@@ -89,7 +89,8 @@ describe("DOM round trip", () => {
   it.effect.prop("Xml.parse reads back what Xml.serialize writes", [element(3)], ([root]) =>
     Effect.gen(function* () {
       const doc = yield* Xml.parse(Xml.serialize(root));
-      return Eq.equals(doc.root, root);
+
+      return Equal.equals(doc.root, root);
     }),
   );
 
@@ -97,6 +98,7 @@ describe("DOM round trip", () => {
     Effect.gen(function* () {
       const once = Xml.serialize((yield* Xml.parse(Xml.serialize(root))).root);
       const twice = Xml.serialize((yield* Xml.parse(once)).root);
+
       return twice === once;
     }),
   );

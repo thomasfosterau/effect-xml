@@ -18,15 +18,15 @@
  * input to detect the encoding, then decodes chunk by chunk, carrying
  * multi-byte sequences that straddle a chunk boundary over to the next chunk.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-import * as Str from "effect/String";
+import * as String from "effect/String";
 import {
   InvalidByteSequence,
   LimitExceeded,
@@ -36,9 +36,9 @@ import {
 import { withCurrentLimits, withCurrentLimitsStream } from "./internal/limits.ts";
 import { defaultLimits, type Limits } from "./Limits.ts";
 
-/** `f(0) … f(n - 1)`; unlike `Arr.makeBy`, which clamps `n` to at least 1, empty for `n = 0`. */
-const times = <A>(n: number, f: (i: number) => A): Array<A> =>
-  Array.from({ length: n }, (_, i) => f(i));
+/** `f(0) … f(n - 1)`; unlike `Array.makeBy`, which clamps `n` to at least 1, empty for `n = 0`. */
+const times = <A>(count: number, transform: (i: number) => A): Array<A> =>
+  globalThis.Array.from({ length: count }, (_, index) => transform(index));
 
 // -----------------------------------------------------------------------------
 // Detection
@@ -100,29 +100,31 @@ export interface SniffOptions {
   readonly encoding?: string;
 }
 
-const bomOf = (b: Uint8Array): Option.Option<Detected & { readonly encoding: Family }> => {
+const bomOf = (bytes: Uint8Array): Option.Option<Detected & { readonly encoding: Family }> => {
   const mark = (encoding: Family, bomLength: number) =>
     Option.some<Detected & { readonly encoding: Family }>({ encoding, bomLength, source: "bom" });
-  if (b[0] === 0x00 && b[1] === 0x00 && b[2] === 0xfe && b[3] === 0xff) return mark("utf-32be", 4);
-  if (b[0] === 0xff && b[1] === 0xfe && b[2] === 0x00 && b[3] === 0x00) return mark("utf-32le", 4);
-  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return mark("utf-8", 3);
-  if (b[0] === 0xfe && b[1] === 0xff) return mark("utf-16be", 2);
-  if (b[0] === 0xff && b[1] === 0xfe) return mark("utf-16le", 2);
+  if (bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0xfe && bytes[3] === 0xff)
+    return mark("utf-32be", 4);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe && bytes[2] === 0x00 && bytes[3] === 0x00)
+    return mark("utf-32le", 4);
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return mark("utf-8", 3);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return mark("utf-16be", 2);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return mark("utf-16le", 2);
   return Option.none();
 };
 
-const startsWith = (b: Uint8Array, prefix: ReadonlyArray<number>): boolean =>
-  prefix.every((x, i) => b[i] === x);
+const startsWith = (bytes: Uint8Array, prefix: ReadonlyArray<number>): boolean =>
+  prefix.every((xValue, index) => bytes[index] === xValue);
 
 type Family = "utf-8" | "utf-16le" | "utf-16be" | "utf-32le" | "utf-32be";
 
 /** The encoding family the first bytes of an XML document (`<?xml` or `<`) point to. */
-const familyOf = (b: Uint8Array): Family | "ebcdic" => {
-  if (startsWith(b, [0x00, 0x00, 0x00, 0x3c])) return "utf-32be";
-  if (startsWith(b, [0x3c, 0x00, 0x00, 0x00])) return "utf-32le";
-  if (startsWith(b, [0x00, 0x3c, 0x00, 0x3f])) return "utf-16be";
-  if (startsWith(b, [0x3c, 0x00, 0x3f, 0x00])) return "utf-16le";
-  if (startsWith(b, [0x4c, 0x6f, 0xa7, 0x94])) return "ebcdic";
+const familyOf = (bytes: Uint8Array): Family | "ebcdic" => {
+  if (startsWith(bytes, [0x00, 0x00, 0x00, 0x3c])) return "utf-32be";
+  if (startsWith(bytes, [0x3c, 0x00, 0x00, 0x00])) return "utf-32le";
+  if (startsWith(bytes, [0x00, 0x3c, 0x00, 0x3f])) return "utf-16be";
+  if (startsWith(bytes, [0x3c, 0x00, 0x3f, 0x00])) return "utf-16le";
+  if (startsWith(bytes, [0x4c, 0x6f, 0xa7, 0x94])) return "ebcdic";
   return "utf-8";
 };
 
@@ -134,25 +136,31 @@ const unitSize = (family: Family): number =>
  * to parse the (ASCII-only) XML declaration. Non-ASCII units become U+FFFD;
  * they cannot occur in a well-formed declaration.
  */
-const readAscii = (b: Uint8Array, family: Family, from: number, max = Infinity): string => {
+const readAscii = (bytes: Uint8Array, family: Family, from: number, max = Infinity): string => {
   const size = unitSize(family);
   const little = family.endsWith("le");
-  const count = Math.min(max, Math.max(0, Math.floor((b.length - from) / size)));
-  const byte = (i: number): number => b[i] ?? 0;
+  const count = Math.min(max, Math.max(0, Math.floor((bytes.length - from) / size)));
+  const byte = (index: number): number => bytes[index] ?? 0;
   // The code unit at `i`, from `size` bytes in the family's byte order.
-  const unitAt = (i: number): number =>
+  const unitAt = (index: number): number =>
     size === 1
-      ? byte(i)
+      ? byte(index)
       : size === 2
         ? little
-          ? byte(i) + byte(i + 1) * 0x100
-          : byte(i) * 0x100 + byte(i + 1)
+          ? byte(index) + byte(index + 1) * 0x100
+          : byte(index) * 0x100 + byte(index + 1)
         : little
-          ? byte(i) + byte(i + 1) * 0x100 + byte(i + 2) * 0x10000 + byte(i + 3) * 0x1000000
-          : byte(i) * 0x1000000 + byte(i + 1) * 0x10000 + byte(i + 2) * 0x100 + byte(i + 3);
-  return times(count, (n) => {
-    const unit = unitAt(from + n * size);
-    return unit < 0x80 ? String.fromCharCode(unit) : "\uFFFD";
+          ? byte(index) +
+            byte(index + 1) * 0x100 +
+            byte(index + 2) * 0x10000 +
+            byte(index + 3) * 0x1000000
+          : byte(index) * 0x1000000 +
+            byte(index + 1) * 0x10000 +
+            byte(index + 2) * 0x100 +
+            byte(index + 3);
+  return times(count, (index) => {
+    const unit = unitAt(from + index * size);
+    return unit < 0x80 ? globalThis.String.fromCharCode(unit) : "\uFFFD";
   }).join("");
 };
 
@@ -169,14 +177,20 @@ const declarationEncoding =
  * @category sniffing
  */
 export const canonicalEncoding = (label: string): Option.Option<string> => {
-  const l = label.trim().toLowerCase();
-  if (l === "utf-32" || l === "ucs-4" || l === "iso-10646-ucs-4") return Option.some("utf-32");
-  if (l === "utf-16" || l === "iso-10646-ucs-2" || l === "ucs-2" || l === "csunicode")
+  const lowerCase = label.trim().toLowerCase();
+  if (lowerCase === "utf-32" || lowerCase === "ucs-4" || lowerCase === "iso-10646-ucs-4")
+    return Option.some("utf-32");
+  if (
+    lowerCase === "utf-16" ||
+    lowerCase === "iso-10646-ucs-2" ||
+    lowerCase === "ucs-2" ||
+    lowerCase === "csunicode"
+  )
     return Option.some("utf-16");
-  if (l === "utf-32le" || l === "utf-32be") return Option.some(l);
-  if (HashSet.has(LATIN1_LABELS, l)) return Option.some("iso-8859-1");
-  if (HashSet.has(ASCII_LABELS, l)) return Option.some("us-ascii");
-  return Option.map(makeTextDecoder(l), (d) => d.encoding);
+  if (lowerCase === "utf-32le" || lowerCase === "utf-32be") return Option.some(lowerCase);
+  if (HashSet.has(LATIN1_LABELS, lowerCase)) return Option.some("iso-8859-1");
+  if (HashSet.has(ASCII_LABELS, lowerCase)) return Option.some("us-ascii");
+  return Option.map(makeTextDecoder(lowerCase), (data) => data.encoding);
 };
 
 // WHATWG folds these into windows-1252, which differs from them in 0x80-0x9F.
@@ -205,8 +219,10 @@ const ASCII_LABELS = HashSet.make(
   "csascii",
 );
 
-const isUtf16 = (e: string): boolean => e === "utf-16" || e === "utf-16le" || e === "utf-16be";
-const isUtf32 = (e: string): boolean => e === "utf-32" || e === "utf-32le" || e === "utf-32be";
+const isUtf16 = (entry: string): boolean =>
+  entry === "utf-16" || entry === "utf-16le" || entry === "utf-16be";
+const isUtf32 = (entry: string): boolean =>
+  entry === "utf-32" || entry === "utf-32le" || entry === "utf-32be";
 
 /** Whether a declared encoding agrees with the family the bytes are in (and the byte order mark, if any). */
 const agrees = (declared: string, family: Family, bom: boolean): boolean => {
@@ -287,7 +303,7 @@ export const sniffXml = (head: Uint8Array, final: boolean, options?: SniffOption
   const bom = bomOf(head);
   const family: Family | "ebcdic" = Option.match(bom, {
     onNone: () => familyOf(head),
-    onSome: (b) => b.encoding,
+    onSome: (other) => other.encoding,
   });
   if (family === "ebcdic") return unsupported("EBCDIC", "EBCDIC encodings are not supported");
   if (Option.isNone(bom) && options?.encoding !== undefined)
@@ -305,7 +321,7 @@ export const sniffXml = (head: Uint8Array, final: boolean, options?: SniffOption
   const text = declarationText(
     head,
     family,
-    Option.match(bom, { onNone: () => 0, onSome: (b) => b.bomLength }),
+    Option.match(bom, { onNone: () => 0, onSome: (other) => other.bomLength }),
   );
   if (!final && text.length < 6 && text === "<?xml".slice(0, text.length)) return needMore;
   if (!/^<\?xml[ \t\r\n]/.test(text)) return bomOrDefault();
@@ -368,7 +384,7 @@ export const sniffHtml = (head: Uint8Array, final: boolean, options?: SniffOptio
 
 /** An encoding label as HTML resolves it (WHATWG "get an encoding"). */
 const htmlEncoding = (label: string): Option.Option<string> =>
-  Option.map(makeTextDecoder(label.trim()), (d) => d.encoding);
+  Option.map(makeTextDecoder(label.trim()), (data) => data.encoding);
 
 /**
  * The WHATWG `<meta>` prescan, simplified to a scan over the bytes as Latin-1:
@@ -377,10 +393,10 @@ const htmlEncoding = (label: string): Option.Option<string> =>
  */
 const prescan = (bytes: Uint8Array): Option.Option<string> => {
   // At most PRESCAN_WINDOW bytes, so one `fromCharCode` call takes them all.
-  const text = String.fromCharCode(...bytes);
+  const text = globalThis.String.fromCharCode(...bytes);
   const tag = /<!--[\s\S]*?-->|<meta(?=[\s/])([^>]*)>?/gi;
-  return Arr.findFirst(Arr.fromIterable(text.matchAll(tag)), (m) =>
-    m[1] === undefined ? Option.none() : metaEncoding(m[1]),
+  return Array.findFirst(Array.fromIterable(text.matchAll(tag)), (match) =>
+    match[1] === undefined ? Option.none() : metaEncoding(match[1]),
   );
 };
 
@@ -388,12 +404,14 @@ const prescan = (bytes: Uint8Array): Option.Option<string> => {
 const metaEncoding = (attributes: string): Option.Option<string> => {
   const attr = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"?|'([^']*)'?|([^\s>]*)))?/g;
   // The first occurrence of an attribute wins.
-  const attrs = Arr.reduce(
-    Arr.fromIterable(attributes.matchAll(attr)),
+  const attrs = Array.reduce(
+    Array.fromIterable(attributes.matchAll(attr)),
     HashMap.empty<string, string>(),
-    (acc, a) => {
-      const name = (a[1] ?? "").toLowerCase();
-      return HashMap.has(acc, name) ? acc : HashMap.set(acc, name, a[2] ?? a[3] ?? a[4] ?? "");
+    (acc, match) => {
+      const name = (match[1] ?? "").toLowerCase();
+      return HashMap.has(acc, name)
+        ? acc
+        : HashMap.set(acc, name, match[2] ?? match[3] ?? match[4] ?? "");
     },
   );
   const charset = HashMap.get(attrs, "charset");
@@ -416,8 +434,8 @@ const metaEncoding = (attributes: string): Option.Option<string> => {
 
 /** WHATWG "extracting a character encoding from a meta element". */
 const charsetFromContent = (content: string): Option.Option<string> => {
-  const m = /charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;"']+))/i.exec(content);
-  return m === null ? Option.none() : Option.fromUndefinedOr(m[1] ?? m[2] ?? m[3]);
+  const match = /charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;"']+))/i.exec(content);
+  return match === null ? Option.none() : Option.fromUndefinedOr(match[1] ?? match[2] ?? match[3]);
 };
 
 // -----------------------------------------------------------------------------
@@ -454,11 +472,11 @@ const singleByte = (max: number): Decoder => {
   let offset = 0;
   return {
     decode(bytes) {
-      const bad = bytes.findIndex((b) => b > max);
+      const bad = bytes.findIndex((byte) => byte > max);
       if (bad !== -1) return offset + bad;
       // `fromCharCode` in slices of 8192, under the engines' argument-count limit.
-      const out = times(Math.ceil(bytes.length / 8192), (n) =>
-        String.fromCharCode(...bytes.subarray(n * 8192, (n + 1) * 8192)),
+      const out = times(Math.ceil(bytes.length / 8192), (index) =>
+        globalThis.String.fromCharCode(...bytes.subarray(index * 8192, (index + 1) * 8192)),
       ).join("");
       offset += bytes.length;
       return out;
@@ -476,12 +494,12 @@ const utf32 = (little: boolean): Decoder => {
       const whole = all.byteLength - (all.byteLength % 4);
       if (final && whole !== all.byteLength) return offset + whole;
       const view = new DataView(all.buffer, all.byteOffset, whole);
-      const codePoints = times(whole / 4, (n) => view.getUint32(n * 4, little));
+      const codePoints = times(whole / 4, (index) => view.getUint32(index * 4, little));
       const bad = codePoints.findIndex((cp) => cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff));
       if (bad !== -1) return offset + bad * 4;
       // `fromCodePoint` in slices of 8192, under the engines' argument-count limit.
-      const out = times(Math.ceil(codePoints.length / 8192), (n) =>
-        String.fromCodePoint(...codePoints.slice(n * 8192, (n + 1) * 8192)),
+      const out = times(Math.ceil(codePoints.length / 8192), (index) =>
+        globalThis.String.fromCodePoint(...codePoints.slice(index * 8192, (index + 1) * 8192)),
       ).join("");
       offset += whole;
       carry = all.slice(whole);
@@ -514,10 +532,10 @@ const decoderFor = (encoding: string, fatal: boolean): Decoder => {
   });
 };
 
-const concat = (a: Uint8Array, b: Uint8Array): Uint8Array => {
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a, 0);
-  out.set(b, a.length);
+const concat = (left: Uint8Array, right: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(left.length + right.length);
+  out.set(left, 0);
+  out.set(right, left.length);
   return out;
 };
 
@@ -612,7 +630,7 @@ export class ByteDecoder {
 
   private runWith(decoder: Decoder, bytes: Uint8Array, final: boolean): string | DecodeError {
     const out = decoder.decode(bytes, final);
-    return P.isNumber(out)
+    return Predicate.isNumber(out)
       ? new InvalidByteSequence({ encoding: this.encoding, offset: out + this.skipped })
       : out;
   }
@@ -620,7 +638,7 @@ export class ByteDecoder {
 
 /** A decoder's output as an effect: the text, or its failure. */
 const lift = (out: string | DecodeError | LimitExceeded) =>
-  P.isString(out) ? Effect.succeed(out) : Effect.fail(out);
+  Predicate.isString(out) ? Effect.succeed(out) : Effect.fail(out);
 
 /**
  * Decode a stream of bytes into a stream of text, detecting the encoding from
@@ -640,7 +658,7 @@ export const decode =
         const decoder = new ByteDecoder(withLimit(limits, options));
         const body = input.pipe(Stream.mapEffect((chunk) => lift(decoder.write(chunk))));
         const tail = Stream.fromEffect(Effect.suspend(() => lift(decoder.end())));
-        return Stream.concat(body, tail).pipe(Stream.filter(Str.isNonEmpty));
+        return Stream.concat(body, tail).pipe(Stream.filter(String.isNonEmpty));
       }),
     );
 
@@ -658,8 +676,8 @@ export const decodeBytes = (
     Effect.suspend(() => {
       const decoder = new ByteDecoder(withLimit(limits, options));
       const first = decoder.write(bytes);
-      if (!P.isString(first)) return Effect.fail(first);
+      if (!Predicate.isString(first)) return Effect.fail(first);
       const rest = decoder.end();
-      return P.isString(rest) ? Effect.succeed(first + rest) : Effect.fail(rest);
+      return Predicate.isString(rest) ? Effect.succeed(first + rest) : Effect.fail(rest);
     }),
   );

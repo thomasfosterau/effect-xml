@@ -15,12 +15,12 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array";
-import * as Eq from "effect/Equal";
+import * as Array from "effect/Array";
+import * as Equal from "effect/Equal";
 import * as Hash from "effect/Hash";
 import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { sameNamespace } from "../internal/optional.ts";
@@ -204,8 +204,8 @@ export class HtmlElement extends Schema.TaggedClass<
   /** The value of the first attribute with this qualified name (`class`, `xlink:href`). */
   attribute(name: string): Option.Option<string> {
     return Option.map(
-      Arr.findFirst(this.attributes, (a) => a.qualifiedName === name),
-      (a) => a.value,
+      Array.findFirst(this.attributes, (attribute) => attribute.qualifiedName === name),
+      (htmlAttribute) => htmlAttribute.value,
     );
   }
 
@@ -215,31 +215,31 @@ export class HtmlElement extends Schema.TaggedClass<
     name: string,
   ): Option.Option<string> {
     return Option.map(
-      Arr.findFirst(
+      Array.findFirst(
         this.attributes,
-        (a) => a.name === name && sameNamespace(a.namespace, namespace),
+        (attribute) => attribute.name === name && sameNamespace(attribute.namespace, namespace),
       ),
-      (a) => a.value,
+      (htmlAttribute) => htmlAttribute.value,
     );
   }
 
   /** The child elements, in order. */
   get elements(): ReadonlyArray<HtmlElement> {
-    return Arr.filter(this.children, isHtmlElement);
+    return Array.filter(this.children, isHtmlElement);
   }
 
   /** The first child element with this name, in this namespace (HTML by default). */
   child(name: string, namespace: HtmlNamespace = "html"): Option.Option<HtmlElement> {
-    return Arr.findFirst(
+    return Array.findFirst(
       this.children,
-      (c): c is HtmlElement => isHtmlElement(c) && isNamed(c, name, namespace),
+      (child): child is HtmlElement => isHtmlElement(child) && isNamed(child, name, namespace),
     );
   }
 
   /** The child elements with this name, in this namespace (HTML by default), in order. */
   childElements(name: string, namespace: HtmlNamespace = "html"): ReadonlyArray<HtmlElement> {
     return this.children.filter(
-      (c): c is HtmlElement => isHtmlElement(c) && isNamed(c, name, namespace),
+      (child): child is HtmlElement => isHtmlElement(child) && isNamed(child, name, namespace),
     );
   }
 
@@ -249,7 +249,7 @@ export class HtmlElement extends Schema.TaggedClass<
    * template contents are not descendants.
    */
   descendants(name: string, namespace: HtmlNamespace = "html"): ReadonlyArray<HtmlElement> {
-    return Iterable.reduce(walk(this.children), Arr.empty<HtmlElement>(), (out, step) => {
+    return Iterable.reduce(walk(this.children), Array.empty<HtmlElement>(), (out, step) => {
       if (isEnter(step) && isHtmlElement(step.node) && isNamed(step.node, name, namespace))
         out.push(step.node);
       return out;
@@ -267,7 +267,7 @@ export class HtmlElement extends Schema.TaggedClass<
   }
 
   /** Compares by value, at any depth. */
-  [Eq.symbol](that: Eq.Equal): boolean {
+  [Equal.symbol](that: Equal.Equal): boolean {
     return isHtmlElementNode(that) && sameTree<HtmlTree>(this, that, childrenOf);
   }
 
@@ -283,7 +283,7 @@ export class HtmlElement extends Schema.TaggedClass<
  * @category guards
  */
 export const isHtmlElement = (node: HtmlNode): node is HtmlElement =>
-  P.isTagged(node, "HtmlElement");
+  Predicate.isTagged(node, "HtmlElement");
 
 /**
  * Is this node text?
@@ -291,7 +291,8 @@ export const isHtmlElement = (node: HtmlNode): node is HtmlElement =>
  * @since 0.1.0
  * @category guards
  */
-export const isHtmlText = (node: HtmlNode): node is HtmlText => P.isTagged(node, "HtmlText");
+export const isHtmlText = (node: HtmlNode): node is HtmlText =>
+  Predicate.isTagged(node, "HtmlText");
 
 /**
  * Is this a document (rather than a node)?
@@ -300,14 +301,14 @@ export const isHtmlText = (node: HtmlNode): node is HtmlText => P.isTagged(node,
  * @category guards
  */
 export const isHtmlDocument = (input: HtmlDocument | HtmlNode): input is HtmlDocument =>
-  P.isTagged(input, "HtmlDocument");
+  Predicate.isTagged(input, "HtmlDocument");
 
 const isNamed = (el: HtmlElement, name: string, namespace: HtmlNamespace): boolean =>
   el.name === name && el.namespace === namespace;
 
 /** The concatenated data of the text nodes under `el`, in document order. */
 const textContentOf = (el: HtmlElement): string =>
-  Arr.join(
+  Array.join(
     Iterable.filterMap(walk(el.children), (step) =>
       isEnter(step) && isHtmlText(step.node) ? Result.succeed(step.node.data) : Result.failVoid,
     ),
@@ -393,11 +394,11 @@ export class HtmlDocument extends Schema.TaggedClass<
    * @since 0.5.0
    */
   get documentElementOption(): Option.Option<HtmlElement> {
-    return Arr.findFirst(this.children, isHtmlElement);
+    return Array.findFirst(this.children, isHtmlElement);
   }
 
   /** Compares by value, at any depth. */
-  [Eq.symbol](that: Eq.Equal): boolean {
+  [Equal.symbol](that: Equal.Equal): boolean {
     return isHtmlDocumentNode(that) && sameTree<HtmlTree>(this, that, childrenOf);
   }
 

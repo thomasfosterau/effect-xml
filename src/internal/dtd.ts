@@ -20,11 +20,11 @@
  * entities fail with typed errors.
  */
 import { type ParseError, Parser, Token } from "@thomasfosterau/effect-parse";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as MutableHashMap from "effect/MutableHashMap";
 import * as MutableHashSet from "effect/MutableHashSet";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import { resolveLimits, type Limits } from "../Limits.ts";
 import { isXmlChar, type EntityResolver, type ExpansionFailure } from "./entities.ts";
@@ -55,14 +55,14 @@ interface PredefinedEntities {
 const PREDEFINED: PredefinedEntities = { lt: "<", gt: ">", amp: "&", apos: "'", quot: '"' };
 
 /** Collapse runs of spaces and trim: normalization for tokenized attribute types. */
-export const collapse = (s: string): string => s.replace(/ +/g, " ").replace(/^ | $/g, "");
+export const collapse = (text: string): string => text.replace(/ +/g, " ").replace(/^ | $/g, "");
 
 /** A character reference body (`#38`, `#x26`) as a string, or null if it isn't a valid one. */
 const charRef = (body: string): string | null => {
-  const m = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(body);
-  if (m === null) return null;
+  const match = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(body);
+  if (match === null) return null;
   // One of the two groups matched.
-  const cp = m[1] !== undefined ? parseInt(m[1], 16) : parseInt(m[2] ?? "", 10);
+  const cp = match[1] !== undefined ? parseInt(match[1], 16) : parseInt(match[2] ?? "", 10);
   return isXmlChar(cp) ? String.fromCodePoint(cp) : null;
 };
 
@@ -91,7 +91,7 @@ interface RawAttribute {
   readonly value: string | null;
 }
 
-const S = Token.takeWhile(" \t\r\n", { min: 1 }).pipe(Parser.expected("whitespace"));
+const parser = Token.takeWhile(" \t\r\n", { min: 1 }).pipe(Parser.expected("whitespace"));
 const S0 = Token.takeWhile(" \t\r\n");
 const lit = Token.literal;
 const quoted: Parser.Parser<string> = Parser.alt(
@@ -100,7 +100,12 @@ const quoted: Parser.Parser<string> = Parser.alt(
 ).pipe(Parser.expected("a quoted string"));
 
 /** `NDataDecl ::= S 'NDATA' S Name` (general entities only, §4.2.2). */
-const nDataDecl = Parser.seq(S, lit("NDATA"), S, Name.pipe(Parser.expected("a notation name")));
+const nDataDecl = Parser.seq(
+  parser,
+  lit("NDATA"),
+  parser,
+  Name.pipe(Parser.expected("a notation name")),
+);
 
 /** A parameter entity's `ExternalID`. */
 const externalEntity: Parser.Parser<unknown> = ExternalID;
@@ -114,17 +119,18 @@ const unparsedEntity: Parser.Parser<unknown> = Parser.seq(ExternalID, Parser.opt
  */
 const entityDecl: Parser.Parser<Decl> = Parser.gen(function* () {
   yield* lit("<!ENTITY");
-  yield* S;
-  const parameter = (yield* Parser.optional(Parser.seq(lit("%"), S))) !== undefined;
+  yield* parser;
+  const parameter = (yield* Parser.optional(Parser.seq(lit("%"), parser))) !== undefined;
   // A Name: with namespace processing on, a colon in it is an error there.
   const name = yield* Name.pipe(Parser.expected("an entity name"));
-  yield* S;
+  yield* parser;
   const value = yield* Parser.alt(
     quoted,
     Parser.as(parameter ? externalEntity : unparsedEntity, null),
   ).pipe(Parser.expected("an entity value or external identifier"));
   yield* S0;
   yield* lit(">");
+
   return { _tag: "Entity", name, value, parameter } as const;
 });
 
@@ -147,41 +153,43 @@ const alternatives = (item: Parser.Parser<string>): Parser.Parser<true> =>
 const attType: Parser.Parser<boolean> = Parser.alt(
   Parser.as(lit("CDATA"), false),
   Parser.preceded(
-    Parser.seq(lit("NOTATION"), S),
+    Parser.seq(lit("NOTATION"), parser),
     Parser.cut(alternatives(Name.pipe(Parser.expected("a notation name")))),
   ),
   Parser.preceded(
     Parser.peek(lit("(")),
     Parser.cut(alternatives(Nmtoken.pipe(Parser.expected("a name token")))),
   ),
-  ...["IDREFS", "IDREF", "ID", "ENTITY", "ENTITIES", "NMTOKENS", "NMTOKEN"].map((t) =>
-    Parser.as(lit(t), true),
+  ...["IDREFS", "IDREF", "ID", "ENTITY", "ENTITIES", "NMTOKENS", "NMTOKEN"].map((text) =>
+    Parser.as(lit(text), true),
   ),
 ).pipe(Parser.expected("an attribute type"));
 
 const defaultDecl: Parser.Parser<string | null> = Parser.alt(
   Parser.as(lit("#REQUIRED"), null),
   Parser.as(lit("#IMPLIED"), null),
-  Parser.preceded(Parser.optional(Parser.seq(lit("#FIXED"), S)), quoted),
+  Parser.preceded(Parser.optional(Parser.seq(lit("#FIXED"), parser)), quoted),
 ).pipe(Parser.expected("a default value"));
 
 const attDef: Parser.Parser<RawAttribute> = Parser.gen(function* () {
-  yield* S;
+  yield* parser;
   const name = yield* Name;
-  yield* S;
+  yield* parser;
   const tokenized = yield* attType;
-  yield* S;
+  yield* parser;
   const value = yield* defaultDecl;
+
   return { name, tokenized, value };
 });
 
 const attlistDecl: Parser.Parser<Decl> = Parser.gen(function* () {
   yield* lit("<!ATTLIST");
-  yield* S;
+  yield* parser;
   const element = yield* Name.pipe(Parser.expected("an element name"));
   const attributes = yield* Parser.repeat(Parser.backtrack(attDef));
   yield* S0;
   yield* lit(">");
+
   return { _tag: "Attlist", element, attributes } as const;
 });
 
@@ -211,6 +219,7 @@ const group: Parser.Parser<true> = Parser.suspend(() =>
     yield* lit(")").pipe(
       Parser.expected(connector === undefined ? '"|", "," or ")"' : `"${connector}" or ")"`),
     );
+
     return true as const;
   }),
 );
@@ -231,8 +240,9 @@ const mixedRest: Parser.Parser<true> = Parser.gen(function* () {
   );
   yield* S0;
   yield* lit(")");
-  if (Arr.isReadonlyArrayNonEmpty(names)) yield* lit("*").pipe(Parser.expected('"*"'));
+  if (Array.isReadonlyArrayNonEmpty(names)) yield* lit("*").pipe(Parser.expected('"*"'));
   else yield* Parser.optional(lit("*"));
+
   return true as const;
 });
 
@@ -248,9 +258,9 @@ const contentspec: Parser.Parser<unknown> = Parser.alt(
 const elementDecl: Parser.Parser<Decl> = Parser.as(
   Parser.seq(
     lit("<!ELEMENT"),
-    S,
+    parser,
     Name.pipe(Parser.expected("an element name")),
-    S,
+    parser,
     contentspec,
     S0,
     lit(">"),
@@ -262,13 +272,18 @@ const elementDecl: Parser.Parser<Decl> = Parser.as(
 const notationDecl: Parser.Parser<Decl> = Parser.map(
   Parser.seq(
     lit("<!NOTATION"),
-    S,
+    parser,
     Name.pipe(Parser.expected("a notation name")),
-    S,
+    parser,
     Parser.alt(
-      Parser.seq(lit("SYSTEM"), S, SystemLiteral),
+      Parser.seq(lit("SYSTEM"), parser, SystemLiteral),
       // `PublicID ::= 'PUBLIC' S PubidLiteral`, or a full ExternalID.
-      Parser.seq(lit("PUBLIC"), S, PubidLiteral, Parser.optional(Parser.seq(S, SystemLiteral))),
+      Parser.seq(
+        lit("PUBLIC"),
+        parser,
+        PubidLiteral,
+        Parser.optional(Parser.seq(parser, SystemLiteral)),
+      ),
     ).pipe(Parser.expected("an external or public identifier")),
     S0,
     lit(">"),
@@ -326,8 +341,8 @@ const checkedSubset = subsetOf(Parser.alt(peReference, markupDecl));
 export const declaredNames = (subset: string): ReadonlyArray<string> =>
   Result.match(Parser.parse(internalSubset, subset), {
     onFailure: () => [],
-    onSuccess: Arr.filterMap((decl) =>
-      P.isTagged(decl, "Entity") || P.isTagged(decl, "Notation")
+    onSuccess: Array.filterMap((decl) =>
+      Predicate.isTagged(decl, "Entity") || Predicate.isTagged(decl, "Notation")
         ? Result.succeed(decl.name)
         : Result.failVoid,
     ),
@@ -343,10 +358,12 @@ export interface DeclarationError {
   readonly expected: string;
 }
 
-const syntaxError = (e: ParseError.ParseError): DeclarationError => ({
-  offset: e.offset,
-  expected: Option.getOrElse(e.description, () =>
-    Arr.isReadonlyArrayNonEmpty(e.expected) ? e.expected.join(" or ") : "a markup declaration",
+const syntaxError = (error: ParseError.ParseError): DeclarationError => ({
+  offset: error.offset,
+  expected: Option.getOrElse(error.description, () =>
+    Array.isReadonlyArrayNonEmpty(error.expected)
+      ? error.expected.join(" or ")
+      : "a markup declaration",
   ),
 });
 
@@ -366,15 +383,15 @@ const entityValue = (raw: string, recover: boolean): string | ExpansionFailure =
 /** Text with its character references expanded and its entity references kept, if each is one or the other. */
 const references = (raw: string, recover: boolean): string | ExpansionFailure => {
   let bad = false;
-  const malformed = (m: string): string => {
-    if (recover) return `&amp;${m.slice(1)}`;
+  const malformed = (message: string): string => {
+    if (recover) return `&amp;${message.slice(1)}`;
     bad = true;
-    return m;
+    return message;
   };
-  const value = raw.replace(/&([^;&]*);|&/g, (m, body: string | undefined) => {
-    if (body === undefined) return malformed(m);
-    if (body.startsWith("#")) return charRef(body) ?? malformed(m);
-    return invalidNameAt(body) === -1 ? m : malformed(m);
+  const value = raw.replace(/&([^;&]*);|&/g, (message, body: string | undefined) => {
+    if (body === undefined) return malformed(message);
+    if (body.startsWith("#")) return charRef(body) ?? malformed(message);
+    return invalidNameAt(body) === -1 ? message : malformed(message);
   });
   return bad ? { reason: "invalid reference" } : value;
 };
@@ -391,18 +408,20 @@ const badDefault = (name: string, reason: string): DeclarationError => ({
 
 /** Why a declaration that parsed is not well-formed, as far as its own text says. */
 const checkDecl = (decl: Decl): DeclarationError | null => {
-  if (P.isTagged(decl, "Entity")) {
+  if (Predicate.isTagged(decl, "Entity")) {
     const value = decl.value === null ? "" : entityValue(decl.value, false);
-    return P.isString(value) ? null : badEntity(decl.name, value.reason);
+    return Predicate.isString(value) ? null : badEntity(decl.name, value.reason);
   }
-  if (!P.isTagged(decl, "Attlist")) return null;
+  if (!Predicate.isTagged(decl, "Attlist")) return null;
   return Option.getOrNull(
-    Arr.findFirst(decl.attributes, (a) => {
-      if (a.value === null) return Option.none();
-      if (a.value.includes("<"))
-        return Option.some(badDefault(a.name, '"<" is not allowed in attribute values'));
-      const value = references(a.value, false);
-      return P.isString(value) ? Option.none() : Option.some(badDefault(a.name, value.reason));
+    Array.findFirst(decl.attributes, (attribute) => {
+      if (attribute.value === null) return Option.none();
+      if (attribute.value.includes("<"))
+        return Option.some(badDefault(attribute.name, '"<" is not allowed in attribute values'));
+      const value = references(attribute.value, false);
+      return Predicate.isString(value)
+        ? Option.none()
+        : Option.some(badDefault(attribute.name, value.reason));
     }),
   );
 };
@@ -417,7 +436,7 @@ export const checkSubset = (subset: string): DeclarationError | null =>
   Result.match(Parser.parse(checkedSubset, subset), {
     onFailure: syntaxError,
     onSuccess: (decls) =>
-      Option.getOrNull(Arr.findFirst(decls, (decl) => Option.fromNullishOr(checkDecl(decl)))),
+      Option.getOrNull(Array.findFirst(decls, (decl) => Option.fromNullishOr(checkDecl(decl)))),
   });
 
 export class Dtd implements EntityResolver {
@@ -447,20 +466,20 @@ export class Dtd implements EntityResolver {
     if (Result.isFailure(parsed)) return syntaxError(parsed.failure);
     // In order; the first rejected declaration stops the rest.
     return Option.getOrNull(
-      Arr.findFirst(parsed.success, (decl) => Option.fromNullishOr(this.declareOne(decl))),
+      Array.findFirst(parsed.success, (decl) => Option.fromNullishOr(this.declareOne(decl))),
     );
   }
 
   private declareOne(decl: Decl): DeclarationError | null {
-    if (P.isTagged(decl, "Entity")) return this.declareEntity(decl);
-    if (P.isTagged(decl, "Attlist")) return this.declareAttlist(decl);
+    if (Predicate.isTagged(decl, "Entity")) return this.declareEntity(decl);
+    if (Predicate.isTagged(decl, "Attlist")) return this.declareAttlist(decl);
     return null;
   }
 
   private declareEntity(decl: Extract<Decl, { _tag: "Entity" }>): DeclarationError | null {
     // Every entity value must be well-formed, whether or not it is ever used.
     const value = decl.value === null ? null : entityValue(decl.value, this.recover);
-    if (value !== null && !P.isString(value)) return badEntity(decl.name, value.reason);
+    if (value !== null && !Predicate.isString(value)) return badEntity(decl.name, value.reason);
     if (decl.parameter) return null;
     // The first declaration of an entity wins (§4.2); the predefined ones can't change.
     if (
@@ -484,26 +503,27 @@ export class Dtd implements EntityResolver {
       return fresh;
     });
     return Option.getOrNull(
-      Arr.findFirst(decl.attributes, (a) => {
+      Array.findFirst(decl.attributes, (attribute) => {
         // The first declaration of an attribute wins too, so a name already
         // declared is skipped before its default is expanded.
-        if (MutableHashMap.has(list, a.name)) return Option.none();
-        if (a.value === null) {
-          MutableHashMap.set(list, a.name, {
-            name: a.name,
-            tokenized: a.tokenized,
+        if (MutableHashMap.has(list, attribute.name)) return Option.none();
+        if (attribute.value === null) {
+          MutableHashMap.set(list, attribute.name, {
+            name: attribute.name,
+            tokenized: attribute.tokenized,
             value: null,
             charge: 0,
           });
           return Option.none();
         }
         const before = this.spent;
-        const expanded = this.expand(a.value, true, []);
-        if (!P.isString(expanded)) return Option.some(badDefault(a.name, expanded.reason));
-        MutableHashMap.set(list, a.name, {
-          name: a.name,
-          tokenized: a.tokenized,
-          value: a.tokenized ? collapse(expanded) : expanded,
+        const expanded = this.expand(attribute.value, true, []);
+        if (!Predicate.isString(expanded))
+          return Option.some(badDefault(attribute.name, expanded.reason));
+        MutableHashMap.set(list, attribute.name, {
+          name: attribute.name,
+          tokenized: attribute.tokenized,
+          value: attribute.tokenized ? collapse(expanded) : expanded,
           charge: this.spent - before,
         });
         return Option.none();
@@ -548,7 +568,9 @@ export class Dtd implements EntityResolver {
     const next = [...seen, name];
     const result =
       value.includes("<") ||
-      Array.from(value.matchAll(/&([^#;&][^;&]*);/g)).some((m) => this.isMarkup(m[1] ?? "", next));
+      globalThis.Array.from(value.matchAll(/&([^#;&][^;&]*);/g)).some((match) =>
+        this.isMarkup(match[1] ?? "", next),
+      );
     // Memoized at every level, or a chain of entities that each reference the
     // next many times is exponential. A cycle only cuts the walk short:
     // expanding a cyclic entity is an error anyway.
@@ -577,9 +599,9 @@ export class Dtd implements EntityResolver {
     return this.expanded;
   }
 
-  /** Count `n` characters of replacement text against the budget. */
-  charge(n: number): ExpansionFailure | null {
-    this.expanded += n;
+  /** Count `count` characters of replacement text against the budget. */
+  charge(count: number): ExpansionFailure | null {
+    this.expanded += count;
     const max = this.limits.maxEntityExpansion;
     return this.expanded > max
       ? { reason: "entity expansion limit exceeded", limit: { name: "maxEntityExpansion", max } }
@@ -600,9 +622,11 @@ export class Dtd implements EntityResolver {
     // later reference is resolved (or charged against the budget).
     // (Native array methods: this recurses once per nesting level, and must
     // reach its depth limit rather than overflow the stack.)
-    return Array.from(raw.matchAll(/&[^;]*;|&|[^&]+/g)).reduce<string | ExpansionFailure>(
+    return globalThis.Array.from(raw.matchAll(/&[^;]*;|&|[^&]+/g)).reduce<
+      string | ExpansionFailure
+    >(
       (out, [segment]) =>
-        P.isString(out) ? this.expandSegment(out, segment, inAttribute, stack) : out,
+        Predicate.isString(out) ? this.expandSegment(out, segment, inAttribute, stack) : out,
       "",
     );
   }
@@ -631,9 +655,9 @@ export class Dtd implements EntityResolver {
     const predefined = PREDEFINED[body];
     if (predefined !== undefined) return out + predefined;
     const value = this.replacement(body, stack);
-    if (!P.isString(value)) return value;
+    if (!Predicate.isString(value)) return value;
     const inner = this.expand(value, inAttribute, [...stack, body]);
-    return P.isString(inner) ? out + inner : inner;
+    return Predicate.isString(inner) ? out + inner : inner;
   }
 
   /** The attributes declared for an element, by name, in declaration order. */

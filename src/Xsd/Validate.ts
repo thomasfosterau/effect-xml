@@ -2,7 +2,7 @@
  * Schema-aware parsing: validating SAX events against a {@link Model} as they
  * stream, and building the typed value of the document.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -80,7 +80,7 @@ const acceptAll = (
   validator: Validator,
   events: ReadonlyArray<Sax.SaxEvent>,
 ): Option.Option<Failure> =>
-  Arr.reduce(events, Option.none<Failure>(), (failure, ev) =>
+  Array.reduce(events, Option.none<Failure>(), (failure, ev) =>
     Option.isSome(failure) ? failure : Option.fromNullOr(validator.accept(ev)),
   );
 
@@ -226,7 +226,7 @@ export const select =
         Stream.flatMap(({ values, failure }) =>
           Option.match(failure, {
             onNone: () => Stream.fromIterable(values),
-            onSome: (f) => Stream.concat(Stream.fromIterable(values), Stream.fail(f)),
+            onSome: (field) => Stream.concat(Stream.fromIterable(values), Stream.fail(field)),
           }),
         ),
       );
@@ -429,9 +429,9 @@ const childPath = (
   root: string,
   child: string,
 ): readonly [string, Readonly<Record<string, string>>] => {
-  const [r, rootNs] = childStep(root, "r");
-  const [c, childNs] = childStep(child, "c");
-  return [`/${r}/${c}`, { ...rootNs, ...childNs }];
+  const [raw, rootNs] = childStep(root, "r");
+  const [character, childNs] = childStep(child, "c");
+  return [`/${raw}/${character}`, { ...rootNs, ...childNs }];
 };
 
 /** A parser whose root values go through `value`: a schema's decoder, or nothing for {@link XsdValue}. */
@@ -446,13 +446,14 @@ const make = <S extends Schema.Top, C extends Children<C>>(
     ...options,
     root: element,
   });
-  const root = (v: Validated) => value(v.value);
+  const root = (validated: Validated) => value(validated.value);
   const stream =
     <B extends Schema.Top>(path: string | Path, of: B, options?: CompileOptions) =>
     <E, R>(events: Stream.Stream<Sax.SaxEvent, E, R>) => {
       const decodeOf = Schema.decodeUnknownEffect(of);
-      return Stream.mapEffect(select(model, path, { ...options, root: element })(events), (v) =>
-        decodeOf(v),
+      return Stream.mapEffect(
+        select(model, path, { ...options, root: element })(events),
+        (xsdValue) => decodeOf(xsdValue),
       );
     };
   return {

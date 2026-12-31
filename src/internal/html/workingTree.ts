@@ -4,7 +4,7 @@
  * mutable, with parent pointers, until `freeze.ts` converts them. Everything
  * else (attributes, text, comments) is its final node straight away.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import { HTML_NS, MATHML_NS, SVG_NS } from "../../Html/Namespaces.ts";
 import type { HtmlAttribute, HtmlNode } from "../../Html/Node.ts";
 import type { Attributes } from "./state.ts";
@@ -49,10 +49,10 @@ export const mkElement = (name: string, attrs: Attributes, ns: string = HTML_NS)
 export const isElementNode = (node: MNode): node is MElement => node._tag === "MElement";
 
 export const detach = (node: MElement): void => {
-  const p = node.parent;
-  if (p === null) return;
-  const i = p.children.indexOf(node);
-  if (i !== -1) p.children.splice(i, 1);
+  const parent = node.parent;
+  if (parent === null) return;
+  const found = parent.children.indexOf(node);
+  if (found !== -1) parent.children.splice(found, 1);
   node.parent = null;
 };
 
@@ -89,7 +89,7 @@ export const isMathMLTextIP = (el: MElement): boolean =>
 
 export const isHTMLIntegrationPoint = (el: MElement): boolean => {
   if (el.ns === MATHML_NS && el.name === "annotation-xml") {
-    const enc = el.attrs.find((a) => a.name === "encoding")?.value.toLowerCase();
+    const enc = el.attrs.find((attr) => attr.name === "encoding")?.value.toLowerCase();
     return enc === "text/html" || enc === "application/xhtml+xml";
   }
   return (
@@ -105,18 +105,18 @@ export const isSpecialElement = (el: MElement): boolean => {
 };
 
 export const sameAttrs = (
-  a: ReadonlyArray<HtmlAttribute>,
-  b: ReadonlyArray<HtmlAttribute>,
+  left: ReadonlyArray<HtmlAttribute>,
+  right: ReadonlyArray<HtmlAttribute>,
 ): boolean =>
-  a.length === b.length &&
-  Arr.every(a, (x) => {
-    const y = b.find((z) => z.name === x.name);
-    return y !== undefined && y.value === x.value;
+  left.length === right.length &&
+  Array.every(left, (htmlAttribute) => {
+    const findResult = right.find((last) => last.name === htmlAttribute.name);
+    return findResult !== undefined && findResult.value === htmlAttribute.value;
   });
 
 export const mergeAttrs = (el: MElement, attrs: ReadonlyArray<HtmlAttribute>): void =>
-  Arr.forEach(attrs, (a) => {
-    if (!el.attrs.some((x) => x.name === a.name)) el.attrs.push(a);
+  Array.forEach(attrs, (attr) => {
+    if (!el.attrs.some((htmlAttribute) => htmlAttribute.name === attr.name)) el.attrs.push(attr);
   });
 
 /** Make `children` the children of `parent`. */
@@ -129,6 +129,6 @@ export const adoptChildren = (parent: MElement, children: Array<MNode>): void =>
 export const cloneMNode = (node: MNode): MNode => {
   if (!isElementNode(node)) return node;
   const el = mkElement(node.name, node.attrs.slice(), node.ns);
-  adoptChildren(el, Arr.map(node.children, cloneMNode));
+  adoptChildren(el, Array.map(node.children, cloneMNode));
   return el;
 };

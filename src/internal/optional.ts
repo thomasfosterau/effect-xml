@@ -8,7 +8,7 @@
  */
 import * as Equivalence from "effect/Equivalence";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 
 /**
  * The object `{ [key]: value }`, or `{}` when `value` is `undefined`.
@@ -16,7 +16,7 @@ import * as R from "effect/Record";
  * @internal
  */
 export const maybe = <const K extends string, V>(key: K, value?: V): { readonly [P in K]?: V } =>
-  value === undefined ? {} : R.singleton(key, value);
+  value === undefined ? {} : Record.singleton(key, value);
 
 /**
  * Whether two optional namespace URIs (or prefixes) are the same: both absent,

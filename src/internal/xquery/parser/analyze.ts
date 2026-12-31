@@ -25,7 +25,7 @@
  * {@link resolveName} against the same {@link Scope}, so the tree it gets is
  * the one the parser built.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Option from "effect/Option";
@@ -129,22 +129,29 @@ export const resolveName = (
   });
 
 /** An expanded name's key in the static context's tables: its Clark name. */
-export const keyOf = (n: ExpandedName): string => clark(n.uri, n.local);
+export const keyOf = (expandedName: ExpandedName): string =>
+  clark(expandedName.uri, expandedName.local);
 
 /** A name as written, for messages. */
-export const show = (n: EQName): string =>
-  Option.match(n.uri, {
-    onSome: (uri) => `Q{${uri}}${n.local}`,
+export const show = (eqName: EQName): string =>
+  Option.match(eqName.uri, {
+    onSome: (uri) => `Q{${uri}}${eqName.local}`,
     onNone: () =>
-      Option.match(n.prefix, { onNone: () => n.local, onSome: (p) => `${p}:${n.local}` }),
+      Option.match(eqName.prefix, {
+        onNone: () => eqName.local,
+        onSome: (path) => `${path}:${eqName.local}`,
+      }),
   });
 
-const isOpaque = (scope: Scope, n: ExpandedName): boolean =>
-  HashSet.has(scope.context.opaqueNamespaces, n.uri);
+const isOpaque = (scope: Scope, expandedName: ExpandedName): boolean =>
+  HashSet.has(scope.context.opaqueNamespaces, expandedName.uri);
 
 /** Check a name: its prefix must be bound. */
 export const nameErrors = (scope: Scope, name: EQName, kind: NameKind): Errors =>
-  Result.match(resolveName(scope, name, kind), { onFailure: (e) => [e], onSuccess: () => none });
+  Result.match(resolveName(scope, name, kind), {
+    onFailure: (error) => [error],
+    onSuccess: () => none,
+  });
 
 /** Resolve a name, then check what it names. */
 const withName = (
@@ -153,18 +160,21 @@ const withName = (
   kind: NameKind,
   check: (n: ExpandedName) => Errors,
 ): Errors =>
-  Result.match(resolveName(scope, name, kind), { onFailure: (e) => [e], onSuccess: check });
+  Result.match(resolveName(scope, name, kind), { onFailure: (error) => [error], onSuccess: check });
 
 /** `scope` with the variables `names` in scope. */
 export const bind = (scope: Scope, names: ReadonlyArray<ExpandedName>): Scope => ({
   ...scope,
-  variables: Arr.reduce(names, scope.variables, (vs, n) => HashSet.add(vs, keyOf(n))),
+  variables: Array.reduce(names, scope.variables, (vs, name) => HashSet.add(vs, keyOf(name))),
 });
 
 /** Resolve variable names to bind, keeping the ones that resolve. */
 const resolveAll = (scope: Scope, names: ReadonlyArray<EQName>): ReadonlyArray<ExpandedName> =>
-  names.flatMap((n) =>
-    Result.match(resolveName(scope, n, "variable"), { onFailure: () => [], onSuccess: (x) => [x] }),
+  names.flatMap((name) =>
+    Result.match(resolveName(scope, name, "variable"), {
+      onFailure: () => [],
+      onSuccess: (expandedName) => [expandedName],
+    }),
   );
 
 /** The first name that appears twice in a list, by expanded name. */
@@ -173,13 +183,13 @@ const duplicate = (
   names: ReadonlyArray<EQName>,
   kind: NameKind,
 ): Option.Option<EQName> => {
-  const keys = names.map((n) =>
-    Result.match(resolveName(scope, n, kind), {
-      onFailure: () => `\u0000${show(n)}`,
+  const keys = names.map((name) =>
+    Result.match(resolveName(scope, name, kind), {
+      onFailure: () => `\u0000${show(name)}`,
       onSuccess: keyOf,
     }),
   );
-  return Arr.findFirst(names, (_, i) => keys.indexOf(keys[i] ?? "") !== i);
+  return Array.findFirst(names, (_, index) => keys.indexOf(keys[index] ?? "") !== index);
 };
 
 // Types -----------------------------------------------------------------------
@@ -213,14 +223,14 @@ const typeProblem = (
 
 /** Check a type name: an atomic type in an item type, a castable type in `cast`, any type in an element or attribute test. */
 const typeName = (scope: Scope, name: EQName, use: TypeUse): Errors =>
-  withName(scope, name, "type", (n) =>
-    isOpaque(scope, n)
+  withName(scope, name, "type", (expandedName) =>
+    isOpaque(scope, expandedName)
       ? none
       : Option.match(
           typeProblem(
             use,
-            n.uri === Namespaces.xs ? xsType(n.local) : "unknown",
-            n.local,
+            expandedName.uri === Namespaces.xs ? xsType(expandedName.local) : "unknown",
+            expandedName.local,
             scope.context.xquery,
           ),
           {
@@ -231,8 +241,8 @@ const typeName = (scope: Scope, name: EQName, use: TypeUse): Errors =>
   );
 
 const declaredName = (scope: Scope, name: EQName, kind: NameKind): Errors =>
-  withName(scope, name, kind, (n) =>
-    isOpaque(scope, n)
+  withName(scope, name, kind, (expandedName) =>
+    isOpaque(scope, expandedName)
       ? none
       : [
           staticError(
@@ -244,11 +254,11 @@ const declaredName = (scope: Scope, name: EQName, kind: NameKind): Errors =>
   );
 
 const optionNames = (scope: Scope, name: Option.Option<EQName>, kind: NameKind): Errors =>
-  Option.match(name, { onNone: () => none, onSome: (n) => nameErrors(scope, n, kind) });
+  Option.match(name, { onNone: () => none, onSome: (eqName) => nameErrors(scope, eqName, kind) });
 
 /** The static errors of an item type: unbound prefixes, unknown types and declarations. */
-export const itemType = (scope: Scope, t: ItemType): Errors =>
-  ItemType.$match(t, {
+export const itemType = (scope: Scope, target: ItemType): Errors =>
+  ItemType.$match(target, {
     AnyItem: () => none,
     AnyKind: () => none,
     Comment: () => none,
@@ -259,19 +269,19 @@ export const itemType = (scope: Scope, t: ItemType): Errors =>
     ProcessingInstruction: () => none,
     Atomic: ({ name }) => typeName(scope, name, "item"),
     Document: ({ element }) =>
-      Option.match(element, { onNone: () => none, onSome: (e) => itemType(scope, e) }),
+      Option.match(element, { onNone: () => none, onSome: (entry) => itemType(scope, entry) }),
     Element: ({ name, type }) => [
       ...optionNames(scope, name, "element"),
       ...Option.match(type, {
         onNone: () => none,
-        onSome: (n) => typeName(scope, n, "declaration"),
+        onSome: (eqName) => typeName(scope, eqName, "declaration"),
       }),
     ],
     Attribute: ({ name, type }) => [
       ...optionNames(scope, name, "attribute"),
       ...Option.match(type, {
         onNone: () => none,
-        onSome: (n) => typeName(scope, n, "declaration"),
+        onSome: (eqName) => typeName(scope, eqName, "declaration"),
       }),
     ],
     SchemaElement: ({ name }) => declaredName(scope, name, "element"),
@@ -279,24 +289,25 @@ export const itemType = (scope: Scope, t: ItemType): Errors =>
     AnyFunction: ({ annotations }) => annotationErrors(scope, annotations),
     TypedFunction: ({ annotations, parameters, result }) => [
       ...annotationErrors(scope, annotations),
-      ...parameters.flatMap((p) => sequenceType(scope, p)),
+      ...parameters.flatMap((parameter) => sequenceType(scope, parameter)),
       ...sequenceType(scope, result),
     ],
     TypedMap: ({ key, value }) => [...typeName(scope, key, "item"), ...sequenceType(scope, value)],
     TypedArray: ({ member }) => sequenceType(scope, member),
   });
 
-const sequenceType = (scope: Scope, t: SequenceTypeT): Errors =>
-  SequenceType.$match(t, {
+const sequenceType = (scope: Scope, target: SequenceTypeT): Errors =>
+  SequenceType.$match(target, {
     EmptySequence: () => none,
     Items: ({ item }) => itemType(scope, item),
   });
 
 /** The static errors of an optional sequence type. */
-export const optionalType = (scope: Scope, t: Option.Option<SequenceTypeT>): Errors =>
-  Option.match(t, { onNone: () => none, onSome: (x) => sequenceType(scope, x) });
+export const optionalType = (scope: Scope, option: Option.Option<SequenceTypeT>): Errors =>
+  Option.match(option, { onNone: () => none, onSome: (item) => sequenceType(scope, item) });
 
-const singleType = (scope: Scope, t: SingleType): Errors => typeName(scope, t.name, "cast");
+const singleType = (scope: Scope, target: SingleType): Errors =>
+  typeName(scope, target.name, "cast");
 
 /** The namespaces nothing may be declared in (XQST0045). */
 export const reservedNamespaces: ReadonlyArray<string> = [
@@ -315,28 +326,31 @@ const xqueryNamespace = "http://www.w3.org/2012/xquery";
 /** An annotation's name: unprefixed names are in {@link xqueryNamespace}. */
 export const annotationName = (
   scope: Scope,
-  a: Annotation,
+  annotation: Annotation,
 ): Result.Result<ExpandedName, StaticError> =>
-  Option.isNone(a.name.prefix) && Option.isNone(a.name.uri)
-    ? Result.succeed({ uri: xqueryNamespace, local: a.name.local })
-    : resolveName(scope, a.name, "other");
+  Option.isNone(annotation.name.prefix) && Option.isNone(annotation.name.uri)
+    ? Result.succeed({ uri: xqueryNamespace, local: annotation.name.local })
+    : resolveName(scope, annotation.name, "other");
 
 /** `%public` or `%private`. */
-export const isVisibility = (n: ExpandedName): boolean =>
-  n.uri === xqueryNamespace && (n.local === "public" || n.local === "private");
+export const isVisibility = (expandedName: ExpandedName): boolean =>
+  expandedName.uri === xqueryNamespace &&
+  (expandedName.local === "public" || expandedName.local === "private");
 
 /** `XQST0045`: annotations in a reserved namespace, other than `%public` and `%private`. */
 export const annotationErrors = (scope: Scope, annotations: ReadonlyArray<Annotation>): Errors =>
-  annotations.flatMap((a) =>
-    Result.match(annotationName(scope, a), {
-      onFailure: (e) => [e],
-      onSuccess: (n) =>
-        (Arr.contains(reservedNamespaces, n.uri) || n.uri === xqueryNamespace) && !isVisibility(n)
+  annotations.flatMap((annotation) =>
+    Result.match(annotationName(scope, annotation), {
+      onFailure: (error) => [error],
+      onSuccess: (expandedName) =>
+        (Array.contains(reservedNamespaces, expandedName.uri) ||
+          expandedName.uri === xqueryNamespace) &&
+        !isVisibility(expandedName)
           ? [
               staticError(
                 "XQST0045",
-                `the annotation %${show(a.name)} is in a reserved namespace`,
-                a.name.offset,
+                `the annotation %${show(annotation.name)} is in a reserved namespace`,
+                annotation.name.offset,
               ),
             ]
           : none,
@@ -350,9 +364,9 @@ const aritiesOf = (scope: Scope, key: string) =>
   Option.orElse(HashMap.get(scope.context.functions, key), () => builtinArities(key));
 
 const call = (scope: Scope, name: EQName, arity: number): Errors =>
-  withName(scope, name, "function", (n) =>
-    isOpaque(scope, n) ||
-    Option.exists(aritiesOf(scope, keyOf(n)), (arities) => accepts(arities, arity))
+  withName(scope, name, "function", (expandedName) =>
+    isOpaque(scope, expandedName) ||
+    Option.exists(aritiesOf(scope, keyOf(expandedName)), (arities) => accepts(arities, arity))
       ? none
       : [
           staticError(
@@ -364,17 +378,18 @@ const call = (scope: Scope, name: EQName, arity: number): Errors =>
   );
 
 const variable = (scope: Scope, name: EQName, offset: number): Errors =>
-  withName(scope, name, "variable", (n) =>
-    HashSet.has(scope.variables, keyOf(n)) || isOpaque(scope, n)
+  withName(scope, name, "variable", (expandedName) =>
+    HashSet.has(scope.variables, keyOf(expandedName)) || isOpaque(scope, expandedName)
       ? none
       : [staticError("XPST0008", `the variable $${show(name)} is not declared`, offset)],
   );
 
-const all = (scope: Scope, es: ReadonlyArray<Expr>): Errors => es.flatMap((e) => expr(scope, e));
+const all = (scope: Scope, es: ReadonlyArray<Expr>): Errors =>
+  es.flatMap((entry) => expr(scope, entry));
 
 /** The static errors of an optional expression. */
-export const optionalExpr = (scope: Scope, e: Option.Option<Expr>): Errors =>
-  Option.match(e, { onNone: () => none, onSome: (x) => expr(scope, x) });
+export const optionalExpr = (scope: Scope, option: Option.Option<Expr>): Errors =>
+  Option.match(option, { onNone: () => none, onSome: (item) => expr(scope, item) });
 
 const nodeTest = (scope: Scope, test: NodeTestT, axis: Axis): Errors =>
   NodeTest.$match(test, {
@@ -392,7 +407,7 @@ const nodeTest = (scope: Scope, test: NodeTestT, axis: Axis): Errors =>
             ? none
             : [staticError("XPST0081", `the prefix "${prefix}" is not bound`, wildcard.offset)],
       }),
-    Kind: ({ test: t }) => itemType(scope, t),
+    Kind: ({ test: target }) => itemType(scope, target),
   });
 
 const keySpecifier = (scope: Scope, key: KeySpecifierT): Errors =>
@@ -400,7 +415,7 @@ const keySpecifier = (scope: Scope, key: KeySpecifierT): Errors =>
     Name: () => none,
     Integer: () => none,
     Wildcard: () => none,
-    Expr: ({ expr: e }) => expr(scope, e),
+    Expr: ({ expr: entry }) => expr(scope, entry),
   });
 
 /** The static errors of a parameter list: `XQST0039` for a repeated name, and the parameters' types. */
@@ -408,17 +423,20 @@ export const params = (scope: Scope, ps: ReadonlyArray<Param>): Errors => [
   ...Option.match(
     duplicate(
       scope,
-      ps.map((p) => p.name),
+      ps.map((param) => param.name),
       "variable",
     ),
     {
       onNone: () => none,
-      onSome: (n) => [
-        staticError("XQST0039", `the parameter $${show(n)} is declared twice`, n.offset),
+      onSome: (eqName) => [
+        staticError("XQST0039", `the parameter $${show(eqName)} is declared twice`, eqName.offset),
       ],
     },
   ),
-  ...ps.flatMap((p) => [...nameErrors(scope, p.name, "variable"), ...optionalType(scope, p.type)]),
+  ...ps.flatMap((param) => [
+    ...nameErrors(scope, param.name, "variable"),
+    ...optionalType(scope, param.type),
+  ]),
 ];
 
 /** The variables `catch` binds: `$err:code`, `$err:description`, … */
@@ -433,8 +451,8 @@ const catchVariables: ReadonlyArray<ExpandedName> = [
 ].map((local) => ({ uri: Namespaces.err, local }));
 
 /** The static errors of an expression in `scope`, in the order they appear. */
-export const expr = (scope: Scope, e: Expr): Errors =>
-  Expr.$match(e, {
+export const expr = (scope: Scope, entry: Expr): Errors =>
+  Expr.$match(entry, {
     IntegerLiteral: () => none,
     DecimalLiteral: () => none,
     DoubleLiteral: () => none,
@@ -450,8 +468,11 @@ export const expr = (scope: Scope, e: Expr): Errors =>
     NamedFunctionRef: ({ name, arity }) => call(scope, name, arity),
     InlineFunction: ({ annotations, params: ps, returnType, body, offset }) => [
       ...annotationErrors(scope, annotations),
-      ...(annotations.some((a) =>
-        Result.match(annotationName(scope, a), { onFailure: () => false, onSuccess: isVisibility }),
+      ...(annotations.some((annotation) =>
+        Result.match(annotationName(scope, annotation), {
+          onFailure: () => false,
+          onSuccess: isVisibility,
+        }),
       )
         ? [staticError("XQST0125", "an inline function can't be %public or %private", offset)]
         : none),
@@ -462,13 +483,13 @@ export const expr = (scope: Scope, e: Expr): Errors =>
           scope,
           resolveAll(
             scope,
-            ps.map((p) => p.name),
+            ps.map((param) => param.name),
           ),
         ),
         body,
       ),
     ],
-    DynamicCall: ({ function: f, args }) => [...expr(scope, f), ...all(scope, args)],
+    DynamicCall: ({ function: node, args }) => [...expr(scope, node), ...all(scope, args)],
     Filter: ({ base, predicate }) => [...expr(scope, base), ...expr(scope, predicate)],
     Lookup: ({ base, key }) => [...expr(scope, base), ...keySpecifier(scope, key)],
     UnaryLookup: ({ key }) => keySpecifier(scope, key),
@@ -486,63 +507,69 @@ export const expr = (scope: Scope, e: Expr): Errors =>
     ],
     Binary: ({ left, right }) => [...expr(scope, left), ...expr(scope, right)],
     Unary: ({ operand }) => expr(scope, operand),
-    InstanceOf: ({ expr: x, type }) => [...expr(scope, x), ...sequenceType(scope, type)],
-    TreatAs: ({ expr: x, type }) => [...expr(scope, x), ...sequenceType(scope, type)],
-    CastableAs: ({ expr: x, type }) => [...expr(scope, x), ...singleType(scope, type)],
-    CastAs: ({ expr: x, type }) => [...expr(scope, x), ...singleType(scope, type)],
+    InstanceOf: ({ expr: item, type }) => [...expr(scope, item), ...sequenceType(scope, type)],
+    TreatAs: ({ expr: item, type }) => [...expr(scope, item), ...sequenceType(scope, type)],
+    CastableAs: ({ expr: item, type }) => [...expr(scope, item), ...singleType(scope, type)],
+    CastAs: ({ expr: item, type }) => [...expr(scope, item), ...singleType(scope, type)],
     ArrowCall: ({ base, name, args }) => [
       ...expr(scope, base),
       ...call(scope, name, args.length + 1),
       ...all(scope, args),
     ],
-    ArrowDynamic: ({ base, function: f, args }) => [
+    ArrowDynamic: ({ base, function: node, args }) => [
       ...expr(scope, base),
-      ...expr(scope, f),
+      ...expr(scope, node),
       ...all(scope, args),
     ],
     If: ({ condition, thenBranch, elseBranch }) => all(scope, [condition, thenBranch, elseBranch]),
     Quantified: ({ bindings, satisfies }) => quantified(scope, bindings, satisfies),
     Flwor: ({ clauses, return: ret }) => flwor(scope, clauses, ret),
-    Switch: ({ operand, cases, default: d }) => [
+    Switch: ({ operand, cases, default: data }) => [
       ...expr(scope, operand),
-      ...cases.flatMap((c) => [...all(scope, c.operands), ...expr(scope, c.result)]),
-      ...expr(scope, d),
+      ...cases.flatMap((switchCase) => [
+        ...all(scope, switchCase.operands),
+        ...expr(scope, switchCase.result),
+      ]),
+      ...expr(scope, data),
     ],
-    Typeswitch: ({ operand, cases, defaultVariable, default: d }) => [
+    Typeswitch: ({ operand, cases, defaultVariable, default: data }) => [
       ...expr(scope, operand),
-      ...cases.flatMap((c) => [
-        ...c.types.flatMap((t) => sequenceType(scope, t)),
-        ...optionNames(scope, c.variable, "variable"),
-        ...expr(bind(scope, resolveAll(scope, Option.toArray(c.variable))), c.result),
+      ...cases.flatMap((typeswitchCase) => [
+        ...typeswitchCase.types.flatMap((type) => sequenceType(scope, type)),
+        ...optionNames(scope, typeswitchCase.variable, "variable"),
+        ...expr(
+          bind(scope, resolveAll(scope, Option.toArray(typeswitchCase.variable))),
+          typeswitchCase.result,
+        ),
       ]),
       ...optionNames(scope, defaultVariable, "variable"),
-      ...expr(bind(scope, resolveAll(scope, Option.toArray(defaultVariable))), d),
+      ...expr(bind(scope, resolveAll(scope, Option.toArray(defaultVariable))), data),
     ],
     TryCatch: ({ body, catches }) => [
       ...expr(scope, body),
-      ...catches.flatMap((c) => [
-        ...c.tests.flatMap((t) => nodeTest(scope, t, "child")),
-        ...expr(bind(scope, catchVariables), c.body),
+      ...catches.flatMap((catchClause) => [
+        ...catchClause.tests.flatMap((test) => nodeTest(scope, test, "child")),
+        ...expr(bind(scope, catchVariables), catchClause.body),
       ]),
     ],
     Validate: ({ type, body }) => [
       ...Option.match(type, {
         onNone: () => none,
-        onSome: (t) => typeName(scope, t, "declaration"),
+        onSome: (eqName) => typeName(scope, eqName, "declaration"),
       }),
       ...expr(scope, body),
     ],
     Extension: ({ pragmas, body, offset }) => [
-      ...pragmas.flatMap((p) =>
-        Option.isNone(p.name.prefix) && Option.isNone(p.name.uri)
+      ...pragmas.flatMap((pragma) =>
+        Option.isNone(pragma.name.prefix) && Option.isNone(pragma.name.uri)
           ? none
-          : nameErrors(scope, p.name, "other"),
+          : nameErrors(scope, pragma.name, "other"),
       ),
       ...Option.match(body, {
         onNone: () => [
           staticError("XQST0079", "no pragma is recognised, and the extension has no body", offset),
         ],
-        onSome: (b) => expr(scope, b),
+        onSome: (other) => expr(scope, other),
       }),
     ],
     Ordering: ({ body }) => expr(scope, body),
@@ -565,27 +592,31 @@ export const expr = (scope: Scope, e: Expr): Errors =>
 
 const computedName = (scope: Scope, name: ComputedNameT, kind: NameKind): Errors =>
   ComputedName.$match(name, {
-    Static: ({ name: n }) => nameErrors(scope, n, kind),
-    Dynamic: ({ expr: x }) => expr(scope, x),
+    Static: ({ name: eqName }) => nameErrors(scope, eqName, kind),
+    Dynamic: ({ expr: item }) => expr(scope, item),
   });
 
 const computedNCName = (scope: Scope, name: ComputedNCNameT): Errors =>
   ComputedNCName.$match(name, {
     Static: () => none,
-    Dynamic: ({ expr: x }) => expr(scope, x),
+    Dynamic: ({ expr: item }) => expr(scope, item),
   });
 
 /** `some` / `every`: each binding's expression sees the variables bound before it. */
 const quantified = (scope: Scope, bindings: ReadonlyArray<ForBinding>, satisfies: Expr): Errors => {
-  const { errors, scope: inner } = Arr.reduce(bindings, { errors: none, scope }, (acc, b) => ({
-    errors: [
-      ...acc.errors,
-      ...expr(acc.scope, b.in),
-      ...optionalType(acc.scope, b.type),
-      ...nameErrors(acc.scope, b.name, "variable"),
-    ],
-    scope: bind(acc.scope, resolveAll(acc.scope, [b.name])),
-  }));
+  const { errors, scope: inner } = Array.reduce(
+    bindings,
+    { errors: none, scope },
+    (acc, binding) => ({
+      errors: [
+        ...acc.errors,
+        ...expr(acc.scope, binding.in),
+        ...optionalType(acc.scope, binding.type),
+        ...nameErrors(acc.scope, binding.name, "variable"),
+      ],
+      scope: bind(acc.scope, resolveAll(acc.scope, [binding.name])),
+    }),
+  );
   return [...errors, ...expr(inner, satisfies)];
 };
 
@@ -602,40 +633,49 @@ const flowBind = (flow: Flow, errors: Errors, scope: Scope, names: ReadonlyArray
   return {
     errors: [...flow.errors, ...errors],
     scope: bind(scope, resolvedNames),
-    bound: Arr.reduce(resolvedNames, flow.bound, (b, n) => HashSet.add(b, keyOf(n))),
+    bound: Array.reduce(resolvedNames, flow.bound, (accumulated, resolvedName) =>
+      HashSet.add(accumulated, keyOf(resolvedName)),
+    ),
   };
 };
 
-const sameVariable = (scope: Scope, a: EQName, b: EQName): boolean =>
-  Result.match(Result.all([resolveName(scope, a, "variable"), resolveName(scope, b, "variable")]), {
-    onFailure: () => false,
-    onSuccess: ([x, y]) => keyOf(x) === keyOf(y),
-  });
+const sameVariable = (scope: Scope, firstEqName: EQName, secondEqName: EQName): boolean =>
+  Result.match(
+    Result.all([
+      resolveName(scope, firstEqName, "variable"),
+      resolveName(scope, secondEqName, "variable"),
+    ]),
+    {
+      onFailure: () => false,
+      onSuccess: ([firstExpandedName, secondExpandedName]) =>
+        keyOf(firstExpandedName) === keyOf(secondExpandedName),
+    },
+  );
 
-const forBinding = (flow: Flow, b: ForBinding): Flow => {
+const forBinding = (flow: Flow, other: ForBinding): Flow => {
   const { scope } = flow;
-  const position = Option.toArray(b.position);
+  const position = Option.toArray(other.position);
   return flowBind(
     flow,
     [
-      ...expr(scope, b.in),
-      ...optionalType(scope, b.type),
-      ...nameErrors(scope, b.name, "variable"),
-      ...position.flatMap((p) => [
-        ...nameErrors(scope, p, "variable"),
-        ...(sameVariable(scope, b.name, p)
+      ...expr(scope, other.in),
+      ...optionalType(scope, other.type),
+      ...nameErrors(scope, other.name, "variable"),
+      ...position.flatMap((eqName) => [
+        ...nameErrors(scope, eqName, "variable"),
+        ...(sameVariable(scope, other.name, eqName)
           ? [
               staticError(
                 "XQST0089",
-                `$${show(p)} is both the range and the positional variable`,
-                p.offset,
+                `$${show(eqName)} is both the range and the positional variable`,
+                eqName.offset,
               ),
             ]
           : none),
       ]),
     ],
     scope,
-    [b.name, ...position],
+    [other.name, ...position],
   );
 };
 
@@ -643,33 +683,37 @@ type ClauseWindow = Extract<ClauseT, { readonly _tag: "Window" }>;
 
 /** The variables a window condition binds. */
 const conditionVars = (cond: ClauseWindow["start"]): ReadonlyArray<EQName> =>
-  [cond.vars.current, cond.vars.position, cond.vars.previous, cond.vars.next].flatMap((v) =>
-    Option.toArray(v),
+  [cond.vars.current, cond.vars.position, cond.vars.previous, cond.vars.next].flatMap((option) =>
+    Option.toArray(option),
   );
 
 /** A window clause: the start condition sees its own variables, the end condition the start's and its own. */
-const windowClause = (flow: Flow, c: ClauseWindow): Flow => {
+const windowClause = (flow: Flow, window: ClauseWindow): Flow => {
   const { scope } = flow;
-  const startScope = bind(scope, resolveAll(scope, conditionVars(c.start)));
+  const startScope = bind(scope, resolveAll(scope, conditionVars(window.start)));
   const names = [
-    c.name,
-    ...conditionVars(c.start),
-    ...Option.toArray(c.end).flatMap(conditionVars),
+    window.name,
+    ...conditionVars(window.start),
+    ...Option.toArray(window.end).flatMap(conditionVars),
   ];
   return flowBind(
     flow,
     [
-      ...expr(scope, c.in),
-      ...optionalType(scope, c.type),
-      ...names.flatMap((n) => nameErrors(scope, n, "variable")),
+      ...expr(scope, window.in),
+      ...optionalType(scope, window.type),
+      ...names.flatMap((name) => nameErrors(scope, name, "variable")),
       ...Option.match(duplicate(scope, names, "variable"), {
         onNone: () => none,
-        onSome: (n) => [
-          staticError("XQST0103", `the window variable $${show(n)} is bound twice`, n.offset),
+        onSome: (eqName) => [
+          staticError(
+            "XQST0103",
+            `the window variable $${show(eqName)} is bound twice`,
+            eqName.offset,
+          ),
         ],
       }),
-      ...expr(startScope, c.start.when),
-      ...Option.match(c.end, {
+      ...expr(startScope, window.start.when),
+      ...Option.match(window.end, {
         onNone: () => none,
         onSome: (end) => expr(bind(startScope, resolveAll(scope, conditionVars(end))), end.when),
       }),
@@ -683,8 +727,8 @@ const windowClause = (flow: Flow, c: ClauseWindow): Flow => {
 const unboundGroupingVariable = (flow: Flow, name: EQName): Errors =>
   Result.match(resolveName(flow.scope, name, "variable"), {
     onFailure: () => none,
-    onSuccess: (n) =>
-      HashSet.has(flow.bound, keyOf(n))
+    onSuccess: (expandedName) =>
+      HashSet.has(flow.bound, keyOf(expandedName))
         ? none
         : [
             staticError(
@@ -695,15 +739,15 @@ const unboundGroupingVariable = (flow: Flow, name: EQName): Errors =>
           ],
   });
 
-const groupBy = (flow: Flow, c: Extract<ClauseT, { readonly _tag: "GroupBy" }>): Flow =>
-  Arr.reduce(c.specs, flow, (acc, spec) =>
+const groupBy = (flow: Flow, current: Extract<ClauseT, { readonly _tag: "GroupBy" }>): Flow =>
+  Array.reduce(current.specs, flow, (acc, spec) =>
     flowBind(
       acc,
       [
         ...nameErrors(acc.scope, spec.name, "variable"),
         ...optionalType(acc.scope, spec.type),
         ...Option.match(spec.value, {
-          onSome: (v) => expr(flow.scope, v),
+          onSome: (value) => expr(flow.scope, value),
           onNone: () => unboundGroupingVariable(acc, spec.name),
         }),
         ...Option.match(spec.collation, {
@@ -716,35 +760,35 @@ const groupBy = (flow: Flow, c: Extract<ClauseT, { readonly _tag: "GroupBy" }>):
     ),
   );
 
-const clause = (flow: Flow, c: ClauseT): Flow =>
-  Clause.$match(c, {
-    For: ({ bindings }) => Arr.reduce(bindings, flow, forBinding),
+const clause = (flow: Flow, current: ClauseT): Flow =>
+  Clause.$match(current, {
+    For: ({ bindings }) => Array.reduce(bindings, flow, forBinding),
     Let: ({ bindings }) =>
-      Arr.reduce(bindings, flow, (acc, b) =>
+      Array.reduce(bindings, flow, (acc, binding) =>
         flowBind(
           acc,
           [
-            ...expr(acc.scope, b.value),
-            ...optionalType(acc.scope, b.type),
-            ...nameErrors(acc.scope, b.name, "variable"),
+            ...expr(acc.scope, binding.value),
+            ...optionalType(acc.scope, binding.type),
+            ...nameErrors(acc.scope, binding.name, "variable"),
           ],
           acc.scope,
-          [b.name],
+          [binding.name],
         ),
       ),
-    Window: (w) => windowClause(flow, w),
+    Window: (window) => windowClause(flow, window),
     Where: ({ condition }) => ({
       ...flow,
       errors: [...flow.errors, ...expr(flow.scope, condition)],
     }),
-    GroupBy: (g) => groupBy(flow, g),
+    GroupBy: (group) => groupBy(flow, group),
     OrderBy: ({ specs, offset }) => ({
       ...flow,
       errors: [
         ...flow.errors,
-        ...specs.flatMap((s) => [
-          ...expr(flow.scope, s.expr),
-          ...Option.match(s.collation, {
+        ...specs.flatMap((spec) => [
+          ...expr(flow.scope, spec.expr),
+          ...Option.match(spec.collation, {
             onNone: () => none,
             onSome: (uri) => collationErrors(flow.scope, uri, "XQST0076", offset),
           }),
@@ -756,7 +800,11 @@ const clause = (flow: Flow, c: ClauseT): Flow =>
   });
 
 const flwor = (scope: Scope, clauses: ReadonlyArray<ClauseT>, ret: Expr): Errors => {
-  const end = Arr.reduce(clauses, { errors: none, scope, bound: HashSet.empty<string>() }, clause);
+  const end = Array.reduce(
+    clauses,
+    { errors: none, scope, bound: HashSet.empty<string>() },
+    clause,
+  );
   return [...end.errors, ...expr(end.scope, ret)];
 };
 
@@ -794,54 +842,67 @@ export const collationErrors = (
 // Direct element constructors ------------------------------------------------
 
 /** The problem with one namespace declaration attribute, if any. */
-const namespaceDeclProblem = (n: DirNamespace): Option.Option<readonly [string, string]> => {
-  const prefix = Option.getOrUndefined(n.prefix);
-  if (prefix === "xmlns" || (prefix === "xml" && n.uri !== Namespaces.xml))
+const namespaceDeclProblem = (
+  dirNamespace: DirNamespace,
+): Option.Option<readonly [string, string]> => {
+  const prefix = Option.getOrUndefined(dirNamespace.prefix);
+  if (prefix === "xmlns" || (prefix === "xml" && dirNamespace.uri !== Namespaces.xml))
     return Option.some(["XQST0070", `the prefix "${prefix}" can't be declared`]);
-  if (prefix !== "xml" && (n.uri === Namespaces.xml || n.uri === Namespaces.xmlns))
-    return Option.some(["XQST0070", `"${n.uri}" can't be bound to a prefix`]);
-  return prefix !== undefined && n.uri === ""
+  if (
+    prefix !== "xml" &&
+    (dirNamespace.uri === Namespaces.xml || dirNamespace.uri === Namespaces.xmlns)
+  )
+    return Option.some(["XQST0070", `"${dirNamespace.uri}" can't be bound to a prefix`]);
+  return prefix !== undefined && dirNamespace.uri === ""
     ? Option.some(["XQST0085", `the prefix "${prefix}" can't be undeclared`])
     : Option.none();
 };
 
 const namespaceDeclErrors = (namespaces: ReadonlyArray<DirNamespace>): Errors => {
-  const prefixes = namespaces.map((n) => Option.getOrElse(n.prefix, () => ""));
-  return namespaces.flatMap((n, i): Errors => {
+  const prefixes = namespaces.map((namespace) => Option.getOrElse(namespace.prefix, () => ""));
+  return namespaces.flatMap((namespace, index): Errors => {
     const problem =
-      prefixes.indexOf(prefixes[i] ?? "") !== i
+      prefixes.indexOf(prefixes[index] ?? "") !== index
         ? Option.some([
             "XQST0071",
-            `the namespace ${prefixes[i] || "default"} is declared twice`,
+            `the namespace ${prefixes[index] || "default"} is declared twice`,
           ] as const)
-        : namespaceDeclProblem(n);
+        : namespaceDeclProblem(namespace);
     return Option.match(problem, {
       onNone: () => none,
-      onSome: ([code, why]) => [staticError(code, why, n.offset)],
+      onSome: ([code, why]) => [staticError(code, why, namespace.offset)],
     });
   });
 };
 
 /** `scope` with a direct element constructor's namespace declarations in scope. */
 export const elementScope = (scope: Scope, namespaces: ReadonlyArray<DirNamespace>): Scope =>
-  Arr.reduce(namespaces, scope, (s, n) =>
-    Option.match(n.prefix, {
-      onNone: () => ({ ...s, defaultElementNamespace: n.uri }),
-      onSome: (p) => ({ ...s, namespaces: HashMap.set(s.namespaces, p, n.uri) }),
+  Array.reduce(namespaces, scope, (accumulated, namespace) =>
+    Option.match(namespace.prefix, {
+      onNone: () => ({ ...accumulated, defaultElementNamespace: namespace.uri }),
+      onSome: (path) => ({
+        ...accumulated,
+        namespaces: HashMap.set(accumulated.namespaces, path, namespace.uri),
+      }),
     }),
   );
 
 const attributeErrors = (scope: Scope, attributes: ReadonlyArray<DirAttribute>): Errors => [
-  ...attributes.flatMap((a) => [...nameErrors(scope, a.name, "attribute"), ...all(scope, a.value)]),
+  ...attributes.flatMap((attribute) => [
+    ...nameErrors(scope, attribute.name, "attribute"),
+    ...all(scope, attribute.value),
+  ]),
   ...Option.match(
     duplicate(
       scope,
-      attributes.map((a) => a.name),
+      attributes.map((attribute) => attribute.name),
       "attribute",
     ),
     {
       onNone: () => none,
-      onSome: (n) => [staticError("XQST0040", `the attribute ${show(n)} is given twice`, n.offset)],
+      onSome: (eqName) => [
+        staticError("XQST0040", `the attribute ${show(eqName)} is given twice`, eqName.offset),
+      ],
     },
   ),
 ];

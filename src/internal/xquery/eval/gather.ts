@@ -49,18 +49,18 @@ export const gatherRest = (
 /** `items.map(f)`, gathering what every call needs. */
 export const gatherMap = <A, B>(
   items: ReadonlyArray<A>,
-  f: (item: A, index: number) => B,
+  transform: (item: A, index: number) => B,
 ): Array<B> => {
   let at = 0;
   return suspending(
     () =>
-      items.map((item, i) => {
-        at = i;
-        return f(item, i);
+      items.map((item, index) => {
+        at = index;
+        return transform(item, index);
       }),
     (suspended) =>
       gatherRest(suspended, at, (run) =>
-        items.slice(at + 1).every((item, i) => run(() => f(item, at + 1 + i))),
+        items.slice(at + 1).every((item, index) => run(() => transform(item, at + 1 + index))),
       ),
   );
 };
@@ -68,8 +68,8 @@ export const gatherMap = <A, B>(
 /** `items.filter(f)`, gathering what every call needs. */
 export const gatherFilter = <A>(
   items: ReadonlyArray<A>,
-  f: (item: A, index: number) => boolean,
+  transform: (item: A, index: number) => boolean,
 ): Array<A> => {
-  const kept = gatherMap(items, f);
-  return items.filter((_, i) => kept[i]);
+  const kept = gatherMap(items, transform);
+  return items.filter((_, index) => kept[index]);
 };

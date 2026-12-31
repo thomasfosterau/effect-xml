@@ -7,7 +7,7 @@
  * `Effect.catchTags` and the type system guarantees every case is handled.
  */
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { showPosition } from "./Position.ts";
 import { quote } from "./internal/quote.ts";
@@ -349,8 +349,10 @@ export type SaxError =
  * @since 0.1.0
  * @category guards
  */
-export const isSaxError = (u: unknown): u is SaxError =>
-  P.hasProperty(u, "_tag") && P.isString(u._tag) && isIn(saxErrorTags, u._tag);
+export const isSaxError = (input: unknown): input is SaxError =>
+  Predicate.hasProperty(input, "_tag") &&
+  Predicate.isString(input._tag) &&
+  isIn(saxErrorTags, input._tag);
 
 const saxErrorTags = tagSet(
   "UnexpectedCharacter",

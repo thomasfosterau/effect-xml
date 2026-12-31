@@ -10,7 +10,7 @@
  * sequence's range (zero for the alphabetic and roman sequences, four
  * thousand and more for roman numerals).
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as HashSet from "effect/HashSet";
 import * as Match from "effect/Match";
@@ -30,15 +30,16 @@ const zeroOf = (cp: number): number | undefined => {
   if (!isNd(cp)) return undefined;
   if (cp >= MATH_DIGITS && cp <= MATH_DIGITS + 49) return cp - ((cp - MATH_DIGITS) % 10);
   // Walk back to the first digit of the run, at most nine places.
-  const back = Arr.makeBy(9, (i) => cp - i - 1).findIndex((c) => !isNd(c));
+  const back = Array.makeBy(9, (index) => cp - index - 1).findIndex((code) => !isNd(code));
   return cp - (back < 0 ? 9 : back);
 };
 
 /** Whether a character is a digit sign: `#` or a decimal digit. */
-export const isDigitSign = (c: string): boolean => c === "#" || isNd(c.codePointAt(0) ?? 0);
+export const isDigitSign = (character: string): boolean =>
+  character === "#" || isNd(character.codePointAt(0) ?? 0);
 
 /** Whether a character is a letter or number of any kind: not a grouping separator. */
-const isAlphanumeric = (c: string): boolean => /^[\p{N}\p{L}]$/u.test(c);
+const isAlphanumeric = (character: string): boolean => /^[\p{N}\p{L}]$/u.test(character);
 
 /** Grouping separators: none, every `size` digits, or at fixed positions (digits to the right of each). */
 export type Grouping =
@@ -61,13 +62,13 @@ export const groupingOf = (
 ): Grouping => {
   const [first] = at;
   if (first === undefined) return { kind: "none" };
-  const size = Math.min(...at.map(([p]) => p));
-  const positions = HashSet.fromIterable(at.map(([p]) => p));
+  const size = Math.min(...at.map(([point]) => point));
+  const positions = HashSet.fromIterable(at.map(([point]) => point));
   const regular =
-    at.every(([p, c]) => c === first[1] && p % size === 0) &&
-    Arr.makeBy(Math.max(0, Math.ceil(digits / size) - 1), (i) => (i + 1) * size)
-      .filter((p) => p < digits)
-      .every((p) => HashSet.has(positions, p));
+    at.every(([point, character]) => character === first[1] && point % size === 0) &&
+    Array.makeBy(Math.max(0, Math.ceil(digits / size) - 1), (index) => (index + 1) * size)
+      .filter((point) => point < digits)
+      .every((point) => HashSet.has(positions, point));
   return regular ? { kind: "regular", size, separator: first[1] } : { kind: "fixed", at };
 };
 
@@ -77,12 +78,14 @@ export const groupingOf = (
  * any `#` before them, and separators neither at either end nor adjacent.
  */
 export const digitPattern = (token: string): DigitPattern | undefined => {
-  const cs = Arr.fromIterable(token);
+  const cs = Array.fromIterable(token);
   // The token as digits and separators, never two separators together or one at an end.
-  const signs = cs.map((c) => (isDigitSign(c) ? "d" : isAlphanumeric(c) ? "x" : "s")).join("");
+  const signs = cs
+    .map((character) => (isDigitSign(character) ? "d" : isAlphanumeric(character) ? "x" : "s"))
+    .join("");
   const digits = cs.filter(isDigitSign);
   const zeros = HashSet.fromIterable(
-    digits.filter((c) => c !== "#").map((c) => zeroOf(c.codePointAt(0) ?? 0) ?? 0),
+    digits.filter((digit) => digit !== "#").map((digit) => zeroOf(digit.codePointAt(0) ?? 0) ?? 0),
   );
   const [zero] = zeros;
   if (
@@ -92,10 +95,12 @@ export const digitPattern = (token: string): DigitPattern | undefined => {
     HashSet.size(zeros) > 1
   )
     return undefined;
-  const optional = digits.filter((c) => c === "#").length;
+  const optional = digits.filter((digit) => digit === "#").length;
   // Each separator's position: the digits to its right.
-  const at = cs.flatMap((c, i) =>
-    isDigitSign(c) ? [] : [[cs.slice(i + 1).filter(isDigitSign).length, c] as const],
+  const at = cs.flatMap((character, index) =>
+    isDigitSign(character)
+      ? []
+      : [[cs.slice(index + 1).filter(isDigitSign).length, character] as const],
   );
   return {
     zero,
@@ -109,33 +114,33 @@ export const digitPattern = (token: string): DigitPattern | undefined => {
 export const toFamily = (digits: string, zero: number): string =>
   zero === 0x30
     ? digits
-    : Array.from(digits, (d) =>
-        d >= "0" && d <= "9" ? String.fromCodePoint(zero + d.charCodeAt(0) - 0x30) : d,
+    : globalThis.Array.from(digits, (text) =>
+        text >= "0" && text <= "9" ? String.fromCodePoint(zero + text.charCodeAt(0) - 0x30) : text,
       ).join("");
 
 /** `digits` (one digit per element, most significant first) with the grouping's separators inserted. */
 export const insertGrouping = (digits: ReadonlyArray<string>, grouping: Grouping): string => {
   if (grouping.kind === "none") return digits.join("");
-  const n = digits.length;
+  const count = digits.length;
   const separatorAt = (fromRight: number): string | undefined =>
     grouping.kind === "regular"
       ? fromRight % grouping.size === 0
         ? grouping.separator
         : undefined
-      : grouping.at.find(([p]) => p === fromRight)?.[1];
+      : grouping.at.find(([point]) => point === fromRight)?.[1];
   return digits
-    .map((d, i) => {
-      const fromRight = n - i - 1;
+    .map((digit, index) => {
+      const fromRight = count - index - 1;
       const sep = fromRight > 0 ? separatorAt(fromRight) : undefined;
-      return sep === undefined ? d : d + sep;
+      return sep === undefined ? digit : digit + sep;
     })
     .join("");
 };
 
 /** A non-negative integer in a digit pattern: zero-padded to the mandatory digits, in the family, grouped. */
-const formatDigits = (n: bigint, pattern: DigitPattern): string => {
-  const plain = n.toString().padStart(pattern.mandatory, "0");
-  return insertGrouping(Array.from(toFamily(plain, pattern.zero)), pattern.grouping);
+const formatDigits = (count: bigint, pattern: DigitPattern): string => {
+  const plain = count.toString().padStart(pattern.mandatory, "0");
+  return insertGrouping(globalThis.Array.from(toFamily(plain, pattern.zero)), pattern.grouping);
 };
 
 // -----------------------------------------------------------------------------
@@ -157,7 +162,7 @@ export const decimal: Numbering = {
 };
 
 const range = (from: number, to: number, skip: ReadonlyArray<number> = []): ReadonlyArray<string> =>
-  Arr.makeBy(to - from + 1, (i) => from + i)
+  Array.makeBy(to - from + 1, (index) => from + index)
     .filter((cp) => !skip.includes(cp))
     .map((cp) => String.fromCodePoint(cp));
 
@@ -213,10 +218,10 @@ export const sequenceOf = (token: string): Numbering | undefined => {
 };
 
 /** Bijective base-N numbering: `a` … `z`, `aa`, `ab`, …. */
-const alphabetic = (n: bigint, letters: ReadonlyArray<string>): string => {
-  if (n <= 0n) return "";
+const alphabetic = (count: bigint, letters: ReadonlyArray<string>): string => {
+  if (count <= 0n) return "";
   const base = BigInt(letters.length);
-  return alphabetic((n - 1n) / base, letters) + (letters[Number((n - 1n) % base)] ?? "");
+  return alphabetic((count - 1n) / base, letters) + (letters[Number((count - 1n) % base)] ?? "");
 };
 
 const romanDigits: ReadonlyArray<readonly [number, string]> = [
@@ -235,8 +240,8 @@ const romanDigits: ReadonlyArray<readonly [number, string]> = [
   [1, "i"],
 ];
 
-const roman = (n: number): string =>
-  Arr.reduce(romanDigits, { out: "", rest: n }, ({ out, rest }, [value, letters]) => ({
+const roman = (count: number): string =>
+  Array.reduce(romanDigits, { out: "", rest: count }, ({ out, rest }, [value, letters]) => ({
     out: out + letters.repeat(Math.floor(rest / value)),
     rest: rest % value,
   })).out;
@@ -297,9 +302,9 @@ const scales: ReadonlyArray<string> = [
 ];
 
 /** 1 to 999 in words. */
-const belowThousand = (n: number): string => {
-  const hundreds = Math.floor(n / 100);
-  const rest = n % 100;
+const belowThousand = (count: number): string => {
+  const hundreds = Math.floor(count / 100);
+  const rest = count % 100;
   const restWords =
     rest === 0
       ? ""
@@ -311,19 +316,21 @@ const belowThousand = (n: number): string => {
 };
 
 /** A positive integer's groups of three digits, least significant first. */
-const thousands = (n: bigint): ReadonlyArray<number> =>
-  n === 0n ? [] : [Number(n % 1000n), ...thousands(n / 1000n)];
+const thousands = (count: bigint): ReadonlyArray<number> =>
+  count === 0n ? [] : [Number(count % 1000n), ...thousands(count / 1000n)];
 
 /** A non-negative integer in English words: `one thousand nine hundred and ninety-one`. */
-const englishWords = (n: bigint): string => {
-  if (n === 0n) return "zero";
-  const groups = thousands(n);
-  if (groups.length > scales.length) return n.toString();
+const englishWords = (count: bigint): string => {
+  if (count === 0n) return "zero";
+  const groups = thousands(count);
+  if (groups.length > scales.length) return count.toString();
   const parts = groups
-    .map((g, i) => [g, i] as const)
-    .filter(([g]) => g > 0)
+    .map((group, index) => [group, index] as const)
+    .filter(([group]) => group > 0)
     .toReversed()
-    .map(([g, i]) => `${belowThousand(g)}${i === 0 ? "" : ` ${scales[i] ?? ""}`}`);
+    .map(
+      ([group, index]) => `${belowThousand(group)}${index === 0 ? "" : ` ${scales[index] ?? ""}`}`,
+    );
   const last = groups[0] ?? 0;
   // "two thousand and one": a last group below a hundred joins the rest with "and".
   return parts.length > 1 && last > 0 && last < 100
@@ -343,9 +350,9 @@ const ordinalWords = /*#__PURE__*/ HashMap.make(
 
 /** The English ordinal of a number in words: its last word made ordinal (`twenty-first`, `hundredth`). */
 const ordinalOfWords = (words: string): string => {
-  const m = /^(.*?)([a-z]+)$/.exec(words);
-  if (m === null) return words;
-  const [, head = "", last = ""] = m;
+  const match = /^(.*?)([a-z]+)$/.exec(words);
+  if (match === null) return words;
+  const [, head = "", last = ""] = match;
   const ordinal = Option.getOrElse(HashMap.get(ordinalWords, last), () =>
     last.endsWith("y") ? `${last.slice(0, -1)}ieth` : `${last}th`,
   );
@@ -353,10 +360,10 @@ const ordinalOfWords = (words: string): string => {
 };
 
 /** The English ordinal suffix of a number: `st`, `nd`, `rd` or `th`. */
-const ordinalSuffix = (n: bigint): string => {
-  const teen = n % 100n;
+const ordinalSuffix = (count: bigint): string => {
+  const teen = count % 100n;
   if (teen >= 11n && teen <= 13n) return "th";
-  const last = n % 10n;
+  const last = count % 10n;
   return last === 1n ? "st" : last === 2n ? "nd" : last === 3n ? "rd" : "th";
 };
 
@@ -364,7 +371,9 @@ const styled = (words: string, style: "lower" | "upper" | "title"): string =>
   style === "upper"
     ? words.toUpperCase()
     : style === "title"
-      ? words.replace(/[a-z]+/g, (w) => (w === "and" ? w : w[0]?.toUpperCase() + w.slice(1)))
+      ? words.replace(/[a-z]+/g, (word) =>
+          word === "and" ? word : word[0]?.toUpperCase() + word.slice(1),
+        )
       : words;
 
 /** The digit pattern of a decimal sequence; `undefined` for the others. */
@@ -382,27 +391,27 @@ export const patternOf = (sequence: Numbering): DigitPattern | undefined =>
  * English) when `ordinal` is set. A number outside a sequence's range is
  * written with {@link decimal}.
  */
-export const formatInSequence = (n: bigint, sequence: Numbering, ordinal: boolean): string =>
+export const formatInSequence = (count: bigint, sequence: Numbering, ordinal: boolean): string =>
   Match.valueTags(sequence, {
     Digits: ({ pattern }) => {
-      const digits = formatDigits(n, pattern);
-      return ordinal ? digits + ordinalSuffix(n) : digits;
+      const digits = formatDigits(count, pattern);
+      return ordinal ? digits + ordinalSuffix(count) : digits;
     },
     Alphabetic: ({ letters }) =>
-      n === 0n ? formatInSequence(n, decimal, ordinal) : alphabetic(n, letters),
+      count === 0n ? formatInSequence(count, decimal, ordinal) : alphabetic(count, letters),
     Roman: ({ upper }) => {
-      if (n === 0n || n >= 4000n) return formatInSequence(n, decimal, ordinal);
-      const r = roman(Number(n));
-      return upper ? r.toUpperCase() : r;
+      if (count === 0n || count >= 4000n) return formatInSequence(count, decimal, ordinal);
+      const romanText = roman(Number(count));
+      return upper ? romanText.toUpperCase() : romanText;
     },
     Words: ({ style }) => {
-      const words = englishWords(n);
+      const words = englishWords(count);
       return styled(ordinal ? ordinalOfWords(words) : words, style);
     },
     Table: ({ entries }) => {
-      const entry = entries.find(([lo, hi]) => n >= BigInt(lo) && n <= BigInt(hi));
+      const entry = entries.find(([lo, hi]) => count >= BigInt(lo) && count <= BigInt(hi));
       return entry === undefined
-        ? formatInSequence(n, decimal, ordinal)
-        : String.fromCodePoint(entry[2] + Number(n) - entry[0]);
+        ? formatInSequence(count, decimal, ordinal)
+        : String.fromCodePoint(entry[2] + Number(count) - entry[0]);
     },
   });

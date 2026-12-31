@@ -23,8 +23,8 @@ describe("Html tokenization (lenient)", () => {
     Effect.gen(function* () {
       const nodes = yield* frag(`<p>1 < 2</p>`);
       expect(nodes[0]?._tag).toBe("HtmlElement");
-      const p = narrowAt(nodes, 0, isElement);
-      expect(p.textContent).toBe("1 < 2");
+      const narrowAtResult = narrowAt(nodes, 0, isElement);
+      expect(narrowAtResult.textContent).toBe("1 < 2");
     }),
   );
 
@@ -51,21 +51,25 @@ describe("Html lenient tree building", () => {
   it.effect("void elements do not capture following content", () =>
     Effect.gen(function* () {
       const nodes = yield* frag(`<p>a<br>b</p>`);
-      const p = narrowAt(nodes, 0, isElement);
-      expect(p.children.map((c) => c._tag)).toEqual(["HtmlText", "HtmlElement", "HtmlText"]);
-      expect(at(p.elements, 0).name).toBe("br");
-      expect(at(p.elements, 0).children.length).toBe(0);
+      const narrowAtResult = narrowAt(nodes, 0, isElement);
+      expect(narrowAtResult.children.map((child) => child._tag)).toEqual([
+        "HtmlText",
+        "HtmlElement",
+        "HtmlText",
+      ]);
+      expect(at(narrowAtResult.elements, 0).name).toBe("br");
+      expect(at(narrowAtResult.elements, 0).children.length).toBe(0);
     }),
   );
 
   it.effect("auto-closes implied tags on mismatched end tag", () =>
     Effect.gen(function* () {
       const nodes = yield* frag(`<p>x<b>bold</p>`);
-      const p = narrowAt(nodes, 0, isElement);
+      const narrowAtResult = narrowAt(nodes, 0, isElement);
       // <b> is auto-closed when </p> is seen
-      expect(p.name).toBe("p");
-      const b = p.elements.find((e) => e.name === "b");
-      expect(b?.textContent).toBe("bold");
+      expect(narrowAtResult.name).toBe("p");
+      const htmlElement = narrowAtResult.elements.find((element) => element.name === "b");
+      expect(htmlElement?.textContent).toBe("bold");
     }),
   );
 
@@ -94,7 +98,7 @@ describe("Html lenient tree building", () => {
         isElement,
       );
       expect(svg.namespace).toBe("html");
-      expect(svg.attributes.map((a) => [a.name, a.namespace])).toEqual([
+      expect(svg.attributes.map((attribute) => [attribute.name, attribute.namespace])).toEqual([
         ["viewbox", Option.none()],
       ]);
       expect(at(svg.elements, 0).attribute("xlink:href")).toEqual(Option.some("u"));
@@ -105,9 +109,16 @@ describe("Html lenient tree building", () => {
     "CDATA becomes text merged with its neighbours; a processing instruction a comment",
     () =>
       Effect.gen(function* () {
-        const p = narrowAt(yield* frag(`<p>a<![CDATA[<b>]]>c<?pi d?></p>`), 0, isElement);
-        expect(p.children.map((c) => c._tag)).toEqual(["HtmlText", "HtmlComment"]);
-        expect(p.textContent).toBe("a<b>c");
+        const narrowAtResult = narrowAt(
+          yield* frag(`<p>a<![CDATA[<b>]]>c<?pi d?></p>`),
+          0,
+          isElement,
+        );
+        expect(narrowAtResult.children.map((child) => child._tag)).toEqual([
+          "HtmlText",
+          "HtmlComment",
+        ]);
+        expect(narrowAtResult.textContent).toBe("a<b>c");
       }),
   );
 

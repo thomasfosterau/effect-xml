@@ -9,7 +9,7 @@
  * doesn't throw; `Result.try` allocated per event and showed up as a third of
  * `Html.parseDocument`'s time.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
@@ -25,9 +25,9 @@ const isLimitExceeded = Schema.is(LimitExceeded);
 export const tryDrive = <A>(drive: () => A): A | LimitExceeded => {
   try {
     return drive();
-  } catch (e) {
-    if (isLimitExceeded(e)) return e;
-    throw e;
+  } catch (error) {
+    if (isLimitExceeded(error)) return error;
+    throw error;
   }
 };
 
@@ -43,7 +43,7 @@ export const acceptAll = <A, E, R>(
   Stream.runForEachArray(events, (chunk) =>
     Effect.suspend(() => {
       const over = tryDrive(() => {
-        Arr.forEach(chunk, (event) => accept(event));
+        Array.forEach(chunk, (event) => accept(event));
         return null;
       });
       return over === null ? Effect.void : Effect.fail(over);

@@ -1,7 +1,7 @@
 /**
  * A tour of `@thomasfosterau/effect-xml`: its three layers, then XML Schema. Run with: `vp run example`
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -24,7 +24,7 @@ const saxDemo = Effect.fn("saxDemo")(function* () {
       Console.log(
         `  ${ev._tag}` +
           (Sax.isStartElement(ev)
-            ? ` <${ev.name}> ${toJson(ev.attributes.map((a) => [a.name, a.value]))}`
+            ? ` <${ev.name}> ${toJson(ev.attributes.map((attribute) => [attribute.name, attribute.value]))}`
             : "") +
           (Sax.isText(ev) ? ` ${toJson(ev.data)}` : "") +
           (Sax.isEndElement(ev) ? ` </${ev.name}>` : ""),
@@ -51,7 +51,7 @@ const xmlDemo = Effect.fn("xmlDemo")(function* () {
       ),
     { concurrency: 1, discard: true },
   );
-  yield* Option.match(Arr.head(doc.root.elements), {
+  yield* Option.match(Array.head(doc.root.elements), {
     onNone: () => Effect.void,
     onSome: (first) => Console.log("  round-trip: " + Xml.serialize(first)),
   });
@@ -67,7 +67,7 @@ const htmlDemo = Effect.fn("htmlDemo")(function* () {
 
   const nodes = yield* Html.parseFragment(`<p>Hello <b>world<br>!</p><script>if (a<b) {}</script>`);
   yield* Effect.forEach(
-    Arr.filter(nodes, Html.isHtmlElement),
+    Array.filter(nodes, Html.isHtmlElement),
     (el) => Console.log(`  fragment <${el.name}> => ${toJson(el.textContent)}`),
     { concurrency: 1, discard: true },
   );
@@ -77,7 +77,9 @@ const htmlDemo = Effect.fn("htmlDemo")(function* () {
 const errorDemo = Effect.fn("errorDemo")(function* () {
   yield* Console.log("\n# 4. Typed errors");
   yield* Xml.parse(`<a></b>`).pipe(
-    Effect.catchTag("MismatchedEndTag", (e) => Console.log(`  caught: ${e.message}`)),
+    Effect.catchTag("MismatchedEndTag", (mismatchedEndTag) =>
+      Console.log(`  caught: ${mismatchedEndTag.message}`),
+    ),
   );
 });
 
@@ -105,7 +107,9 @@ const xsdDemo = Effect.fn("xsdDemo")(function* () {
     .parse(
       `<order xmlns="urn:example:order" number="1"><placed>2026-10-23T09:30:00Z</placed></order>`,
     )
-    .pipe(Effect.catchTag("XsdValidationError", (e) => Console.log(`  caught: ${e.message}`)));
+    .pipe(
+      Effect.catchTag("XsdValidationError", (error) => Console.log(`  caught: ${error.message}`)),
+    );
 });
 
 // The entry point: run the tour in order. A failure rejects the promise, which

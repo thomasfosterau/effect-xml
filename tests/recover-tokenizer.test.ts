@@ -7,7 +7,7 @@
  */
 import { describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -43,7 +43,9 @@ const events = (input: string, options?: Sax.SaxOptions) =>
   Sax.collect(input, { recover: true, ...options });
 
 const chunked = (input: string, size: number): ReadonlyArray<string> =>
-  Arr.makeBy(Math.ceil(input.length / size), (i) => input.slice(i * size, i * size + size));
+  Array.makeBy(Math.ceil(input.length / size), (index) =>
+    input.slice(index * size, index * size + size),
+  );
 
 /** The events of `chunks` (or the failure), with every span resolved. */
 const tokenized = (chunks: ReadonlyArray<string>, options: Sax.SaxOptions) =>
@@ -52,7 +54,7 @@ const tokenized = (chunks: ReadonlyArray<string>, options: Sax.SaxOptions) =>
       yield* Effect.exit(
         Stream.fromIterable(chunks).pipe(Sax.tokenize(options), Stream.runCollect),
       ),
-      (all) => plain(Arr.fromIterable(all)),
+      (all) => plain(Array.fromIterable(all)),
     );
   });
 
@@ -142,7 +144,9 @@ describe("recover: attributes", () => {
   it.effect('a valueless attribute has the value `""`', () =>
     Effect.gen(function* () {
       const root = success(yield* recoverResult(`<td nowrap x="1" checked>t</td>`)).root;
-      expect(root.attributes.map((a) => [a.name.qualified, a.value])).toStrictEqual([
+      expect(
+        root.attributes.map((attribute) => [attribute.name.qualified, attribute.value]),
+      ).toStrictEqual([
         ["nowrap", ""],
         ["x", "1"],
         ["checked", ""],
@@ -177,7 +181,9 @@ describe("recover: attributes", () => {
         const start = (yield* events(`<a x=1  y z = 'q'>`))[0];
         expect(start?._tag).toBe("StartElement");
         const attributes = start !== undefined && Sax.isStartElement(start) ? start.attributes : [];
-        expect(attributes.map((a) => [a.name, a.value, plain(a.span)])).toMatchObject([
+        expect(
+          attributes.map((attribute) => [attribute.name, attribute.value, plain(attribute.span)]),
+        ).toMatchObject([
           ["x", "1", { start: { offset: 3 }, end: { offset: 6 } }],
           ["y", "", { start: { offset: 8 }, end: { offset: 9 } }],
           ["z", "q", { start: { offset: 10 }, end: { offset: 17 } }],
@@ -204,9 +210,9 @@ describe("recover: markup out of place at the top level", () => {
       expect(some(doc.declaration).version).toBe("1.1");
       expect(some(doc.declaration).encoding).toEqual(Option.none());
       expect(Xml.serializeDocument(doc)).toBe(`<?xml version="1.1"?><a/>`);
-      expect((yield* events(`<a/><?xml version="1.0"?>`)).map((e) => e._tag)).toStrictEqual([
-        "StartElement",
-      ]);
+      expect((yield* events(`<a/><?xml version="1.0"?>`)).map((event) => event._tag)).toStrictEqual(
+        ["StartElement"],
+      );
       expect(yield* recovered(` <?xml version="1.0"?><a/>`)).toBe("<a/>");
     }),
   );
@@ -260,7 +266,9 @@ describe("recover: what still fails", () => {
 
 /** The data of the comments a recovering tokenizer reads in `input`. */
 const comments = (input: string) =>
-  Effect.map(events(input), (evs) => evs.filter(Sax.SaxEvent.$is("Comment")).map((e) => e.data));
+  Effect.map(events(input), (evs) =>
+    evs.filter(Sax.SaxEvent.$is("Comment")).map((comment) => comment.data),
+  );
 
 describe("recover: XML5's short end tag, comments and unterminated markup", () => {
   it.effect("`</>` closes the current element", () =>
@@ -278,7 +286,7 @@ describe("recover: XML5's short end tag, comments and unterminated markup", () =
       expect(yield* recovered("<a><b><c>x</c></b>y</x></>z")).toBe("<a><b><c>x</c></b>yz</a>");
       const names = (yield* events("<a><b>x</></>"))
         .filter(Sax.SaxEvent.$is("EndElement"))
-        .map((e) => e.name);
+        .map((event) => event.name);
       expect(names).toStrictEqual(["b", "a"]);
     }),
   );
@@ -343,7 +351,7 @@ describe("recover: XML5's short end tag, comments and unterminated markup", () =
           const whole = yield* tokenized([input], { recover: true });
           expect(Exit.isSuccess(whole), input).toBe(true);
           yield* Effect.forEach(
-            Arr.range(1, input.length),
+            Array.range(1, input.length),
             (size) =>
               Effect.gen(function* () {
                 return expect(
@@ -374,6 +382,7 @@ describe("recover: XML5's short end tag, comments and unterminated markup", () =
 const withDtd = (input: string) =>
   Effect.gen(function* () {
     const doc = yield* Xml.parse(input, { recover: true, dtd: "internal" });
+
     return Xml.serialize(doc.root);
   });
 const strictWithDtd = (input: string) =>
@@ -385,9 +394,13 @@ const declaring = (value: string, content = "&e;") =>
 
 /** The tag each strict parse of an entity with `values` fails with. */
 const strictTags = (values: ReadonlyArray<string>) =>
-  Effect.forEach(values, (value) => Effect.map(strictWithDtd(declaring(value)), (e) => e._tag), {
-    concurrency: 1,
-  });
+  Effect.forEach(
+    values,
+    (value) => Effect.map(strictWithDtd(declaring(value)), (saxError) => saxError._tag),
+    {
+      concurrency: 1,
+    },
+  );
 
 describe("recover: DTD entity replacement text that isn't well-formed", () => {
   it.effect("an element left open is closed at the end of the replacement text", () =>
@@ -457,10 +470,10 @@ describe("recover: DTD entity replacement text that isn't well-formed", () => {
     Effect.gen(function* () {
       expect(
         yield* strictTags(["<b>", "</a>", "<b x=1/>", "a<!--x", "<?xml version='1.0'?>t"]),
-      ).toStrictEqual(Arr.replicate("InvalidEntity", 5));
+      ).toStrictEqual(Array.replicate("InvalidEntity", 5));
       expect(yield* strictTags(["<b>t</c>"])).toStrictEqual(["MismatchedEndTag"]);
       expect(yield* strictTags(["AT&T", "&#xZZ;", "&a b;"])).toStrictEqual(
-        Arr.replicate("MalformedDeclaration", 3),
+        Array.replicate("MalformedDeclaration", 3),
       );
     }),
   );
@@ -481,7 +494,7 @@ describe("recover: DTD entity replacement text that isn't well-formed", () => {
           '<b x="1">t</b></a>',
       );
       yield* Effect.forEach(
-        Arr.range(1, document.length),
+        Array.range(1, document.length),
         (size) =>
           Effect.gen(function* () {
             const chunks = chunked(document, size);
@@ -508,7 +521,7 @@ describe("recover: chunk boundaries", () => {
       const whole = yield* tokenized([document], { recover: true });
       expect(Exit.isSuccess(whole)).toBe(true);
       yield* Effect.forEach(
-        Arr.range(1, document.length),
+        Array.range(1, document.length),
         (size) =>
           Effect.gen(function* () {
             return expect(
@@ -525,7 +538,7 @@ describe("recover: chunk boundaries", () => {
     Effect.gen(function* () {
       const whole = yield* recovered(document);
       yield* Effect.forEach(
-        Arr.range(1, document.length),
+        Array.range(1, document.length),
         (size) =>
           Effect.gen(function* () {
             return expect(
@@ -545,9 +558,11 @@ describe("recover: chunk boundaries", () => {
     Effect.gen(function* () {
       const withPositions = yield* events(document);
       const without = yield* events(document, { positions: false });
-      expect(without.map((e) => e._tag)).toStrictEqual(withPositions.map((e) => e._tag));
+      expect(without.map((entry) => entry._tag)).toStrictEqual(
+        withPositions.map((withPosition) => withPosition._tag),
+      );
       const each: Array<Sax.SaxEvent> = [];
-      yield* Sax.forEach(document, (e) => each.push(e), { recover: true, strict: false });
+      yield* Sax.forEach(document, (entry) => each.push(entry), { recover: true, strict: false });
       expect(plain(each)).toStrictEqual(plain(withPositions));
       expect(
         Xml.serializeDocument(yield* Xml.parse(document, { recover: true, strict: false })),

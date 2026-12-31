@@ -19,14 +19,14 @@
  */
 import { assert, expect } from "vite-plus/test";
 import { layer } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Fixtures from "./support/fixtures.ts";
@@ -60,7 +60,7 @@ const readKnownFailures = Fixtures.readText(
 ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(KnownFailures.KnownFailures)));
 
 /** A test's name in the list. */
-const nameOf = (v: Verdict): string => `${v.spec} ${v.set}/${v.name}`;
+const nameOf = (verdict: Verdict): string => `${verdict.spec} ${verdict.set}/${verdict.name}`;
 
 /** The verdicts of every runnable test of one language. */
 const runSpec = (
@@ -69,8 +69,8 @@ const runSpec = (
   documents: Parameters<typeof runTest>[3],
 ) =>
   Effect.forEach(
-    tests.filter((t) => Option.isNone(notApplicable(spec, t))),
-    (t) => runTest(ENGINE, spec, t, documents),
+    tests.filter((test) => Option.isNone(notApplicable(spec, test))),
+    (test) => runTest(ENGINE, spec, test, documents),
     { concurrency: 1 },
   );
 
@@ -79,15 +79,15 @@ const countsBySet = (
   sets: ReadonlyArray<TestSet>,
   verdicts: ReadonlyArray<Verdict>,
 ): Record<string, Counts> => {
-  const counts = R.fromEntries(
-    sets.map((s): readonly [string, Counts] => [s.name, { runnable: 0, passing: 0 }]),
+  const counts = Record.fromEntries(
+    sets.map((set): readonly [string, Counts] => [set.name, { runnable: 0, passing: 0 }]),
   );
-  verdicts.forEach((v) => {
-    const c = counts[v.set];
-    if (c !== undefined)
-      counts[v.set] = {
-        runnable: c.runnable + 1,
-        passing: c.passing + (Option.isNone(v.failure) ? 1 : 0),
+  verdicts.forEach((verdict) => {
+    const count = counts[verdict.set];
+    if (count !== undefined)
+      counts[verdict.set] = {
+        runnable: count.runnable + 1,
+        passing: count.passing + (Option.isNone(verdict.failure) ? 1 : 0),
       };
   });
   return counts;
@@ -103,9 +103,9 @@ class Catalog extends Context.Service<Catalog, Effect.Success<ReturnType<typeof 
 }
 
 const total = (counts: Record<string, Counts>): Counts =>
-  Arr.reduce(R.values(counts), { runnable: 0, passing: 0 }, (a, c) => ({
-    runnable: a.runnable + c.runnable,
-    passing: a.passing + c.passing,
+  Array.reduce(Record.values(counts), { runnable: 0, passing: 0 }, (accumulated, value) => ({
+    runnable: accumulated.runnable + value.runnable,
+    passing: accumulated.passing + value.passing,
   }));
 
 /**
@@ -123,7 +123,7 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
           const started = performance.now();
           const known = yield* readKnownFailures;
           const sets = yield* Catalog;
-          const tests = sets.flatMap((s) => s.cases);
+          const tests = sets.flatMap((set) => set.cases);
           const documents = yield* loadDocuments(tests);
           const results = yield* Effect.forEach(
             SPECS,
@@ -131,26 +131,32 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
             { concurrency: 1 },
           );
           const seconds = ((performance.now() - started) / 1000).toFixed(1);
-          const counts = R.fromEntries(
+          const counts = Record.fromEntries(
             results.map(([spec, verdicts]) => [spec, countsBySet(sets, verdicts)] as const),
           );
           const totals = {
             sets: sets.length,
-            ...R.fromEntries(results.map(([spec, verdicts]) => [spec, verdicts.length] as const)),
+            ...Record.fromEntries(
+              results.map(([spec, verdicts]) => [spec, verdicts.length] as const),
+            ),
           };
           const outcomes = results.flatMap(([, verdicts]) =>
-            verdicts.map((v) => KnownFailures.outcome(Option.some(nameOf(v)), v.failure)),
+            verdicts.map((verdict) =>
+              KnownFailures.outcome(Option.some(nameOf(verdict)), verdict.failure),
+            ),
           );
           const report = yield* reportRequested("QT3_REPORT");
-          const cases = sets.reduce((n, s) => n + s.cases.length, 0);
+          const cases = sets.reduce((result, set) => result + set.cases.length, 0);
           yield* Effect.all(
             [
               report
                 ? Console.log(
                     results
                       .flatMap(([, verdicts]) =>
-                        verdicts.flatMap((v) =>
-                          Option.toArray(Option.map(v.failure, (f) => `${nameOf(v)}: ${f}`)),
+                        verdicts.flatMap((verdict) =>
+                          Option.toArray(
+                            Option.map(verdict.failure, (field) => `${nameOf(verdict)}: ${field}`),
+                          ),
                         ),
                       )
                       .join("\n"),
@@ -160,11 +166,11 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
                 ? Console.log(
                     sets
                       .map(
-                        (s) =>
-                          `${s.name}: ${SPECS.map((spec) => {
-                            const c = counts[spec]?.[s.name] ?? { runnable: 0, passing: 0 };
-                            return `${spec} ${c.passing}/${c.runnable}`;
-                          }).join(", ")} of ${s.cases.length}`,
+                        (set) =>
+                          `${set.name}: ${SPECS.map((spec) => {
+                            const current = counts[spec]?.[set.name] ?? { runnable: 0, passing: 0 };
+                            return `${spec} ${current.passing}/${current.runnable}`;
+                          }).join(", ")} of ${set.cases.length}`,
                       )
                       .join("\n"),
                   )
@@ -173,8 +179,8 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
               Console.log(
                 `qt3: ${sets.length} test sets, ${cases} test cases, ${seconds}s; ` +
                   SPECS.map((spec) => {
-                    const t = total(counts[spec] ?? {});
-                    return `${spec} ${t.passing} passing of ${t.runnable} runnable`;
+                    const totalResult = total(counts[spec] ?? {});
+                    return `${spec} ${totalResult.passing} passing of ${totalResult.runnable} runnable`;
                   }).join(", "),
               ),
             ],
@@ -191,7 +197,7 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
         Effect.gen(function* () {
           const sets = yield* Catalog;
           expect(sets.length).toBeGreaterThan(400);
-          const abs = Arr.findFirst(sets, (s) => s.name === "fn-abs");
+          const abs = Array.findFirst(sets, (set) => set.name === "fn-abs");
           assert(Option.isSome(abs));
           const first = abs.value.cases[0];
           assert.isDefined(first);
@@ -201,9 +207,13 @@ layer(Catalog.layer, { excludeTestServices: true, timeout: Duration.minutes(5) }
           assert(Result.isSuccess(first.environment));
           expect(Option.getOrNull(first.environment.success.name)).toBe("empty");
           // A test that needs schema import doesn't apply.
-          const schemaTest = Arr.findFirst(
-            sets.flatMap((s) => s.cases),
-            (t) => t.dependencies.some((d) => d.type === "feature" && d.value === "schemaImport"),
+          const schemaTest = Array.findFirst(
+            sets.flatMap((set) => set.cases),
+            (testCase) =>
+              testCase.dependencies.some(
+                (dependency) =>
+                  dependency.type === "feature" && dependency.value === "schemaImport",
+              ),
           );
           assert(Option.isSome(schemaTest));
           expect(Option.isSome(notApplicable("XQ31", schemaTest.value))).toBe(true);

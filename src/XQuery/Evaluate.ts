@@ -3,13 +3,13 @@
  * text) run against a context item and external variables, to an XDM
  * sequence or the first dynamic error.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
@@ -202,18 +202,19 @@ export interface EvaluateOptions {
 const isDocument = /*#__PURE__*/ Schema.is(XmlDocumentSchema);
 const isElement = /*#__PURE__*/ Schema.is(XmlElementSchema);
 
-const contextOf = (c: EvaluateOptions["context"]): Dynamic["initialContext"] => {
-  if (c === undefined) return undefined;
-  if (isDocument(c)) return XdmNode.fromDocument(c);
-  if (isElement(c)) return XdmNode.fromElement(c);
-  return c;
+const contextOf = (current: EvaluateOptions["context"]): Dynamic["initialContext"] => {
+  if (current === undefined) return undefined;
+  if (isDocument(current)) return XdmNode.fromDocument(current);
+  if (isElement(current)) return XdmNode.fromElement(current);
+  return current;
 };
 
 /** Compiled programs, one per query, so a query evaluated many times compiles once. */
 const programs = /*#__PURE__*/ new WeakMap<Query, Result.Result<Compiled, XQueryError>>();
 
 /** The external variables a compiled query reads: every in-scope variable the prolog doesn't declare. */
-const externalNames = (query: Query): ReadonlyArray<string> => Array.from(query.context.variables);
+const externalNames = (query: Query): ReadonlyArray<string> =>
+  globalThis.Array.from(query.context.variables);
 
 const programOf = (query: Query): Result.Result<Compiled, XQueryError> => {
   const known = programs.get(query);
@@ -299,8 +300,8 @@ export const evaluate = (
 ): Effect.Effect<Sequence, XQueryError> =>
   Effect.gen(function* () {
     const variables = options.variables ?? {};
-    const compiled: Query = P.isString(query)
-      ? yield* compileText(query, R.keys(variables), options.compile)
+    const compiled: Query = Predicate.isString(query)
+      ? yield* compileText(query, Record.keys(variables), options.compile)
       : query;
     const resolver = yield* Effect.serviceOption(Resolver);
     const withModules = yield* loadModules(compiled, resolver);
@@ -330,14 +331,14 @@ const fetchModules = (
         load,
         [
           ...rest,
-          ...sources.flatMap((m) =>
-            Result.match(parseXQuery(m.text), {
+          ...sources.flatMap((source) =>
+            Result.match(parseXQuery(source.text), {
               onFailure: () => [],
               onSuccess: (parsed) => importsOf(parsed),
             }),
           ),
         ],
-        Arr.isReadonlyArrayEmpty(sources) ? fetched : { ...fetched, [next.uri]: sources },
+        Array.isReadonlyArrayEmpty(sources) ? fetched : { ...fetched, [next.uri]: sources },
       ),
     ),
   );
@@ -348,9 +349,11 @@ const loadModules = (
   query: Query,
   resolver: Option.Option<ResourceResolver>,
 ): Effect.Effect<Query, XQueryError> => {
-  if (query.language === "XPath" || Arr.isReadonlyArrayEmpty(query.unresolvedImports))
+  if (query.language === "XPath" || Array.isReadonlyArrayEmpty(query.unresolvedImports))
     return Effect.succeed(query);
-  const load = Option.getOrUndefined(Option.flatMapNullishOr(resolver, (r) => r.module));
+  const load = Option.getOrUndefined(
+    Option.flatMapNullishOr(resolver, (resourceResolver) => resourceResolver.module),
+  );
   return (
     load === undefined ? Effect.succeed({}) : fetchModules(load, query.unresolvedImports, {})
   ).pipe(

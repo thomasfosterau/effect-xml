@@ -2,11 +2,11 @@
  * Conversion from the HTML DOM to the XML DOM, so XPath, canonicalization,
  * the XML writer and cursors work on parsed HTML.
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Match from "effect/Match";
 import * as Iterable from "effect/Iterable";
 import * as Option from "effect/Option";
-import * as R from "effect/Record";
+import * as Record from "effect/Record";
 import * as Nodes from "../internal/nodes.ts";
 import { isEnter, preorder, type Children } from "../internal/tree.ts";
 import type { XmlAttribute, XmlDocument, XmlElement, XmlNode } from "../Xml/Node.ts";
@@ -28,8 +28,8 @@ const childrenOf = (el: HtmlElement): ReadonlyArray<HtmlNode> =>
   });
 
 /** Each namespace URI as an `Option`, shared by every name in it. */
-const ELEMENT_NAMESPACES = R.map(NAMESPACE_URIS, (uri) => Option.some(uri));
-const ATTRIBUTE_NAMESPACES = R.map(ATTRIBUTE_NAMESPACE_URIS, (uri) => Option.some(uri));
+const ELEMENT_NAMESPACES = Record.map(NAMESPACE_URIS, (uri) => Option.some(uri));
+const ATTRIBUTE_NAMESPACES = Record.map(ATTRIBUTE_NAMESPACE_URIS, (uri) => Option.some(uri));
 
 /** A DOCTYPE identifier in the XML DOM: absent when the HTML DOM has `""`. */
 const identifier = (id: string): Option.Option<string> =>
@@ -37,15 +37,18 @@ const identifier = (id: string): Option.Option<string> =>
 
 /** Converts nodes. */
 class Converter {
-  private attribute(a: HtmlAttribute): XmlAttribute {
-    const ns = Option.flatMap(a.namespace, (n) => ATTRIBUTE_NAMESPACES[n]);
-    return Nodes.attribute(Nodes.qnameOf(a.prefix, a.name, ns), a.value);
+  private attribute(htmlAttribute: HtmlAttribute): XmlAttribute {
+    const ns = Option.flatMap(htmlAttribute.namespace, (name) => ATTRIBUTE_NAMESPACES[name]);
+    return Nodes.attribute(
+      Nodes.qnameOf(htmlAttribute.prefix, htmlAttribute.name, ns),
+      htmlAttribute.value,
+    );
   }
 
   private element(el: HtmlElement, children: ReadonlyArray<XmlNode>): XmlElement {
     return Nodes.element(
       Nodes.qnameOf(Option.none(), el.name, ELEMENT_NAMESPACES[el.namespace]),
-      Arr.map(el.attributes, (a) => this.attribute(a)),
+      Array.map(el.attributes, (attribute) => this.attribute(attribute)),
       children,
     );
   }
@@ -81,12 +84,12 @@ const contentOf: Children<HtmlNode> = (node) =>
 
 const isNodeList = (
   input: HtmlDocument | HtmlNode | ReadonlyArray<HtmlNode>,
-): input is ReadonlyArray<HtmlNode> => Array.isArray(input);
+): input is ReadonlyArray<HtmlNode> => globalThis.Array.isArray(input);
 
 const leaf = (node: Exclude<HtmlNode, HtmlElement>): XmlNode =>
   Match.valueTags(node, {
-    HtmlText: (t) => Nodes.text(t.data),
-    HtmlComment: (c) => Nodes.comment(c.data),
+    HtmlText: (htmlText) => Nodes.text(htmlText.data),
+    HtmlComment: (htmlComment) => Nodes.comment(htmlComment.data),
   });
 
 /**
@@ -122,14 +125,19 @@ export function toXml(
   input: HtmlDocument | HtmlNode | ReadonlyArray<HtmlNode>,
 ): XmlDocument | XmlNode | ReadonlyArray<XmlNode> {
   const converter = new Converter();
-  if (isNodeList(input)) return Arr.map(input, (node) => converter.node(node));
+  if (isNodeList(input)) return Array.map(input, (node) => converter.node(node));
   if (!isHtmlDocument(input)) return converter.node(input);
-  const doctype = Option.map(input.doctype, (d) =>
-    Nodes.doctype(d.name, identifier(d.publicId), identifier(d.systemId), Option.none()),
+  const doctype = Option.map(input.doctype, (htmlDoctype) =>
+    Nodes.doctype(
+      htmlDoctype.name,
+      identifier(htmlDoctype.publicId),
+      identifier(htmlDoctype.systemId),
+      Option.none(),
+    ),
   );
   return Nodes.document(
     Option.none(),
     doctype,
-    Arr.map(input.children, (node) => converter.node(node)),
+    Array.map(input.children, (node) => converter.node(node)),
   );
 }

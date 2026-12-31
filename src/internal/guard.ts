@@ -95,9 +95,9 @@ export class Guard {
     if (ev.attributes.length > this.limits.maxAttributes)
       return this.fail("maxAttributes", ev.span.start);
     // Once per start tag: a loop, without a closure per call.
-    for (const a of ev.attributes) {
-      if (a.name.length > names) return this.fail("maxNameLength", a.span.start);
-      if (a.value.length > text) return this.fail("maxTextLength", a.span.start);
+    for (const attribute of ev.attributes) {
+      if (attribute.name.length > names) return this.fail("maxNameLength", attribute.span.start);
+      if (attribute.value.length > text) return this.fail("maxTextLength", attribute.span.start);
     }
     if (this.countDepth && !ev.selfClosing && ++this.depth > this.limits.maxDepth) {
       return this.fail("maxDepth", ev.span.start);

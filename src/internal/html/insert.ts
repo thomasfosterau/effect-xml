@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Option from "effect/Option";
 import { HTML_NS } from "../../Html/Namespaces.ts";
 import * as Nodes from "../nodes.ts";
@@ -35,7 +35,7 @@ interface StackEntry {
 
 /** The topmost HTML <template> or <table> on the stack (the foster-parenting anchor). */
 const fosterAnchor = (state: TreeState): Option.Option<StackEntry> =>
-  Arr.findLast(state.open, (el, index) =>
+  Array.findLast(state.open, (el, index) =>
     isHtmlTemplate(el) || el.name === "table" ? Option.some({ el, index }) : Option.none(),
   );
 

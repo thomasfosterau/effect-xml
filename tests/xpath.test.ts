@@ -9,7 +9,7 @@ import { at, failure, some, success } from "./support/narrow.ts";
 
 const isXmlAttribute = Schema.is(Xml.XmlAttribute);
 
-const parse = (s: string) => Xml.parse(s);
+const parse = (text: string) => Xml.parse(text);
 
 const bOf = (doc: Xml.XmlDocument) => at(at(doc.root.elements, 0).elements, 0);
 
@@ -20,28 +20,32 @@ const docFx = parse(
     `</r>`,
 );
 
-const compile = (e: string, options?: Xml.XPath.CompileOptions) =>
-  success(Xml.XPath.compile(e, { namespaces: { p: "urn:a" }, ...options }));
+const compile = (entry: string, options?: Xml.XPath.CompileOptions) =>
+  success(Xml.XPath.compile(entry, { namespaces: { p: "urn:a" }, ...options }));
 
-const str = (e: string, context?: Xml.XPath.Context) =>
+const str = (entry: string, context?: Xml.XPath.Context) =>
   Effect.gen(function* () {
     const doc = yield* docFx;
-    return Option.getOrNull(Xml.XPath.string(compile(e), context ?? doc));
+
+    return Option.getOrNull(Xml.XPath.string(compile(entry), context ?? doc));
   });
-const num = (e: string, context?: Xml.XPath.Context) =>
+const num = (entry: string, context?: Xml.XPath.Context) =>
   Effect.gen(function* () {
     const doc = yield* docFx;
-    return Xml.XPath.number(compile(e), context ?? doc);
+
+    return Xml.XPath.number(compile(entry), context ?? doc);
   });
-const bool = (e: string, context?: Xml.XPath.Context) =>
+const bool = (entry: string, context?: Xml.XPath.Context) =>
   Effect.gen(function* () {
     const doc = yield* docFx;
-    return Xml.XPath.boolean(compile(e), context ?? doc);
+
+    return Xml.XPath.boolean(compile(entry), context ?? doc);
   });
-const names = (e: string, context?: Xml.XPath.Context) =>
+const names = (entry: string, context?: Xml.XPath.Context) =>
   Effect.gen(function* () {
     const doc = yield* docFx;
-    return Xml.XPath.elements(compile(e), context ?? doc).map((el) => el.name.qualified);
+
+    return Xml.XPath.elements(compile(entry), context ?? doc).map((el) => el.name.qualified);
   });
 
 describe("XPath 1.0 expressions", () => {
@@ -57,9 +61,9 @@ describe("XPath 1.0 expressions", () => {
     ["string-length('héllo')", 5],
     ["number('  12 ')", 12],
     ["//z[1]/@n * 2", 20],
-  ] as const)("%s is %d", ([e, n]) =>
+  ] as const)("%s is %d", ([entry, count]) =>
     Effect.gen(function* () {
-      return expect(yield* num(e)).toBe(n);
+      return expect(yield* num(entry)).toBe(count);
     }),
   );
 
@@ -89,9 +93,9 @@ describe("XPath 1.0 expressions", () => {
     ["//processing-instruction('pi')", "d"],
     ["string(1 div 4)", "0.25"],
     ["//p:x[2]/text()", "two"],
-  ] as const)("%s is %s", ([e, s]) =>
+  ] as const)("%s is %s", ([entry, text]) =>
     Effect.gen(function* () {
-      return expect(yield* str(e)).toBe(s);
+      return expect(yield* str(entry)).toBe(text);
     }),
   );
 
@@ -156,7 +160,10 @@ describe("XPath 1.0 expressions", () => {
       const path = compile("//y[. > $min] | $extra", { variables: ["min", "extra"] });
       const extra = at(doc.root.elements, 0);
       const selected = Xml.XPath.elements(path, doc, { variables: { min: 3, extra } });
-      expect(selected.map((e) => Xml.serialize(e))).toEqual([Xml.serialize(extra), "<y>4</y>"]);
+      expect(selected.map((xmlElement) => Xml.serialize(xmlElement))).toEqual([
+        Xml.serialize(extra),
+        "<y>4</y>",
+      ]);
       expect(
         Xml.XPath.number(compile("$n * 2", { variables: ["n"] }), doc, { variables: { n: 21 } }),
       ).toBe(42);
@@ -168,10 +175,11 @@ describe("XPath 1.0 expressions", () => {
     Effect.gen(function* () {
       const doc = yield* docFx;
       const path = compile("$v", { variables: ["v"] });
-      const values = (v: Xml.XPath.Value | ReadonlyArray<Xml.XPath.Value>) =>
+      const values = (value: Xml.XPath.Value | ReadonlyArray<Xml.XPath.Value>) =>
         Effect.gen(function* () {
           const root = yield* docFx;
-          return success(Xml.XPath.evaluate(path, root, { variables: { v } }));
+
+          return success(Xml.XPath.evaluate(path, root, { variables: { v: value } }));
         });
       expect(yield* values("s")).toEqual(["s"]);
       expect(yield* values(false)).toEqual([false]);
@@ -195,9 +203,11 @@ describe("XPath 1.0 expressions", () => {
       expect(
         yield* Effect.forEach(
           [0, 1, 2],
-          (i) =>
+          (index) =>
             Effect.succeed(
-              Option.getOrNull(Xml.XPath.string(path, doc, { variables: { v: at(children, i) } })),
+              Option.getOrNull(
+                Xml.XPath.string(path, doc, { variables: { v: at(children, index) } }),
+              ),
             ),
           { concurrency: 1 },
         ),
@@ -234,7 +244,7 @@ describe("XPath 1.0 expressions", () => {
       expect(yield* str("string(/a/text()[1])", mixed)).toBe("xy");
       expect(yield* num("count(/a/text())", mixed)).toBe(2);
       const texts = Xml.XPath.select(compile("/a/text()"), mixed);
-      expect(texts.map((t) => (isXmlAttribute(t) ? "" : t._tag))).toEqual([
+      expect(texts.map((text) => (isXmlAttribute(text) ? "" : text._tag))).toEqual([
         "XmlText",
         "XmlCData",
         "XmlText",
@@ -245,9 +255,9 @@ describe("XPath 1.0 expressions", () => {
   it.effect("from an element, / is the root of its tree", () =>
     Effect.gen(function* () {
       const doc = yield* docFx;
-      const x = at(doc.root.elements, 0);
-      expect(yield* names("/*", x)).toEqual(["a:x"]);
-      expect(yield* names("..", x)).toEqual([]);
+      const xmlElement = at(doc.root.elements, 0);
+      expect(yield* names("/*", xmlElement)).toEqual(["a:x"]);
+      expect(yield* names("..", xmlElement)).toEqual([]);
       expect(
         yield* names("../*", Xml.cursor(doc.root).childElements()[1] ?? Xml.cursor(doc.root)),
       ).toEqual(["a:x", "a:x", "y", "y", "z", "z"]);
@@ -255,9 +265,9 @@ describe("XPath 1.0 expressions", () => {
   );
 
   it("errors carry the XPath error code", () => {
-    const e = failure(Xml.XPath.compile("//x[@a = ]"));
-    expect(e.offset).toBe(9);
-    expect(e.reason).toContain("(err:XPST0003)");
+    const error = failure(Xml.XPath.compile("//x[@a = ]"));
+    expect(error.offset).toBe(9);
+    expect(error.reason).toContain("(err:XPST0003)");
     expect(failure(Xml.XPath.compile("substring()")).reason).toContain(
       "substring() takes 2 to 3 argument(s)",
     );
@@ -284,8 +294,12 @@ describe("XDM trees kept across evaluations", () => {
         const children = Xml.cursor(doc.root).childElements();
         const name = compile("string(name())");
         const siblings = compile("count(../*)");
-        expect(children.map((c) => some(Xml.XPath.string(name, c)))).toEqual(["a", "b", "c"]);
-        expect(children.map((c) => Xml.XPath.number(siblings, c))).toEqual([3, 3, 3]);
+        expect(children.map((child) => some(Xml.XPath.string(name, child)))).toEqual([
+          "a",
+          "b",
+          "c",
+        ]);
+        expect(children.map((child) => Xml.XPath.number(siblings, child))).toEqual([3, 3, 3]);
       }),
   );
 
@@ -309,7 +323,9 @@ const streamSelect = (path: string) =>
       Sax.tokenize(),
       Sax.select(path),
       Stream.runCollect,
-      Effect.map((c) => Array.from(c, (b) => Option.getOrUndefined(b.attribute("n")))),
+      Effect.map((xmlElements) =>
+        Array.from(xmlElements, (xmlElement) => Option.getOrUndefined(xmlElement.attribute("n"))),
+      ),
     ),
   );
 
@@ -324,7 +340,7 @@ describe("Sax.select with the rest of XPath", () => {
     Effect.gen(function* () {
       const paths = ["//b[@n + 1 > 2]", "count(//b)", "//b | //c", "//b[name() = 'b']"];
       const results = yield* Effect.forEach(paths, streamSelect, { concurrency: 1 });
-      expect(results.map((r) => failure(r)._tag)).toEqual(paths.map(() => "XPathError"));
+      expect(results.map((result) => failure(result)._tag)).toEqual(paths.map(() => "XPathError"));
     }),
   );
 });

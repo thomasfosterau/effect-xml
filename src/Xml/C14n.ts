@@ -12,12 +12,12 @@
  * Moved from effect-rdfxml. The InclusiveNamespaces PrefixList is not
  * supported (it is always empty).
  */
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as HashMap from "effect/HashMap";
 import * as Iterable from "effect/Iterable";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as P from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { Namespaces, type QName } from "../Name.ts";
 import { byKey, byNamespaceThenLocal } from "../internal/order.ts";
@@ -44,8 +44,8 @@ export interface C14nOptions {
  * @category canonicalization
  */
 export const escapeText = (value: string): string =>
-  value.replace(/[&<>\r]/g, (c) =>
-    c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&#xD;",
+  value.replace(/[&<>\r]/g, (character) =>
+    character === "&" ? "&amp;" : character === "<" ? "&lt;" : character === ">" ? "&gt;" : "&#xD;",
   );
 
 /**
@@ -55,16 +55,16 @@ export const escapeText = (value: string): string =>
  * @category canonicalization
  */
 export const escapeAttribute = (value: string): string =>
-  value.replace(/[&<"\t\n\r]/g, (c) =>
-    c === "&"
+  value.replace(/[&<"\t\n\r]/g, (character) =>
+    character === "&"
       ? "&amp;"
-      : c === "<"
+      : character === "<"
         ? "&lt;"
-        : c === '"'
+        : character === '"'
           ? "&quot;"
-          : c === "\t"
+          : character === "\t"
             ? "&#x9;"
-            : c === "\n"
+            : character === "\n"
               ? "&#xA;"
               : "&#xD;",
   );
@@ -72,7 +72,7 @@ export const escapeAttribute = (value: string): string =>
 /** Namespace declarations: prefix (`""` for the default namespace) to URI. */
 type Bindings = HashMap.HashMap<string, string>;
 
-const isElement = (node: XmlNode): node is XmlElement => P.isTagged(node, "XmlElement");
+const isElement = (node: XmlNode): node is XmlElement => Predicate.isTagged(node, "XmlElement");
 
 const isXmlns = (name: QName): boolean =>
   Option.contains(name.namespace, Namespaces.xmlns) ||
@@ -91,44 +91,53 @@ const orEmpty = (value: Option.Option<string>): string => Option.getOrElse(value
 /** A node's own canonical markup (all of a leaf, an element's start tag). */
 const render = (node: XmlNode, scopes: Array<Bindings>, comments: boolean): string =>
   Match.valueTags(node, {
-    XmlText: (t) => escapeText(t.data),
-    XmlCData: (t) => escapeText(t.data),
-    XmlComment: (c) => (comments ? `<!--${c.data}-->` : ""),
+    XmlText: (xmlText) => escapeText(xmlText.data),
+    XmlCData: (xmlCData) => escapeText(xmlCData.data),
+    XmlComment: (xmlComment) => (comments ? `<!--${xmlComment.data}-->` : ""),
     XmlProcessingInstruction: (pi) =>
       pi.data === "" ? `<?${pi.target}?>` : `<?${pi.target} ${pi.data}?>`,
-    XmlElement: (e) => {
+    XmlElement: (xmlElement) => {
       const rendered = scopes.at(-1) ?? HashMap.empty();
-      const attributes = e.attributes.filter((a) => !isXmlns(a.name));
+      const attributes = xmlElement.attributes.filter((attribute) => !isXmlns(attribute.name));
       // The namespaces this element visibly uses: its own prefix (or the
       // default namespace) and its attributes' prefixes.
       const utilized = HashMap.remove(
-        Arr.reduce(
+        Array.reduce(
           attributes,
-          HashMap.make([orEmpty(e.name.prefix), orEmpty(e.name.namespace)] as const),
-          (used, a) =>
-            Option.isSome(a.name.prefix) && a.name.prefix.value !== "xml"
-              ? HashMap.set(used, a.name.prefix.value, orEmpty(a.name.namespace))
+          HashMap.make([
+            orEmpty(xmlElement.name.prefix),
+            orEmpty(xmlElement.name.namespace),
+          ] as const),
+          (used, attribute) =>
+            Option.isSome(attribute.name.prefix) && attribute.name.prefix.value !== "xml"
+              ? HashMap.set(used, attribute.name.prefix.value, orEmpty(attribute.name.namespace))
               : used,
         ),
         "xml",
       );
-      const decls = Arr.sort(
-        Arr.filter(
-          Arr.fromIterable(utilized),
-          ([p, uri]) => Option.getOrElse(HashMap.get(rendered, p), () => "") !== uri,
+      const decls = Array.sort(
+        Array.filter(
+          Array.fromIterable(utilized),
+          ([path, uri]) => Option.getOrElse(HashMap.get(rendered, path), () => "") !== uri,
         ),
         byKey,
       );
-      scopes.push(Arr.reduce(decls, rendered, (m, [p, uri]) => HashMap.set(m, p, uri)));
+      scopes.push(
+        Array.reduce(decls, rendered, (accumulated, [path, uri]) =>
+          HashMap.set(accumulated, path, uri),
+        ),
+      );
       const xmlns = decls
-        .map(([p, uri]) =>
-          p === "" ? ` xmlns="${escapeAttribute(uri)}"` : ` xmlns:${p}="${escapeAttribute(uri)}"`,
+        .map(([path, uri]) =>
+          path === ""
+            ? ` xmlns="${escapeAttribute(uri)}"`
+            : ` xmlns:${path}="${escapeAttribute(uri)}"`,
         )
         .join("");
-      const attrs = Arr.sort(attributes, byNamespaceThenLocal)
-        .map((a) => ` ${a.name.qualified}="${escapeAttribute(a.value)}"`)
+      const attrs = Array.sort(attributes, byNamespaceThenLocal)
+        .map((attribute) => ` ${attribute.name.qualified}="${escapeAttribute(attribute.value)}"`)
         .join("");
-      return `<${e.name.qualified}${xmlns}${attrs}>`;
+      return `<${xmlElement.name.qualified}${xmlns}${attrs}>`;
     },
   });
 
@@ -144,12 +153,12 @@ export const exclusive = (
 ): string => {
   const comments = options?.comments ?? false;
   const isDoc = isXmlDocument(input);
-  const nodes: ReadonlyArray<XmlNode> = isDoc ? input.children : Arr.ensure(input);
+  const nodes: ReadonlyArray<XmlNode> = isDoc ? input.children : Array.ensure(input);
   const parts = nodes.map((node) => {
     // The namespace bindings rendered by each open element and its ancestors.
     const scopes: Array<Bindings> = [HashMap.empty()];
     return Iterable.reduce(
-      preorder([node], (n) => (isElement(n) ? n.children : undefined)),
+      preorder([node], (xmlNode) => (isElement(xmlNode) ? xmlNode.children : undefined)),
       "",
       (out, step) => {
         if (isEnter(step)) return out + render(step.node, scopes, comments);
@@ -159,5 +168,5 @@ export const exclusive = (
     );
   });
   // Canonical XML separates a document's top-level nodes with line feeds.
-  return isDoc ? parts.filter((p) => p !== "").join("\n") : parts.join("");
+  return isDoc ? parts.filter((part) => part !== "").join("\n") : parts.join("");
 };

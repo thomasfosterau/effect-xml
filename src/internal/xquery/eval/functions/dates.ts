@@ -24,7 +24,7 @@ import {
 import type { BuiltinSpec, Call } from "./define.ts";
 import { arg, optionalAtom } from "./values.ts";
 
-const integer = (n: number | bigint): AtomicValue => AtomicValue.integer(BigInt(n));
+const integer = (count: number | bigint): AtomicValue => AtomicValue.integer(BigInt(count));
 
 /** A timezone, in minutes, as an `xs:dayTimeDuration`. */
 const tzDuration = (minutes: number): AtomicValue =>
@@ -38,39 +38,63 @@ const component = (
   name: string,
   type: string,
   result: string,
-  f: (p: DateTimeParts) => AtomicValue | undefined,
+  transform: (p: DateTimeParts) => AtomicValue | undefined,
 ): BuiltinSpec => ({
   name,
   params: [`${type}?`],
   result,
   impl: (args) => {
-    const a = optionalAtom(arg(args, 0));
-    if (a === undefined) return [];
-    const v = Option.flatMap(partsOf(a), (p) => Option.fromUndefinedOr(f(p)));
-    return Option.toArray(v);
+    const atomicValue = optionalAtom(arg(args, 0));
+    if (atomicValue === undefined) return [];
+    const option = Option.flatMap(partsOf(atomicValue), (dateTimeParts) =>
+      Option.fromUndefinedOr(transform(dateTimeParts)),
+    );
+    return Option.toArray(option);
   },
 });
 
-const timezoneOf = (p: DateTimeParts): AtomicValue | undefined =>
-  p.tz === undefined ? undefined : tzDuration(p.tz);
+const timezoneOf = (dateTimeParts: DateTimeParts): AtomicValue | undefined =>
+  dateTimeParts.tz === undefined ? undefined : tzDuration(dateTimeParts.tz);
 
 const components: ReadonlyArray<BuiltinSpec> = [
-  component("fn:year-from-dateTime", "xs:dateTime", "xs:integer?", (p) => integer(p.year)),
-  component("fn:month-from-dateTime", "xs:dateTime", "xs:integer?", (p) => integer(p.month)),
-  component("fn:day-from-dateTime", "xs:dateTime", "xs:integer?", (p) => integer(p.day)),
-  component("fn:hours-from-dateTime", "xs:dateTime", "xs:integer?", (p) => integer(p.hour)),
-  component("fn:minutes-from-dateTime", "xs:dateTime", "xs:integer?", (p) => integer(p.minute)),
-  component("fn:seconds-from-dateTime", "xs:dateTime", "xs:decimal?", (p) =>
-    AtomicValue.decimal(p.second),
+  component("fn:year-from-dateTime", "xs:dateTime", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.year),
+  ),
+  component("fn:month-from-dateTime", "xs:dateTime", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.month),
+  ),
+  component("fn:day-from-dateTime", "xs:dateTime", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.day),
+  ),
+  component("fn:hours-from-dateTime", "xs:dateTime", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.hour),
+  ),
+  component("fn:minutes-from-dateTime", "xs:dateTime", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.minute),
+  ),
+  component("fn:seconds-from-dateTime", "xs:dateTime", "xs:decimal?", (dateTimeParts) =>
+    AtomicValue.decimal(dateTimeParts.second),
   ),
   component("fn:timezone-from-dateTime", "xs:dateTime", "xs:dayTimeDuration?", timezoneOf),
-  component("fn:year-from-date", "xs:date", "xs:integer?", (p) => integer(p.year)),
-  component("fn:month-from-date", "xs:date", "xs:integer?", (p) => integer(p.month)),
-  component("fn:day-from-date", "xs:date", "xs:integer?", (p) => integer(p.day)),
+  component("fn:year-from-date", "xs:date", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.year),
+  ),
+  component("fn:month-from-date", "xs:date", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.month),
+  ),
+  component("fn:day-from-date", "xs:date", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.day),
+  ),
   component("fn:timezone-from-date", "xs:date", "xs:dayTimeDuration?", timezoneOf),
-  component("fn:hours-from-time", "xs:time", "xs:integer?", (p) => integer(p.hour)),
-  component("fn:minutes-from-time", "xs:time", "xs:integer?", (p) => integer(p.minute)),
-  component("fn:seconds-from-time", "xs:time", "xs:decimal?", (p) => AtomicValue.decimal(p.second)),
+  component("fn:hours-from-time", "xs:time", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.hour),
+  ),
+  component("fn:minutes-from-time", "xs:time", "xs:integer?", (dateTimeParts) =>
+    integer(dateTimeParts.minute),
+  ),
+  component("fn:seconds-from-time", "xs:time", "xs:decimal?", (dateTimeParts) =>
+    AtomicValue.decimal(dateTimeParts.second),
+  ),
   component("fn:timezone-from-time", "xs:time", "xs:dayTimeDuration?", timezoneOf),
 ];
 
@@ -83,16 +107,19 @@ const secondsParts = (seconds: BigDecimal.BigDecimal) => {
   const negative = BigDecimal.isNegative(seconds);
   const abs = BigDecimal.abs(seconds);
   const whole = BigDecimal.truncate(abs);
-  const n =
+  const quotient =
     whole.scale >= 0
       ? whole.value / 10n ** BigInt(whole.scale)
       : whole.value * 10n ** BigInt(-whole.scale);
   const sign = negative ? -1n : 1n;
-  const rest = BigDecimal.sum(BigDecimal.fromBigInt(n % 60n), BigDecimal.subtract(abs, whole));
+  const rest = BigDecimal.sum(
+    BigDecimal.fromBigInt(quotient % 60n),
+    BigDecimal.subtract(abs, whole),
+  );
   return {
-    days: sign * (n / 86400n),
-    hours: sign * ((n % 86400n) / 3600n),
-    minutes: sign * ((n % 3600n) / 60n),
+    days: sign * (quotient / 86400n),
+    hours: sign * ((quotient % 86400n) / 3600n),
+    minutes: sign * ((quotient % 3600n) / 60n),
     seconds: negative ? BigDecimal.negate(rest) : rest,
   };
 };
@@ -100,33 +127,33 @@ const secondsParts = (seconds: BigDecimal.BigDecimal) => {
 const durationComponent = (
   name: string,
   result: string,
-  f: (months: bigint, seconds: BigDecimal.BigDecimal) => AtomicValue,
+  transform: (months: bigint, seconds: BigDecimal.BigDecimal) => AtomicValue,
 ): BuiltinSpec => ({
   name,
   params: ["xs:duration?"],
   result,
   impl: (args) => {
-    const a = optionalAtom(arg(args, 0));
-    if (a === undefined) return [];
-    const d = durationOf(a);
-    return [f(d.months, d.seconds)];
+    const atomicValue = optionalAtom(arg(args, 0));
+    if (atomicValue === undefined) return [];
+    const durationParts = durationOf(atomicValue);
+    return [transform(durationParts.months, durationParts.seconds)];
   },
 });
 
 const durations: ReadonlyArray<BuiltinSpec> = [
-  durationComponent("fn:years-from-duration", "xs:integer?", (m) => integer(m / 12n)),
-  durationComponent("fn:months-from-duration", "xs:integer?", (m) => integer(m % 12n)),
-  durationComponent("fn:days-from-duration", "xs:integer?", (_, s) =>
-    integer(secondsParts(s).days),
+  durationComponent("fn:years-from-duration", "xs:integer?", (size) => integer(size / 12n)),
+  durationComponent("fn:months-from-duration", "xs:integer?", (size) => integer(size % 12n)),
+  durationComponent("fn:days-from-duration", "xs:integer?", (_, bigDecimal) =>
+    integer(secondsParts(bigDecimal).days),
   ),
-  durationComponent("fn:hours-from-duration", "xs:integer?", (_, s) =>
-    integer(secondsParts(s).hours),
+  durationComponent("fn:hours-from-duration", "xs:integer?", (_, bigDecimal) =>
+    integer(secondsParts(bigDecimal).hours),
   ),
-  durationComponent("fn:minutes-from-duration", "xs:integer?", (_, s) =>
-    integer(secondsParts(s).minutes),
+  durationComponent("fn:minutes-from-duration", "xs:integer?", (_, bigDecimal) =>
+    integer(secondsParts(bigDecimal).minutes),
   ),
-  durationComponent("fn:seconds-from-duration", "xs:decimal?", (_, s) =>
-    AtomicValue.decimal(BigDecimal.normalize(secondsParts(s).seconds)),
+  durationComponent("fn:seconds-from-duration", "xs:decimal?", (_, bigDecimal) =>
+    AtomicValue.decimal(BigDecimal.normalize(secondsParts(bigDecimal).seconds)),
   ),
 ];
 
@@ -138,18 +165,22 @@ const dateTime = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
   const date = optionalAtom(arg(args, 0));
   const time = optionalAtom(arg(args, 1));
   if (date === undefined || time === undefined) return [];
-  const d = Option.getOrUndefined(partsOf(date));
-  const t = Option.getOrUndefined(partsOf(time));
-  if (d === undefined || t === undefined) return [];
-  if (d.tz !== undefined && t.tz !== undefined && d.tz !== t.tz)
+  const firstOrUndefined = Option.getOrUndefined(partsOf(date));
+  const secondOrUndefined = Option.getOrUndefined(partsOf(time));
+  if (firstOrUndefined === undefined || secondOrUndefined === undefined) return [];
+  if (
+    firstOrUndefined.tz !== undefined &&
+    secondOrUndefined.tz !== undefined &&
+    firstOrUndefined.tz !== secondOrUndefined.tz
+  )
     return raise("FORG0008", "the date and the time have different timezones", call.offset);
   // A time of 24:00:00 reads as 00:00:00, and stays on the date given.
   const parts: DateTimeParts = {
-    ...d,
-    hour: t.hour,
-    minute: t.minute,
-    second: t.second,
-    tz: d.tz ?? t.tz,
+    ...firstOrUndefined,
+    hour: secondOrUndefined.hour,
+    minute: secondOrUndefined.minute,
+    second: secondOrUndefined.second,
+    tz: firstOrUndefined.tz ?? secondOrUndefined.tz,
   };
   return [new AtomicValue(AtomicTypes.dateTime, formatParts(AtomicTypes.dateTime, parts))];
 };
@@ -158,26 +189,26 @@ const dateTime = (args: ReadonlyArray<Sequence>, call: Call): Sequence => {
 const timezoneArg = (value: AtomicValue, call: Call): number => {
   const seconds = durationOf(value).seconds;
   const minutes = BigDecimal.divide(seconds, BigDecimal.fromBigInt(60n));
-  const m = Option.getOrUndefined(minutes);
-  if (m === undefined || !BigDecimal.isInteger(m))
+  const orUndefined = Option.getOrUndefined(minutes);
+  if (orUndefined === undefined || !BigDecimal.isInteger(orUndefined))
     return raise("FODT0003", "a timezone must be a whole number of minutes", call.offset);
-  const n = BigDecimal.toNumberUnsafe(m);
-  return Math.abs(n) > 14 * 60
+  const count = BigDecimal.toNumberUnsafe(orUndefined);
+  return Math.abs(count) > 14 * 60
     ? raise("FODT0003", "a timezone must be within 14 hours of UTC", call.offset)
-    : n;
+    : count;
 };
 
 /** A date or time moved to timezone `tz` (`undefined` to drop its timezone, keeping its local time). */
 const adjust = (value: AtomicValue, tz: number | undefined, implicit: number): AtomicValue => {
-  const p = Option.getOrUndefined(partsOf(value));
-  if (p === undefined) return value;
+  const orUndefined = Option.getOrUndefined(partsOf(value));
+  if (orUndefined === undefined) return value;
   const type: AtomicType = AtomicTypes[value.type.primitive];
   const moved =
     tz === undefined
-      ? { ...p, tz: undefined }
-      : p.tz === undefined
-        ? { ...p, tz }
-        : partsAt(timelineSeconds(p, implicit), tz);
+      ? { ...orUndefined, tz: undefined }
+      : orUndefined.tz === undefined
+        ? { ...orUndefined, tz }
+        : partsAt(timelineSeconds(orUndefined, implicit), tz);
   const kept = type === AtomicTypes.time ? { ...moved, year: 1972n, month: 12, day: 31 } : moved;
   const out = type === AtomicTypes.date ? { ...kept, hour: 0, minute: 0 } : kept;
   return new AtomicValue(type, formatParts(type, out));
@@ -189,9 +220,9 @@ const adjustment = (name: string, type: string): ReadonlyArray<BuiltinSpec> => [
     params: [`${type}?`],
     result: `${type}?`,
     impl: (args, call) => {
-      const a = optionalAtom(arg(args, 0));
+      const atomicValue = optionalAtom(arg(args, 0));
       const implicit = call.ctx.dyn.implicitTimezone;
-      return a === undefined ? [] : [adjust(a, implicit, implicit)];
+      return atomicValue === undefined ? [] : [adjust(atomicValue, implicit, implicit)];
     },
   },
   {
@@ -199,13 +230,13 @@ const adjustment = (name: string, type: string): ReadonlyArray<BuiltinSpec> => [
     params: [`${type}?`, "xs:dayTimeDuration?"],
     result: `${type}?`,
     impl: (args, call) => {
-      const a = optionalAtom(arg(args, 0));
+      const atomicValue = optionalAtom(arg(args, 0));
       const tz = optionalAtom(arg(args, 1));
-      return a === undefined
+      return atomicValue === undefined
         ? []
         : [
             adjust(
-              a,
+              atomicValue,
               tz === undefined ? undefined : timezoneArg(tz, call),
               call.ctx.dyn.implicitTimezone,
             ),
@@ -239,15 +270,15 @@ const DAYNAME =
   "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)";
 const MONTHNAME = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)";
 const DSEP = "(?:[ \\t\\n\\r]+|[ \\t\\n\\r]*-[ \\t\\n\\r]*)";
-const S = "[ \\t\\n\\r]+";
+const text = "[ \\t\\n\\r]+";
 const TZNAME = "(?:ut|utc|gmt|est|edt|cst|cdt|mst|mdt|pst|pdt)";
 
 const ietfDateSpec = new RegExp(
-  `^(?:${DAYNAME},?${S})?(\\d\\d?)${DSEP}${MONTHNAME}${DSEP}(\\d\\d(?:\\d\\d)?)${S}(.+)$`,
+  `^(?:${DAYNAME},?${text})?(\\d\\d?)${DSEP}${MONTHNAME}${DSEP}(\\d\\d(?:\\d\\d)?)${text}(.+)$`,
   "i",
 );
 const ietfAscTime = new RegExp(
-  `^(?:${DAYNAME},?${S})?${MONTHNAME}${DSEP}(\\d\\d?)${S}(.+?)${S}(\\d\\d(?:\\d\\d)?)$`,
+  `^(?:${DAYNAME},?${text})?${MONTHNAME}${DSEP}(\\d\\d?)${text}(.+?)${text}(\\d\\d(?:\\d\\d)?)$`,
   "i",
 );
 const ietfTime = new RegExp(
@@ -255,14 +286,16 @@ const ietfTime = new RegExp(
   "i",
 );
 
-const two = (n: number): string => String(n).padStart(2, "0");
+const two = (count: number): string => String(count).padStart(2, "0");
 
 /** The day, month name, year and time-and-zone text of an IETF date, in either of its two orders. */
-const ietfParts = (s: string): ReadonlyArray<string | undefined> => {
-  const a = ietfDateSpec.exec(s);
-  if (a !== null) return [a[1], a[2], a[3], a[4]];
-  const b = ietfAscTime.exec(s);
-  return b === null ? [] : [b[2], b[1], b[4], b[3]];
+const ietfParts = (state: string): ReadonlyArray<string | undefined> => {
+  const firstMatch = ietfDateSpec.exec(state);
+  if (firstMatch !== null) return [firstMatch[1], firstMatch[2], firstMatch[3], firstMatch[4]];
+  const secondMatch = ietfAscTime.exec(state);
+  return secondMatch === null
+    ? []
+    : [secondMatch[2], secondMatch[1], secondMatch[4], secondMatch[3]];
 };
 
 /** The offset in minutes an IETF time's zone gives (a name or `±hh[:]mm`); UTC without one. */
@@ -287,18 +320,18 @@ const parseIetfDate = (input: string, call: Call): Sequence => {
   const invalid = (): never =>
     raise("FORG0010", `"${input}" is not a date in the IETF format`, call.offset);
   const [day, month, year, time] = ietfParts(input.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, ""));
-  const t = time === undefined ? null : ietfTime.exec(time);
-  if (day === undefined || month === undefined || year === undefined || t === null)
+  const match = time === undefined ? null : ietfTime.exec(time);
+  if (day === undefined || month === undefined || year === undefined || match === null)
     return invalid();
-  const [, hours = "", minutes = "", seconds, zone, sign, tzh, tzm] = t;
+  const [, hours = "", minutes = "", seconds, zone, sign, tzh, tzm] = match;
   const offset = ietfOffset(zone, sign, tzh, tzm);
   if (Number(tzm ?? "0") > 59 || Math.abs(offset) > 14 * 60) return invalid();
-  const y = year.length === 2 ? `19${year}` : year;
+  const currentYear = year.length === 2 ? `19${year}` : year;
   const sec = seconds === undefined ? "00" : seconds.replace(/^(\d)\./, "0$1.");
-  const lexical = `${y}-${two(MONTHS.indexOf(month.toLowerCase()) + 1)}-${two(Number(day))}T${two(Number(hours))}:${minutes}:${sec}${tzLexical(offset)}`;
+  const lexical = `${currentYear}-${two(MONTHS.indexOf(month.toLowerCase()) + 1)}-${two(Number(day))}T${two(Number(hours))}:${minutes}:${sec}${tzLexical(offset)}`;
   return Result.match(fromLexical(AtomicTypes.dateTime, lexical), {
     onFailure: invalid,
-    onSuccess: (v) => [v],
+    onSuccess: (atomicValue) => [atomicValue],
   });
 };
 
@@ -320,8 +353,8 @@ export const dates: ReadonlyArray<BuiltinSpec> = [
     params: ["xs:string?"],
     result: "xs:dateTime?",
     impl: (args, call) => {
-      const a = optionalAtom(arg(args, 0));
-      return a === undefined ? [] : parseIetfDate(String(a.value), call);
+      const atomicValue = optionalAtom(arg(args, 0));
+      return atomicValue === undefined ? [] : parseIetfDate(String(atomicValue.value), call);
     },
   },
 ];

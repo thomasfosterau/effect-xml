@@ -5,26 +5,30 @@
  */
 import { describe, expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
-import * as Arr from "effect/Array";
+import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Exit from "effect/Exit";
 import * as Match from "effect/Match";
-import * as P from "effect/Predicate";
-import * as R from "effect/Record";
+import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import { Xml } from "../src/index.ts";
 import { documents } from "./support/documents.ts";
 
 /** A DOM element as the plain tree has it. */
 const plain = (element: Xml.XmlElement): Xml.PlainElement => ({
   name: element.name.qualified,
-  attributes: R.fromEntries(element.attributes.map((a) => [a.name.qualified, a.value])),
-  children: Arr.reduce(element.children, Arr.empty<Xml.PlainNode>(), (out, node) =>
+  attributes: Record.fromEntries(
+    element.attributes.map((attribute) => [attribute.name.qualified, attribute.value]),
+  ),
+  children: Array.reduce(element.children, Array.empty<Xml.PlainNode>(), (out, node) =>
     Match.value(node).pipe(
       Match.tag("XmlElement", (child) => [...out, plain(child)]),
       Match.tag("XmlText", "XmlCData", (text) => {
         const last = out.at(-1);
-        return P.isString(last) ? [...out.slice(0, -1), last + text.data] : [...out, text.data];
+        return Predicate.isString(last)
+          ? [...out.slice(0, -1), last + text.data]
+          : [...out, text.data];
       }),
       Match.orElse(() => out),
     ),
@@ -45,7 +49,9 @@ describe("Xml.parsePlain", () => {
       (doc) =>
         Effect.gen(function* () {
           return expect(yield* run(Xml.parsePlain(doc)), doc).toStrictEqual(
-            Exit.map(yield* run(Xml.parse(doc, { namespaces: false })), (d) => plain(d.root)),
+            Exit.map(yield* run(Xml.parse(doc, { namespaces: false })), (xmlDocument) =>
+              plain(xmlDocument.root),
+            ),
           );
         }),
       { concurrency: 1, discard: true },
@@ -69,7 +75,7 @@ describe("Xml.parsePlain", () => {
     Effect.gen(function* () {
       const root = yield* Xml.parsePlain(`<r __proto__="p" b="2"/>`);
       expect(Object.getPrototypeOf(root.attributes)).toBe(Object.prototype);
-      expect(R.toEntries(root.attributes)).toStrictEqual([
+      expect(Record.toEntries(root.attributes)).toStrictEqual([
         ["__proto__", "p"],
         ["b", "2"],
       ]);
@@ -80,7 +86,11 @@ describe("Xml.parsePlain", () => {
     Effect.gen(function* () {
       const bytes = new TextEncoder().encode(`<r>\n  <a></b></r>`);
       expect(yield* run(Xml.parsePlain(bytes))).toStrictEqual(
-        yield* run(Effect.map(Xml.parseBytes(bytes, { namespaces: false }), (d) => plain(d.root))),
+        yield* run(
+          Effect.map(Xml.parseBytes(bytes, { namespaces: false }), (xmlDocument) =>
+            plain(xmlDocument.root),
+          ),
+        ),
       );
       expect(Exit.isFailure(yield* run(Xml.parsePlain(bytes)))).toBe(true);
     }),
